@@ -1,3 +1,6 @@
+import re
+from datetime import datetime
+
 from app.extensions import db
 from app.models import Task, WebhookTaskLink
 from app.services.tasks import ensure_user_tags, next_sort_order
@@ -7,6 +10,7 @@ from app.services.webhooks.base import BaseWebhookHandler
 class MemosWebhookHandler(BaseWebhookHandler):
     provider = "memos"
     supported_events = ("memo.created", "memo.updated", "memo.deleted")
+    todo_pattern = re.compile(r"^\+\s\[( |x|X)\]\s+(.+?)\s*$")
 
     def handle_event(self, webhook_config, event, data, payload):
         external_id = data.get("id")
@@ -14,66 +18,83 @@ class MemosWebhookHandler(BaseWebhookHandler):
             raise ValueError("Webhook payload missing memo id")
 
         external_id = str(external_id)
-        link = WebhookTaskLink.query.filter_by(
-            webhook_config_id=webhook_config.id,
-            provider=self.provider,
-            resource_type="memo",
-            external_id=external_id,
-        ).first()
+        links = self._get_links(webhook_config.id, external_id)
 
         if event == "memo.deleted":
-            return self._delete_task(link, event, payload, external_id)
+            return self._delete_tasks(links, event, external_id)
 
-        return self._upsert_task(webhook_config, link, event, data, payload, external_id)
+        todo_items = self._extract_todo_items(data.get("content"))
+        if not todo_items:
+            return {
+                "provider": self.provider,
+                "event": event,
+                "action": "ignored",
+                "external_id": external_id,
+                "tasks": [],
+            }
 
-    def _upsert_task(self, webhook_config, link, event, data, payload, external_id):
-        content = (data.get("content") or "").strip()
-        title = self._build_title(content, external_id)
+        return self._sync_tasks(
+            webhook_config, links, event, payload, external_id, todo_items
+        )
+
+    def _sync_tasks(self, webhook_config, links, event, payload, external_id, todo_items):
         tags = self._build_tags(webhook_config)
-        task = link.task if link is not None else None
-        if task is None:
-            task = Task(
-                title=title,
-                description=content or None,
-                status="pending",
-                user_id=webhook_config.user_id,
-                list_id=webhook_config.list_id,
-                sort_order=next_sort_order(webhook_config.user_id, webhook_config.list_id),
-            )
-            db.session.add(task)
-            db.session.flush()
-        task.title = title
-        task.description = content or task.description
-        task.status = "pending"
-
-        task.set_tags(tags)
         ensure_user_tags(webhook_config.user_id, tags)
 
-        if link is None:
-            link = WebhookTaskLink(
-                webhook_config_id=webhook_config.id,
-                provider=self.provider,
-                resource_type="memo",
-                external_id=external_id,
-                task_id=task.id,
-            )
-            db.session.add(link)
+        existing_links = {link.external_id: link for link in links}
+        affected_tasks = []
 
-        link.task_id = task.id
-        link.last_event = event
-        link.set_payload(payload)
+        for item in todo_items:
+            item_external_id = "{0}:{1}".format(external_id, item["index"])
+            link = existing_links.get(item_external_id)
+            task = link.task if link is not None else None
+
+            if task is None:
+                task = Task(
+                    title=item["title"],
+                    description=item["title"],
+                    user_id=webhook_config.user_id,
+                    list_id=webhook_config.list_id,
+                    sort_order=next_sort_order(
+                        webhook_config.user_id, webhook_config.list_id
+                    ),
+                )
+                db.session.add(task)
+                db.session.flush()
+
+            task.title = item["title"]
+            task.description = item["title"]
+            task.status = "completed" if item["completed"] else "pending"
+            task.completed_at = datetime.utcnow() if item["completed"] else None
+            task.set_tags(tags)
+
+            if link is None:
+                link = WebhookTaskLink(
+                    webhook_config_id=webhook_config.id,
+                    provider=self.provider,
+                    resource_type="memo_todo",
+                    external_id=item_external_id,
+                    task_id=task.id,
+                )
+                db.session.add(link)
+
+            link.task_id = task.id
+            link.last_event = event
+            link.set_payload(payload)
+            affected_tasks.append(task.to_dict())
+
         db.session.commit()
 
         return {
             "provider": self.provider,
             "event": event,
             "action": "created" if event == "memo.created" else "updated",
-            "task": task.to_dict(),
+            "tasks": affected_tasks,
             "external_id": external_id,
         }
 
-    def _delete_task(self, link, event, payload, external_id):
-        if link is None or link.task is None:
+    def _delete_tasks(self, links, event, external_id):
+        if not links:
             return {
                 "provider": self.provider,
                 "event": event,
@@ -81,23 +102,48 @@ class MemosWebhookHandler(BaseWebhookHandler):
                 "external_id": external_id,
             }
 
-        task_id = link.task.id
-        db.session.delete(link.task)
-        db.session.delete(link)
+        deleted_task_ids = []
+        for link in links:
+            if link.task is not None:
+                deleted_task_ids.append(link.task.id)
+                db.session.delete(link.task)
+            db.session.delete(link)
         db.session.commit()
         return {
             "provider": self.provider,
             "event": event,
             "action": "deleted",
-            "task_id": task_id,
+            "task_ids": deleted_task_ids,
             "external_id": external_id,
         }
 
-    def _build_title(self, content, external_id):
-        if not content:
-            return "Memo {0}".format(external_id)
-        first_line = content.splitlines()[0].strip()
-        return first_line[:200] or "Memo {0}".format(external_id)
+    def _get_links(self, webhook_config_id, external_id):
+        prefix = "{0}:".format(external_id)
+        return (
+            WebhookTaskLink.query.filter_by(
+                webhook_config_id=webhook_config_id,
+                provider=self.provider,
+                resource_type="memo_todo",
+            )
+            .filter(WebhookTaskLink.external_id.like(prefix + "%"))
+            .order_by(WebhookTaskLink.external_id.asc())
+            .all()
+        )
+
+    def _extract_todo_items(self, content):
+        items = []
+        for index, raw_line in enumerate((content or "").splitlines()):
+            match = self.todo_pattern.match(raw_line.strip())
+            if match is None:
+                continue
+            items.append(
+                {
+                    "index": index,
+                    "completed": match.group(1).lower() == "x",
+                    "title": match.group(2).strip()[:200],
+                }
+            )
+        return items
 
     def _build_tags(self, webhook_config):
         default_tags = webhook_config.config.get("default_tags") or []

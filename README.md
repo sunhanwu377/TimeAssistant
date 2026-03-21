@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，提供用户认证、任务列表管理、任务管理、搜索、截止日期、任务完成/重开/延期等完整 RESTful 接口，并支持 Docker 一键部署。
 
-当前版本：`1.2.0`
+当前版本：`1.2.1`
 
 ## 功能清单
 
@@ -59,7 +59,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.2.0"
+  "version": "1.2.1"
 }
 ```
 
@@ -211,6 +211,17 @@ Authorization: Bearer <token>
 - `memo.created`
 - `memo.updated`
 - `memo.deleted`
+
+`memos` 当前只解析 `data.content` 中 Markdown checklist 风格的 todo 行：
+
+- `+ [ ] 待办事项`
+- `+ [x] 已完成事项`
+
+处理规则：
+
+- `memo.created`：为解析出的每个 todo 项分别创建一个 task
+- `memo.updated`：同步对应 todo 项的标题和完成状态
+- 非 checklist 内容：忽略，不创建 task
 
 典型请求体示例：
 
