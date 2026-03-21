@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，提供用户认证、任务列表管理、任务管理、搜索、截止日期、任务完成/重开/延期等完整 RESTful 接口，并支持 Docker 一键部署。
 
-当前版本：`1.0.0`
+当前版本：`1.2.0`
 
 ## 功能清单
 
@@ -10,6 +10,9 @@
 - 任务列表（List）创建 / 查询 / 修改 / 删除
 - 任务创建 / 查询 / 修改 / 删除
 - 任务完成、重开、延期
+- 标签、提醒时间、清单内排序、置顶
+- 多通知渠道提醒：邮件、飞书、钉钉、QQ 机器人、Gotify、Bark
+- 用户级通知参数配置与任务级提醒方式选择
 - 截止日期管理
 - 简单搜索与筛选
 - SQLite 数据持久化
@@ -54,7 +57,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.0.0"
+  "version": "1.2.0"
 }
 ```
 
@@ -135,17 +138,50 @@ Authorization: Bearer <token>
 - `GET /api/tasks/{task_id}`
 - `PATCH /api/tasks/{task_id}`
 - `DELETE /api/tasks/{task_id}`
+- `POST /api/tasks/{task_id}/move`
 - `POST /api/tasks/{task_id}/complete`
 - `POST /api/tasks/{task_id}/reopen`
 - `POST /api/tasks/{task_id}/postpone`
+
+任务支持的提醒相关字段：
+
+- `start_at`
+- `reminder_at`
+- `notify_enabled`
+- `notify_offset_minutes`
+- `notify_channels`
+- `notify_at`
+- `notified_at`
+
+### 通知配置
+
+- `GET /api/notify-configs`
+- `GET /api/notify-configs/{provider}`
+- `PUT /api/notify-configs/{provider}`
+- `DELETE /api/notify-configs/{provider}`
+- `POST /api/notifications/process-due`
+
+支持的 provider：
+
+- `email`
+- `feishu`
+- `dingtalk`
+- `qq`
+- `gotify`
+- `bark`
 
 支持的查询参数：
 
 - `list_id`
 - `status`
 - `q`
+- `tag`
+- `pinned`
 - `due_before`
 - `due_after`
+- `reminder_before`
+- `notify_enabled`
+- `notify_channel`
 
 详细 API 定义见 [docs/openapi.yaml](docs/openapi.yaml)。
 

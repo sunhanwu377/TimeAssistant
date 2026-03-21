@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TimeAssistant API
-  version: 1.0.0
+  version: 1.2.0
   description: Flask + SQLite 时间管理后端接口文档
 servers:
   - url: http://127.0.0.1:5000
@@ -71,6 +71,33 @@ components:
           type: string
           format: date-time
           nullable: true
+        start_at:
+          type: string
+          format: date-time
+          nullable: true
+        reminder_at:
+          type: string
+          format: date-time
+          nullable: true
+        is_pinned:
+          type: boolean
+          default: false
+        sort_order:
+          type: integer
+          minimum: 0
+        tags:
+          type: array
+          items:
+            type: string
+        notify_enabled:
+          type: boolean
+        notify_offset_minutes:
+          type: integer
+          minimum: 0
+        notify_channels:
+          type: array
+          items:
+            type: string
     PostponeRequest:
       type: object
       required: [due_date]
@@ -78,6 +105,24 @@ components:
         due_date:
           type: string
           format: date-time
+    NotifyConfigRequest:
+      type: object
+      required: [config]
+      properties:
+        enabled:
+          type: boolean
+        config:
+          type: object
+          additionalProperties: true
+    MoveTaskRequest:
+      type: object
+      required: [sort_order]
+      properties:
+        list_id:
+          type: integer
+        sort_order:
+          type: integer
+          minimum: 0
     User:
       type: object
       properties:
@@ -113,6 +158,11 @@ components:
           type: integer
         completed_task_count:
           type: integer
+        pending_task_count:
+          type: integer
+        completion_rate:
+          type: number
+          format: float
         created_at:
           type: string
           format: date-time
@@ -133,11 +183,43 @@ components:
           type: string
         priority:
           type: string
+        start_at:
+          type: string
+          format: date-time
+          nullable: true
         due_date:
           type: string
           format: date-time
           nullable: true
+        reminder_at:
+          type: string
+          format: date-time
+          nullable: true
         completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        is_pinned:
+          type: boolean
+        sort_order:
+          type: integer
+        tags:
+          type: array
+          items:
+            type: string
+        notify_enabled:
+          type: boolean
+        notify_offset_minutes:
+          type: integer
+        notify_channels:
+          type: array
+          items:
+            type: string
+        notify_at:
+          type: string
+          format: date-time
+          nullable: true
+        notified_at:
           type: string
           format: date-time
           nullable: true
@@ -151,6 +233,36 @@ components:
         updated_at:
           type: string
           format: date-time
+    NotificationConfig:
+      type: object
+      properties:
+        id:
+          type: integer
+        provider:
+          type: string
+        enabled:
+          type: boolean
+        config:
+          type: object
+          additionalProperties: true
+        user_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ProcessNotificationsResponse:
+      type: object
+      properties:
+        sent_count:
+          type: integer
+        processed:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
 paths:
   /health:
     get:
@@ -168,7 +280,7 @@ paths:
                     example: ok
                   version:
                     type: string
-                    example: 1.0.0
+                    example: 1.2.0
   /api/auth/register:
     post:
       tags: [Auth]
@@ -311,6 +423,15 @@ paths:
           schema:
             type: string
         - in: query
+          name: tag
+          schema:
+            type: string
+        - in: query
+          name: pinned
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - in: query
           name: due_before
           schema:
             type: string
@@ -320,6 +441,20 @@ paths:
           schema:
             type: string
             format: date-time
+        - in: query
+          name: reminder_before
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: notify_enabled
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - in: query
+          name: notify_channel
+          schema:
+            type: string
       responses:
         '200':
           description: Task collection
@@ -411,6 +546,108 @@ paths:
       responses:
         '200':
           description: Completed
+  /api/tasks/{task_id}/move:
+    post:
+      tags: [Tasks]
+      summary: Move a task within a list or to another list
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: task_id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MoveTaskRequest'
+      responses:
+        '200':
+          description: Reordered
+  /api/notify-configs:
+    get:
+      tags: [Tasks]
+      summary: Get current user's notification configs
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Notification config collection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NotificationConfig'
+  /api/notify-configs/{provider}:
+    get:
+      tags: [Tasks]
+      summary: Get one notification config
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Notification config detail
+    put:
+      tags: [Tasks]
+      summary: Create or update a notification config
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotifyConfigRequest'
+      responses:
+        '200':
+          description: Notification config saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationConfig'
+    delete:
+      tags: [Tasks]
+      summary: Delete a notification config
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Notification config deleted
+  /api/notifications/process-due:
+    post:
+      tags: [Tasks]
+      summary: Process due notifications for the current user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Notifications processed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessNotificationsResponse'
   /api/tasks/{task_id}/reopen:
     post:
       tags: [Tasks]

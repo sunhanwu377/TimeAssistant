@@ -7,6 +7,9 @@ def test_create_task(client, auth_headers, default_list):
             "list_id": default_list,
             "priority": "high",
             "due_date": "2026-03-30T09:00:00",
+            "reminder_at": "2026-03-29T20:00:00",
+            "is_pinned": True,
+            "tags": ["work", "important"],
         },
         headers=auth_headers,
     )
@@ -15,6 +18,9 @@ def test_create_task(client, auth_headers, default_list):
     data = response.get_json()
     assert data["title"] == "Finish report"
     assert data["status"] == "pending"
+    assert data["is_pinned"] is True
+    assert data["tags"] == ["work", "important"]
+    assert data["reminder_at"].startswith("2026-03-29T20:00:00")
 
 
 def test_list_tasks_supports_keyword_search(client, auth_headers, default_list):
@@ -24,6 +30,7 @@ def test_list_tasks_supports_keyword_search(client, auth_headers, default_list):
             "title": "Write API doc",
             "description": "swagger later",
             "list_id": default_list,
+            "tags": ["backend", "api"],
         },
         headers=auth_headers,
     )
@@ -43,6 +50,10 @@ def test_list_tasks_supports_keyword_search(client, auth_headers, default_list):
     tasks = response.get_json()
     assert len(tasks) == 1
     assert tasks[0]["title"] == "Write API doc"
+
+    tag_response = client.get("/api/tasks?tag=backend", headers=auth_headers)
+    assert tag_response.status_code == 200
+    assert len(tag_response.get_json()) == 1
 
 
 def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
@@ -72,6 +83,65 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
     )
     assert postpone_response.status_code == 200
     assert postpone_response.get_json()["due_date"].startswith("2026-04-01T18:00:00")
+
+
+def test_move_task_and_pin_ordering(client, auth_headers, default_list):
+    first_response = client.post(
+        "/api/tasks",
+        json={"title": "First", "list_id": default_list},
+        headers=auth_headers,
+    )
+    second_response = client.post(
+        "/api/tasks",
+        json={"title": "Second", "list_id": default_list},
+        headers=auth_headers,
+    )
+
+    first_id = first_response.get_json()["id"]
+    second_id = second_response.get_json()["id"]
+
+    move_response = client.post(
+        "/api/tasks/{0}/move".format(second_id),
+        json={"sort_order": 0},
+        headers=auth_headers,
+    )
+    assert move_response.status_code == 200
+
+    pin_response = client.patch(
+        "/api/tasks/{0}".format(first_id),
+        json={"is_pinned": True},
+        headers=auth_headers,
+    )
+    assert pin_response.status_code == 200
+
+    list_response = client.get("/api/tasks", headers=auth_headers)
+    assert list_response.status_code == 200
+    tasks = list_response.get_json()
+    assert tasks[0]["id"] == first_id
+    assert tasks[0]["is_pinned"] is True
+
+
+def test_list_summary_contains_completion_progress(client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={"title": "Pending task", "list_id": default_list},
+        headers=auth_headers,
+    )
+    completed_response = client.post(
+        "/api/tasks",
+        json={"title": "Done task", "list_id": default_list, "status": "completed"},
+        headers=auth_headers,
+    )
+
+    assert completed_response.status_code == 201
+
+    list_response = client.get("/api/lists/{0}".format(default_list), headers=auth_headers)
+    assert list_response.status_code == 200
+    data = list_response.get_json()
+    assert data["task_count"] == 2
+    assert data["completed_task_count"] == 1
+    assert data["pending_task_count"] == 1
+    assert data["completion_rate"] == 0.5
 
 
 def test_delete_task(client, auth_headers, default_list):
