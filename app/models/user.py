@@ -21,6 +21,9 @@ class User(TimestampMixin, db.Model):
     notification_configs = db.relationship(
         "NotificationConfig", backref="user", lazy=True, cascade="all, delete-orphan"
     )
+    tags = db.relationship(
+        "Tag", backref="user", lazy=True, cascade="all, delete-orphan"
+    )
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TimeAssistant API
-  version: 1.4.0
+  version: 1.5.0
   description: Flask + SQLite 时间管理后端接口文档
 servers:
   - url: http://127.0.0.1:5001
@@ -9,6 +9,7 @@ tags:
   - name: Auth
   - name: Lists
   - name: Tasks
+  - name: Tags
 components:
   securitySchemes:
     bearerAuth:
@@ -286,6 +287,24 @@ components:
         updated_at:
           type: string
           format: date-time
+    Tag:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        color:
+          type: string
+          nullable: true
+        user_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
     ProcessNotificationsResponse:
       type: object
       properties:
@@ -313,7 +332,7 @@ paths:
                     example: ok
                   version:
                     type: string
-                    example: 1.4.0
+                    example: 1.5.0
   /api/auth/register:
     post:
       tags: [Auth]
@@ -439,7 +458,7 @@ paths:
   /api/tasks:
     get:
       tags: [Tasks]
-      summary: Get tasks
+      summary: Search tasks with unified filters
       security:
         - bearerAuth: []
       parameters:
@@ -451,6 +470,12 @@ paths:
           name: status
           schema:
             type: string
+            enum: [pending, completed]
+        - in: query
+          name: priority
+          schema:
+            type: string
+            enum: [low, medium, high]
         - in: query
           name: q
           schema:
@@ -488,6 +513,21 @@ paths:
           name: notify_channel
           schema:
             type: string
+        - in: query
+          name: time_field
+          schema:
+            type: string
+            enum: [start_at, due_date, reminder_at, created_at, updated_at]
+        - in: query
+          name: time_from
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: time_to
+          schema:
+            type: string
+            format: date-time
       responses:
         '200':
           description: Task collection
@@ -499,7 +539,7 @@ paths:
                   $ref: '#/components/schemas/Task'
     post:
       tags: [Tasks]
-      summary: Create a task
+      summary: Create a task and auto-create missing tags
       security:
         - bearerAuth: []
       requestBody:
@@ -530,6 +570,56 @@ paths:
       responses:
         '201':
           description: Created from natural language
+  /api/tags:
+    get:
+      tags: [Tags]
+      summary: List current user's tags
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Tag collection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Tag'
+    post:
+      tags: [Tags]
+      summary: Create a tag for current user
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                color:
+                  type: string
+      responses:
+        '200':
+          description: Existing tag returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
   /api/tasks/{task_id}:
     get:
       tags: [Tasks]

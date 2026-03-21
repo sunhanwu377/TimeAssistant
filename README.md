@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，提供用户认证、任务列表管理、任务管理、搜索、截止日期、任务完成/重开/延期等完整 RESTful 接口，并支持 Docker 一键部署。
 
-当前版本：`1.3.0`
+当前版本：`1.5.0`
 
 ## 功能清单
 
@@ -57,7 +57,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.3.0"
+  "version": "1.5.0"
 }
 ```
 
@@ -143,6 +143,8 @@ Authorization: Bearer <token>
 - `POST /api/tasks/{task_id}/complete`
 - `POST /api/tasks/{task_id}/reopen`
 - `POST /api/tasks/{task_id}/postpone`
+- `GET /api/tags`
+- `POST /api/tags`
 
 任务支持的提醒相关字段：
 
@@ -167,6 +169,12 @@ Authorization: Bearer <token>
 ```
 
 自然语言时间解析已委托给 [`app/common/nlp_util.py`](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/common/nlp_util.py) 中的 `NLPUtil`，内部使用第三方时间解析库，避免将复杂的中文时间规则硬编码在业务路由层。
+
+任务接口中的 `tags` 字段支持自动补全标签：
+
+- 创建或更新 task 时如果传入新的 `tags`
+- 系统会自动为当前用户创建缺失的 tag 记录
+- 后续可直接通过 `GET /api/tags` 查询并复用
 
 ### 通知配置
 
@@ -201,6 +209,7 @@ Authorization: Bearer <token>
 
 - `list_id`
 - `status`
+- `priority`
 - `q`
 - `tag`
 - `pinned`
@@ -209,6 +218,15 @@ Authorization: Bearer <token>
 - `reminder_before`
 - `notify_enabled`
 - `notify_channel`
+- `time_field`
+- `time_from`
+- `time_to`
+
+统一任务搜索示例：
+
+```text
+GET /api/tasks?status=pending&priority=high&tag=work&time_field=start_at&time_from=2026-03-24T00:00:00&time_to=2026-03-30T23:59:59
+```
 
 详细 API 定义见 [docs/openapi.yaml](docs/openapi.yaml)。
 

@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7d3f7d57-6f3f-4f45-b352-91dcff0f8f01",
     "name": "TimeAssistant API",
-    "description": "Postman collection for TimeAssistant backend v1.4.0",
+    "description": "Postman collection for TimeAssistant backend v1.5.0",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -262,7 +262,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/tasks?list_id={{listId}}&notify_enabled=true",
+              "raw": "{{baseUrl}}/api/tasks?list_id={{listId}}&status=pending&priority=high&tag=work&notify_enabled=true&time_field=start_at&time_from=2026-03-24T00:00:00&time_to=2026-03-30T23:59:59",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -276,8 +276,32 @@
                   "value": "{{listId}}"
                 },
                 {
+                  "key": "status",
+                  "value": "pending"
+                },
+                {
+                  "key": "priority",
+                  "value": "high"
+                },
+                {
+                  "key": "tag",
+                  "value": "work"
+                },
+                {
                   "key": "notify_enabled",
                   "value": "true"
+                },
+                {
+                  "key": "time_field",
+                  "value": "start_at"
+                },
+                {
+                  "key": "time_from",
+                  "value": "2026-03-24T00:00:00"
+                },
+                {
+                  "key": "time_to",
+                  "value": "2026-03-30T23:59:59"
                 }
               ]
             }
@@ -557,6 +581,69 @@
                 "api",
                 "tasks",
                 "{{taskId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tags",
+      "item": [
+        {
+          "name": "Get Tags",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tags?q=work",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tags"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "work"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Tag",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"backend\",\n  \"color\": \"#3366ff\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tags",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tags"
               ]
             }
           }

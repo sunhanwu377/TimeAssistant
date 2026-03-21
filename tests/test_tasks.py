@@ -22,6 +22,11 @@ def test_create_task(client, auth_headers, default_list):
     assert data["tags"] == ["work", "important"]
     assert data["reminder_at"].startswith("2026-03-29T20:00:00")
 
+    tag_response = client.get("/api/tags", headers=auth_headers)
+    assert tag_response.status_code == 200
+    tag_names = [item["name"] for item in tag_response.get_json()]
+    assert sorted(tag_names) == ["important", "work"]
+
 
 def test_list_tasks_supports_keyword_search(client, auth_headers, default_list):
     client.post(
@@ -54,6 +59,57 @@ def test_list_tasks_supports_keyword_search(client, auth_headers, default_list):
     tag_response = client.get("/api/tasks?tag=backend", headers=auth_headers)
     assert tag_response.status_code == 200
     assert len(tag_response.get_json()) == 1
+
+
+def test_task_search_supports_status_priority_and_time_range(
+    client, auth_headers, default_list
+):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "In range",
+            "list_id": default_list,
+            "status": "pending",
+            "priority": "high",
+            "start_at": "2026-03-25T09:00:00",
+        },
+        headers=auth_headers,
+    )
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Out of range",
+            "list_id": default_list,
+            "status": "completed",
+            "priority": "low",
+            "start_at": "2026-04-02T09:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks?status=pending&priority=high&time_field=start_at"
+        "&time_from=2026-03-24T00:00:00&time_to=2026-03-30T23:59:59",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    tasks = response.get_json()
+    assert len(tasks) == 1
+    assert tasks[0]["title"] == "In range"
+
+
+def test_create_tag_endpoint(client, auth_headers):
+    response = client.post(
+        "/api/tags",
+        json={"name": "Backend", "color": "#3366ff"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["name"] == "backend"
+    assert data["color"] == "#3366ff"
 
 
 def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):

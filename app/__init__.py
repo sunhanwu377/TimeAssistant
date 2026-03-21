@@ -4,6 +4,7 @@ from flask import Flask, jsonify
 
 from app.api.auth import auth_bp
 from app.api.notifications import notifications_bp
+from app.api.tags import tags_bp
 from app.api.tasks import tasks_bp
 from app.core.schema import ensure_compatible_schema
 from app.extensions import db
@@ -24,6 +25,7 @@ def create_app(config_object=None):
 
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(notifications_bp, url_prefix="/api")
+    app.register_blueprint(tags_bp, url_prefix="/api")
     app.register_blueprint(tasks_bp, url_prefix="/api")
 
     @app.route("/health", methods=["GET"])

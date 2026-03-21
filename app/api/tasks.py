@@ -7,7 +7,7 @@ from app.common.auth import jwt_required
 from app.common.nlp import parse_natural_language_task
 from app.common.time import parse_iso_datetime
 from app.extensions import db
-from app.models import Task, TaskList
+from app.models import Tag, Task, TaskList
 from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
 
 
@@ -15,6 +15,7 @@ tasks_bp = Blueprint("tasks", __name__)
 
 VALID_STATUSES = ("pending", "completed")
 VALID_PRIORITIES = ("low", "medium", "high")
+VALID_TIME_FIELDS = ("start_at", "due_date", "reminder_at", "created_at", "updated_at")
 
 
 def get_list_or_404(list_id):
@@ -69,6 +70,22 @@ def parse_notify_channels(value):
             normalized.append(cleaned)
             seen.add(cleaned)
     return normalized
+
+
+def ensure_user_tags(tag_names):
+    if not tag_names:
+        return
+
+    existing_tags = {
+        tag.name
+        for tag in Tag.query.filter(
+            Tag.user_id == g.current_user.id, Tag.name.in_(tag_names)
+        ).all()
+    }
+
+    for tag_name in tag_names:
+        if tag_name not in existing_tags:
+            db.session.add(Tag(name=tag_name, user_id=g.current_user.id))
 
 
 def next_sort_order(list_id):
@@ -219,6 +236,7 @@ def apply_task_payload(task, payload, partial=True):
         task.sort_order = next_sort_order(task.list_id)
     if tags is not None:
         task.set_tags(tags)
+        ensure_user_tags(tags)
     if notify_channels is not None:
         task.set_notify_channels(notify_channels)
 
@@ -319,6 +337,7 @@ def list_tasks():
 
     list_id = request.args.get("list_id", type=int)
     status = request.args.get("status")
+    priority = request.args.get("priority")
     keyword = request.args.get("q")
     tag = request.args.get("tag")
     pinned = request.args.get("pinned")
@@ -327,11 +346,18 @@ def list_tasks():
     reminder_before = request.args.get("reminder_before")
     notify_enabled = request.args.get("notify_enabled")
     notify_channel = request.args.get("notify_channel")
+    time_field = request.args.get("time_field")
+    time_from = request.args.get("time_from")
+    time_to = request.args.get("time_to")
 
     if list_id is not None:
         query = query.filter_by(list_id=list_id)
     if status:
         query = query.filter_by(status=status)
+    if priority:
+        if priority not in VALID_PRIORITIES:
+            return jsonify({"message": "priority must be one of: low, medium, high"}), 400
+        query = query.filter_by(priority=priority)
     if keyword:
         like_pattern = "%" + keyword.strip() + "%"
         query = query.filter(
@@ -374,6 +400,28 @@ def list_tasks():
         query = query.filter(
             Task.notify_channels_raw.ilike('%"' + notify_channel.strip().lower() + '"%')
         )
+    if time_field:
+        if time_field not in VALID_TIME_FIELDS:
+            return (
+                jsonify(
+                    {
+                        "message": "time_field must be one of: "
+                        + ", ".join(VALID_TIME_FIELDS)
+                    }
+                ),
+                400,
+            )
+        target_column = getattr(Task, time_field)
+        if time_from:
+            try:
+                query = query.filter(target_column >= parse_iso_datetime(time_from))
+            except ValueError:
+                return jsonify({"message": "Invalid time_from format"}), 400
+        if time_to:
+            try:
+                query = query.filter(target_column <= parse_iso_datetime(time_to))
+            except ValueError:
+                return jsonify({"message": "Invalid time_to format"}), 400
 
     tasks = query.order_by(
         Task.is_pinned.desc(),
