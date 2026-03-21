@@ -53,3 +53,12 @@ def test_login_rejects_invalid_password(client, user):
     )
 
     assert response.status_code == 401
+
+
+def test_health_returns_version(client):
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["status"] == "ok"
+    assert data["version"] == "1.0.0"

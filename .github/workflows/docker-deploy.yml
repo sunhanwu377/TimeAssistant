@@ -1,0 +1,30 @@
+name: Build And Deploy Docker
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    name: Build image and restart container
+    runs-on: self-hosted
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Verify Docker
+        run: docker version
+
+      - name: Build and deploy with Docker Compose
+        env:
+          SECRET_KEY: ${{ secrets.SECRET_KEY }}
+          JWT_EXPIRES_IN: ${{ secrets.JWT_EXPIRES_IN }}
+        run: |
+          export SECRET_KEY="${SECRET_KEY:-change-me-in-production}"
+          export JWT_EXPIRES_IN="${JWT_EXPIRES_IN:-86400}"
+          docker compose down
+          docker compose up -d --build
+
+      - name: Show running containers
+        run: docker ps

@@ -2,6 +2,8 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，提供用户认证、任务列表管理、任务管理、搜索、截止日期、任务完成/重开/延期等完整 RESTful 接口，并支持 Docker 一键部署。
 
+当前版本：`1.0.0`
+
 ## 功能清单
 
 - 用户注册 / 登录，基于 JWT 鉴权
@@ -47,6 +49,15 @@ python run.py
 
 服务启动后默认监听 `http://127.0.0.1:5000`。
 
+`GET /health` 会返回服务状态和当前版本号，例如：
+
+```json
+{
+  "status": "ok",
+  "version": "1.0.0"
+}
+```
+
 ## Docker 启动
 
 ```bash
@@ -54,6 +65,45 @@ docker compose up --build
 ```
 
 服务启动后默认监听 `http://127.0.0.1:5000`，SQLite 数据文件会持久化到本地 `instance/` 目录。
+
+## Gitea CI/CD
+
+项目已提供 Gitea Actions 工作流 [`.gitea/workflows/docker-deploy.yml`](/Users/sunhanwu/Documents/work2026/TimeAssistant/.gitea/workflows/docker-deploy.yml)。
+
+当 `main` 分支有新的 push 时，工作流会自动：
+
+- 拉取最新代码
+- 构建 Docker 镜像
+- 重新部署容器
+
+使用前请确认：
+
+- Gitea 已启用 Actions
+- Runner 具备 `linux_amd64:host` 标签
+- Runner 所在机器已安装 Docker 和 Docker Compose
+- 如果需要生产密钥，请在 Gitea 仓库 Secrets 中配置 `SECRET_KEY`
+- 可选配置 `JWT_EXPIRES_IN`，默认值为 `86400`
+
+如果你的 runner 不是 host 模式，而是 docker 模式，需要额外挂载宿主机的 `/var/run/docker.sock`，否则工作流里的 Docker 命令无法直接控制宿主机容器。
+
+## GitHub Actions CI/CD
+
+项目已提供 GitHub Actions 工作流 [`.github/workflows/docker-deploy.yml`](/Users/sunhanwu/Documents/work2026/TimeAssistant/.github/workflows/docker-deploy.yml)。
+
+它与 Gitea 版本行为一致，在 `main` 分支有新的 push 时会自动：
+
+- 拉取最新代码
+- 构建 Docker 镜像
+- 重建并启动容器
+
+使用前请确认：
+
+- GitHub Actions runner 使用 `self-hosted`
+- Runner 所在机器已安装 Docker 和 Docker Compose
+- 仓库 Secrets 中已配置 `SECRET_KEY`
+- 可选配置 `JWT_EXPIRES_IN`，默认值为 `86400`
+
+如果使用的是 GitHub 托管 runner，这个工作流无法直接更新你的服务器容器。要实现自动部署，runner 必须部署在目标服务器上，或者你需要改成 SSH 远程部署方案。
 
 ## 认证方式
 

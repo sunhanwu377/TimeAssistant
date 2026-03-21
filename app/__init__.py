@@ -24,7 +24,7 @@ def create_app(config_object=None):
 
     @app.route("/health", methods=["GET"])
     def health():
-        return jsonify({"status": "ok"})
+        return jsonify({"status": "ok", "version": app.config["APP_VERSION"]})
 
     with app.app_context():
         db.create_all()
