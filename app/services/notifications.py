@@ -1,4 +1,5 @@
 import json
+import logging
 import smtplib
 from datetime import datetime
 from email.mime.text import MIMEText
@@ -8,6 +9,8 @@ from urllib.request import Request, urlopen
 
 from app.extensions import db
 from app.models import NotificationConfig, Task, User
+
+logger = logging.getLogger(__name__)
 
 
 SUPPORTED_NOTIFY_PROVIDERS = (
@@ -128,6 +131,12 @@ def _send_bark(task, config, message):
 
 def send_notification(provider, task, config, notify_at):
     message = _build_task_message(task, notify_at)
+    logger.info(
+        "Sending notification provider=%s task_id=%s",
+        provider,
+        task.id,
+        extra={"request_id": "-"},
+    )
     if provider == "email":
         _send_email(task, config, message)
     elif provider == "feishu":
@@ -181,6 +190,13 @@ def send_due_notifications_for_user(user, now=None):
         for channel in task.notify_channels:
             config = provider_configs.get(channel)
             if config is None:
+                logger.warning(
+                    "Notification config missing user_id=%s task_id=%s provider=%s",
+                    user.id,
+                    task.id,
+                    channel,
+                    extra={"request_id": "-"},
+                )
                 task_result["skipped_channels"].append(channel)
                 continue
 
@@ -189,16 +205,36 @@ def send_due_notifications_for_user(user, now=None):
                 task_result["sent_channels"].append(channel)
                 sent_count += 1
             except (HTTPError, URLError, ValueError, smtplib.SMTPException) as exc:
+                logger.exception(
+                    "Notification send failed user_id=%s task_id=%s provider=%s",
+                    user.id,
+                    task.id,
+                    channel,
+                    extra={"request_id": "-"},
+                )
                 task_result["failed_channels"].append(
                     {"provider": channel, "error": str(exc)}
                 )
 
         if task_result["sent_channels"]:
             task.notified_at = now
+            logger.info(
+                "Notification sent task_id=%s channels=%s",
+                task.id,
+                ",".join(task_result["sent_channels"]),
+                extra={"request_id": "-"},
+            )
 
         processed.append(task_result)
 
     db.session.commit()
+    logger.info(
+        "Processed due notifications user_id=%s sent_count=%s task_count=%s",
+        user.id,
+        sent_count,
+        len(processed),
+        extra={"request_id": "-"},
+    )
     return {"processed": processed, "sent_count": sent_count}
 
 

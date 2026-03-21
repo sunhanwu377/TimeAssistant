@@ -29,15 +29,23 @@ def register_scheduler_jobs(app):
         misfire_grace_time=app.config["SCHEDULER_MISFIRE_GRACE_TIME"],
         jobstore="default",
     )
+    app.logger.info(
+        "Scheduler job registered id=%s interval_seconds=%s",
+        app.config["SCHEDULER_NOTIFICATION_JOB_ID"],
+        app.config["SCHEDULER_NOTIFICATION_INTERVAL_SECONDS"],
+        extra={"request_id": "-"},
+    )
 
 
 def init_scheduler(app):
     if not app.config["ENABLE_SCHEDULER"]:
+        app.logger.info("Scheduler disabled by configuration", extra={"request_id": "-"})
         return
 
     scheduler.init_app(app)
 
     if not scheduler.running:
         scheduler.start()
+        app.logger.info("Scheduler started", extra={"request_id": "-"})
 
     register_scheduler_jobs(app)

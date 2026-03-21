@@ -19,6 +19,11 @@ class Config(object):
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     JSON_SORT_KEYS = False
     TESTING = False
+    LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+    LOG_DIR = os.getenv("LOG_DIR", os.path.join(BASE_DIR, "instance", "logs"))
+    LOG_FILE_NAME = os.getenv("LOG_FILE_NAME", "time_assistant.log")
+    LOG_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES", str(5 * 1024 * 1024)))
+    LOG_BACKUP_COUNT = int(os.getenv("LOG_BACKUP_COUNT", "5"))
     ENABLE_SCHEDULER = os.getenv("ENABLE_SCHEDULER", "true").lower() == "true"
     SCHEDULER_API_ENABLED = False
     SCHEDULER_TIMEZONE = os.getenv("SCHEDULER_TIMEZONE", "UTC")
@@ -45,6 +50,7 @@ class TestConfig(Config):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     ENABLE_SCHEDULER = False
+    LOG_DIR = os.path.join(BASE_DIR, "instance", "test_logs")
     SCHEDULER_JOBSTORES = {
         "default": SQLAlchemyJobStore(
             url=SQLALCHEMY_DATABASE_URI, tablename="scheduler_jobs"

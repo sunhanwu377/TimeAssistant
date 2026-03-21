@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TimeAssistant API
-  version: 1.5.0
+  version: 1.6.0
   description: Flask + SQLite 时间管理后端接口文档
 servers:
   - url: http://127.0.0.1:5001
@@ -332,7 +332,7 @@ paths:
                     example: ok
                   version:
                     type: string
-                    example: 1.5.0
+                    example: 1.6.0
   /api/auth/register:
     post:
       tags: [Auth]

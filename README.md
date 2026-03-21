@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，提供用户认证、任务列表管理、任务管理、搜索、截止日期、任务完成/重开/延期等完整 RESTful 接口，并支持 Docker 一键部署。
 
-当前版本：`1.5.0`
+当前版本：`1.6.0`
 
 ## 功能清单
 
@@ -15,6 +15,7 @@
 - 用户级通知参数配置与任务级提醒方式选择
 - 基于 Flask-APScheduler 的持久化定时提醒任务
 - 自然语言创建定时任务
+- 控制台与文件日志、请求 ID、异常日志
 - 截止日期管理
 - 简单搜索与筛选
 - SQLite 数据持久化
@@ -57,7 +58,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.5.0"
+  "version": "1.6.0"
 }
 ```
 
@@ -195,6 +196,26 @@ Authorization: Bearer <token>
 - `ENABLE_SCHEDULER`：是否启用调度器，默认 `true`
 - `SCHEDULER_NOTIFICATION_INTERVAL_SECONDS`：扫描间隔秒数，默认 `60`
 - `SCHEDULER_MISFIRE_GRACE_TIME`：任务误触发补偿秒数，默认 `300`
+
+## 日志
+
+项目已接入统一日志系统，默认同时输出到控制台和 `instance/logs/time_assistant.log`。
+
+日志内容包括：
+
+- 应用启动和配置加载
+- HTTP 请求方法、路径、状态码、耗时
+- `X-Request-ID` 生成与透传
+- 未捕获异常堆栈
+- 调度器注册、启动和通知发送结果
+
+相关环境变量：
+
+- `LOG_LEVEL`：默认 `INFO`
+- `LOG_DIR`：默认 `instance/logs`
+- `LOG_FILE_NAME`：默认 `time_assistant.log`
+- `LOG_MAX_BYTES`：单个日志文件大小上限，默认 `5242880`
+- `LOG_BACKUP_COUNT`：日志轮转保留数量，默认 `5`
 
 支持的 provider：
 
