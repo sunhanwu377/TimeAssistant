@@ -1,0 +1,55 @@
+def test_register_success(client):
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "username": "bob",
+            "email": "bob@example.com",
+            "password": "secret123",
+        },
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["user"]["username"] == "bob"
+    assert data["token"]
+
+
+def test_register_rejects_duplicate_email(client):
+    client.post(
+        "/api/auth/register",
+        json={
+            "username": "bob",
+            "email": "bob@example.com",
+            "password": "secret123",
+        },
+    )
+
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "username": "bobby",
+            "email": "bob@example.com",
+            "password": "secret123",
+        },
+    )
+
+    assert response.status_code == 409
+
+
+def test_login_success(client, user):
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "alice@example.com", "password": "secret123"},
+    )
+
+    assert response.status_code == 200
+    assert "token" in response.get_json()
+
+
+def test_login_rejects_invalid_password(client, user):
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "alice@example.com", "password": "wrong-password"},
+    )
+
+    assert response.status_code == 401

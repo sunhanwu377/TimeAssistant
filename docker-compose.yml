@@ -1,0 +1,14 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    container_name: time-assistant-api
+    ports:
+      - "5000:5000"
+    environment:
+      SECRET_KEY: change-me-in-production
+      JWT_EXPIRES_IN: 86400
+      DATABASE_URL: sqlite:////app/instance/time_assistant.db
+    volumes:
+      - ./instance:/app/instance
