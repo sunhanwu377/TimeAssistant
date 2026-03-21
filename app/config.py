@@ -1,5 +1,7 @@
 import os
 
+from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
+
 from app.version import VERSION
 
 
@@ -17,8 +19,34 @@ class Config(object):
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     JSON_SORT_KEYS = False
     TESTING = False
+    ENABLE_SCHEDULER = os.getenv("ENABLE_SCHEDULER", "true").lower() == "true"
+    SCHEDULER_API_ENABLED = False
+    SCHEDULER_TIMEZONE = os.getenv("SCHEDULER_TIMEZONE", "UTC")
+    SCHEDULER_NOTIFICATION_JOB_ID = "notification_scan"
+    SCHEDULER_NOTIFICATION_INTERVAL_SECONDS = int(
+        os.getenv("SCHEDULER_NOTIFICATION_INTERVAL_SECONDS", "60")
+    )
+    SCHEDULER_MISFIRE_GRACE_TIME = int(
+        os.getenv("SCHEDULER_MISFIRE_GRACE_TIME", "300")
+    )
+    SCHEDULER_JOBSTORES = {
+        "default": SQLAlchemyJobStore(
+            url=SQLALCHEMY_DATABASE_URI, tablename="scheduler_jobs"
+        )
+    }
+    SCHEDULER_JOB_DEFAULTS = {
+        "coalesce": True,
+        "max_instances": 1,
+        "misfire_grace_time": SCHEDULER_MISFIRE_GRACE_TIME,
+    }
 
 
 class TestConfig(Config):
     TESTING = True
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+    ENABLE_SCHEDULER = False
+    SCHEDULER_JOBSTORES = {
+        "default": SQLAlchemyJobStore(
+            url=SQLALCHEMY_DATABASE_URI, tablename="scheduler_jobs"
+        )
+    }

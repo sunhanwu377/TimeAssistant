@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，提供用户认证、任务列表管理、任务管理、搜索、截止日期、任务完成/重开/延期等完整 RESTful 接口，并支持 Docker 一键部署。
 
-当前版本：`1.2.0`
+当前版本：`1.3.0`
 
 ## 功能清单
 
@@ -13,6 +13,7 @@
 - 标签、提醒时间、清单内排序、置顶
 - 多通知渠道提醒：邮件、飞书、钉钉、QQ 机器人、Gotify、Bark
 - 用户级通知参数配置与任务级提醒方式选择
+- 基于 Flask-APScheduler 的持久化定时提醒任务
 - 截止日期管理
 - 简单搜索与筛选
 - SQLite 数据持久化
@@ -57,7 +58,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.2.0"
+  "version": "1.3.0"
 }
 ```
 
@@ -160,6 +161,18 @@ Authorization: Bearer <token>
 - `PUT /api/notify-configs/{provider}`
 - `DELETE /api/notify-configs/{provider}`
 - `POST /api/notifications/process-due`
+
+### 定时提醒
+
+项目已集成 `Flask-APScheduler`，会自动注册一个持久化的扫描任务，每 `60` 秒检查一次应发送的提醒。
+
+调度任务会通过 `SQLAlchemyJobStore` 固化到 SQLite 的 `scheduler_jobs` 表中，因此进程重启后会自动恢复，不会因为重启丢失定时任务。
+
+相关环境变量：
+
+- `ENABLE_SCHEDULER`：是否启用调度器，默认 `true`
+- `SCHEDULER_NOTIFICATION_INTERVAL_SECONDS`：扫描间隔秒数，默认 `60`
+- `SCHEDULER_MISFIRE_GRACE_TIME`：任务误触发补偿秒数，默认 `300`
 
 支持的 provider：
 

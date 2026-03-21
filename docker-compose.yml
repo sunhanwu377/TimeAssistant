@@ -10,5 +10,7 @@ services:
       SECRET_KEY: change-me-in-production
       JWT_EXPIRES_IN: 86400
       DATABASE_URL: sqlite:////app/instance/time_assistant.db
+      ENABLE_SCHEDULER: "true"
+      SCHEDULER_NOTIFICATION_INTERVAL_SECONDS: 60
     volumes:
       - ./instance:/app/instance

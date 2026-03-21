@@ -6,6 +6,7 @@ from sqlalchemy import inspect, text
 from app.auth import auth_bp
 from app.extensions import db
 from app.notifications import notifications_bp
+from app.scheduler import init_scheduler
 from app.tasks import tasks_bp
 
 
@@ -79,5 +80,7 @@ def create_app(config_object=None):
     with app.app_context():
         db.create_all()
         _ensure_compatible_schema()
+
+    init_scheduler(app)
 
     return app

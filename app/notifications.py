@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from flask import Blueprint, g, jsonify, request
 
 from app.extensions import db
-from app.models import NotificationConfig, Task
+from app.models import NotificationConfig, Task, User
 from app.utils import jwt_required, parse_iso_datetime
 
 
@@ -214,6 +214,20 @@ def send_due_notifications_for_user(user, now=None):
         processed.append(task_result)
 
     db.session.commit()
+    return {"processed": processed, "sent_count": sent_count}
+
+
+def send_due_notifications_for_all_users(now=None):
+    now = now or datetime.utcnow()
+    users = User.query.all()
+
+    sent_count = 0
+    processed = []
+    for user in users:
+        result = send_due_notifications_for_user(user, now=now)
+        sent_count += result["sent_count"]
+        processed.extend(result["processed"])
+
     return {"processed": processed, "sent_count": sent_count}
 
 
