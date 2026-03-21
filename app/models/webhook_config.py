@@ -8,20 +8,27 @@ class WebhookConfig(TimestampMixin, db.Model):
     __tablename__ = "webhook_configs"
     __table_args__ = (
         db.UniqueConstraint("user_id", "provider", name="uq_webhook_config"),
-        db.UniqueConstraint("endpoint_token", name="uq_webhook_endpoint_token"),
+        db.UniqueConstraint("endpoint_token",
+                            name="uq_webhook_endpoint_token"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
     provider = db.Column(db.String(50), nullable=False, index=True)
     enabled = db.Column(db.Boolean, nullable=False, default=True)
     endpoint_token = db.Column(db.String(128), nullable=False, index=True)
-    list_id = db.Column(
-        db.Integer, db.ForeignKey("task_lists.id"), nullable=False, index=True
-    )
+    list_id = db.Column(db.Integer,
+                        db.ForeignKey("task_lists.id"),
+                        nullable=False,
+                        index=True)
     config_raw = db.Column(db.Text, nullable=False, default="{}")
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    user_id = db.Column(db.Integer,
+                        db.ForeignKey("users.id"),
+                        nullable=False,
+                        index=True)
 
-    task_list = db.relationship("TaskList", backref="webhook_configs", lazy=True)
+    task_list = db.relationship("TaskList",
+                                backref="webhook_configs",
+                                lazy=True)
 
     @property
     def config(self):

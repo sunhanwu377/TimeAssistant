@@ -17,6 +17,13 @@ from app.services.scheduler import init_scheduler
 
 
 def create_app(config_object=None):
+    """Create and configure the Flask application.
+
+    This is the single composition root for the service. It wires config,
+    logging, database extensions, blueprints, schema compatibility upgrades,
+    request logging hooks and the background scheduler in one place so the app
+    can be booted consistently in dev, test and production.
+    """
     app = Flask(__name__)
 
     if config_object is None:
@@ -37,15 +44,18 @@ def create_app(config_object=None):
 
     @app.route("/health", methods=["GET"])
     def health():
+        """Return a minimal liveness payload for probes."""
         return jsonify({"status": "ok", "version": app.config["APP_VERSION"]})
 
     @app.before_request
     def log_request_started():
+        """Attach request metadata to the Flask context."""
         g.request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
         g.request_started_at = time.perf_counter()
 
     @app.after_request
     def log_request_finished(response):
+        """Emit a structured access log and propagate the request id."""
         response.headers["X-Request-ID"] = g.get("request_id", "-")
         started_at = g.get("request_started_at")
         duration_ms = 0.0
@@ -63,6 +73,7 @@ def create_app(config_object=None):
 
     @app.errorhandler(Exception)
     def handle_unexpected_error(exc):
+        """Convert unexpected exceptions into a stable JSON 500 response."""
         if isinstance(exc, HTTPException):
             return exc
         app.logger.exception(
@@ -76,7 +87,8 @@ def create_app(config_object=None):
     with app.app_context():
         db.create_all()
         ensure_compatible_schema()
-        app.logger.info("Database schema initialized", extra={"request_id": "-"})
+        app.logger.info("Database schema initialized",
+                        extra={"request_id": "-"})
 
     init_scheduler(app)
     app.logger.info(

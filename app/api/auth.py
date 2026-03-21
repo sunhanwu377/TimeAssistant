@@ -4,7 +4,6 @@ from app.common.auth import generate_token
 from app.extensions import db
 from app.models import User
 
-
 auth_bp = Blueprint("auth", __name__)
 
 
@@ -37,13 +36,11 @@ def register():
     db.session.commit()
 
     return (
-        jsonify(
-            {
-                "message": "User registered successfully",
-                "user": user.to_dict(),
-                "token": generate_token(user),
-            }
-        ),
+        jsonify({
+            "message": "User registered successfully",
+            "user": user.to_dict(),
+            "token": generate_token(user),
+        }),
         201,
     )
 

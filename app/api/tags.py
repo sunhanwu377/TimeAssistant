@@ -4,7 +4,6 @@ from app.common.auth import jwt_required
 from app.extensions import db
 from app.models import Tag
 
-
 tags_bp = Blueprint("tags", __name__)
 
 
@@ -33,7 +32,8 @@ def create_tag():
         return jsonify({"message": "name is required"}), 400
 
     normalized_name = normalize_tag_name(name)
-    tag = Tag.query.filter_by(user_id=g.current_user.id, name=normalized_name).first()
+    tag = Tag.query.filter_by(user_id=g.current_user.id,
+                              name=normalized_name).first()
     if tag is not None:
         return jsonify(tag.to_dict()), 200
 

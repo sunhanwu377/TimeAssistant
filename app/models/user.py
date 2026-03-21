@@ -8,25 +8,33 @@ class User(TimestampMixin, db.Model):
     __tablename__ = "users"
 
     id = db.Column(db.Integer, primary_key=True)
-    username = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    username = db.Column(db.String(80),
+                         unique=True,
+                         nullable=False,
+                         index=True)
     email = db.Column(db.String(120), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
 
-    lists = db.relationship(
-        "TaskList", backref="user", lazy=True, cascade="all, delete-orphan"
-    )
-    tasks = db.relationship(
-        "Task", backref="user", lazy=True, cascade="all, delete-orphan"
-    )
-    notification_configs = db.relationship(
-        "NotificationConfig", backref="user", lazy=True, cascade="all, delete-orphan"
-    )
-    webhook_configs = db.relationship(
-        "WebhookConfig", backref="user", lazy=True, cascade="all, delete-orphan"
-    )
-    tags = db.relationship(
-        "Tag", backref="user", lazy=True, cascade="all, delete-orphan"
-    )
+    lists = db.relationship("TaskList",
+                            backref="user",
+                            lazy=True,
+                            cascade="all, delete-orphan")
+    tasks = db.relationship("Task",
+                            backref="user",
+                            lazy=True,
+                            cascade="all, delete-orphan")
+    notification_configs = db.relationship("NotificationConfig",
+                                           backref="user",
+                                           lazy=True,
+                                           cascade="all, delete-orphan")
+    webhook_configs = db.relationship("WebhookConfig",
+                                      backref="user",
+                                      lazy=True,
+                                      cascade="all, delete-orphan")
+    tags = db.relationship("Tag",
+                           backref="user",
+                           lazy=True,
+                           cascade="all, delete-orphan")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)

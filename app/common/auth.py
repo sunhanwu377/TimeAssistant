@@ -10,11 +10,17 @@ from app.models import User
 
 def generate_token(user):
     payload = {
-        "sub": user.id,
-        "username": user.username,
-        "exp": datetime.utcnow() + timedelta(seconds=current_app.config["JWT_EXPIRES_IN"]),
+        "sub":
+        user.id,
+        "username":
+        user.username,
+        "exp":
+        datetime.utcnow() +
+        timedelta(seconds=current_app.config["JWT_EXPIRES_IN"]),
     }
-    return jwt.encode(payload, current_app.config["SECRET_KEY"], algorithm="HS256")
+    return jwt.encode(payload,
+                      current_app.config["SECRET_KEY"],
+                      algorithm="HS256")
 
 
 def jwt_required(fn):
@@ -22,13 +28,14 @@ def jwt_required(fn):
     def wrapper(*args, **kwargs):
         auth_header = request.headers.get("Authorization", "")
         if not auth_header.startswith("Bearer "):
-            return jsonify({"message": "Missing or invalid authorization header"}), 401
+            return jsonify(
+                {"message": "Missing or invalid authorization header"}), 401
 
         token = auth_header.split(" ", 1)[1].strip()
         try:
-            payload = jwt.decode(
-                token, current_app.config["SECRET_KEY"], algorithms=["HS256"]
-            )
+            payload = jwt.decode(token,
+                                 current_app.config["SECRET_KEY"],
+                                 algorithms=["HS256"])
         except jwt.ExpiredSignatureError:
             return jsonify({"message": "Token has expired"}), 401
         except jwt.InvalidTokenError:

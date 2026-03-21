@@ -36,7 +36,10 @@ def user(app):
 def auth_headers(client, user):
     response = client.post(
         "/api/auth/login",
-        json={"email": "alice@example.com", "password": "secret123"},
+        json={
+            "email": "alice@example.com",
+            "password": "secret123"
+        },
     )
     token = response.get_json()["token"]
     return {"Authorization": "Bearer " + token}
@@ -45,7 +48,9 @@ def auth_headers(client, user):
 @pytest.fixture
 def default_list(app, user):
     with app.app_context():
-        task_list = TaskList(name="Inbox", description="Default list", user_id=user)
+        task_list = TaskList(name="Inbox",
+                             description="Default list",
+                             user_id=user)
         db.session.add(task_list)
         db.session.commit()
         return task_list.id

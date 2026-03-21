@@ -1,7 +1,6 @@
 from app.services.webhooks.memos import MemosWebhookHandler
 
-
-SUPPORTED_WEBHOOK_PROVIDERS = ("memos",)
+SUPPORTED_WEBHOOK_PROVIDERS = ("memos", )
 
 _HANDLERS = {
     "memos": MemosWebhookHandler(),

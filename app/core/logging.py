@@ -17,8 +17,7 @@ def configure_logging(app):
     os.makedirs(log_dir, exist_ok=True)
 
     formatter = logging.Formatter(
-        "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s"
-    )
+        "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s")
     context_filter = RequestContextFilter()
 
     app.logger.handlers = []

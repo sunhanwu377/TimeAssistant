@@ -12,7 +12,6 @@ from app.models import NotificationConfig, Task, User
 
 logger = logging.getLogger(__name__)
 
-
 SUPPORTED_NOTIFY_PROVIDERS = (
     "email",
     "feishu",
@@ -24,27 +23,29 @@ SUPPORTED_NOTIFY_PROVIDERS = (
 
 
 def _build_task_message(task, notify_at):
-    return (
-        "Task reminder\n"
-        "Title: {title}\n"
-        "List ID: {list_id}\n"
-        "Status: {status}\n"
-        "Start At: {start_at}\n"
-        "Due Date: {due_date}\n"
-        "Notify At: {notify_at}\n"
-        "Description: {description}"
-    ).format(
-        title=task.title,
-        list_id=task.list_id,
-        status=task.status,
-        start_at=task.start_at.isoformat() + "Z" if task.start_at else "-",
-        due_date=task.due_date.isoformat() + "Z" if task.due_date else "-",
-        notify_at=notify_at.isoformat() + "Z",
-        description=task.description or "-",
-    )
+    """Render a provider-agnostic notification body for one task."""
+    return ("Task reminder\n"
+            "Title: {title}\n"
+            "List ID: {list_id}\n"
+            "Status: {status}\n"
+            "Start At: {start_at}\n"
+            "Due Date: {due_date}\n"
+            "Notify At: {notify_at}\n"
+            "Description: {description}").format(
+                title=task.title,
+                list_id=task.list_id,
+                status=task.status,
+                start_at=task.start_at.isoformat() +
+                "Z" if task.start_at else "-",
+                due_date=task.due_date.isoformat() +
+                "Z" if task.due_date else "-",
+                notify_at=notify_at.isoformat() + "Z",
+                description=task.description or "-",
+            )
 
 
 def _json_post(url, payload, headers=None):
+    """Send a simple JSON POST request for webhook-style providers."""
     body = json.dumps(payload).encode("utf-8")
     request_headers = {"Content-Type": "application/json"}
     if headers:
@@ -130,6 +131,7 @@ def _send_bark(task, config, message):
 
 
 def send_notification(provider, task, config, notify_at):
+    """Dispatch one task reminder to the selected provider adapter."""
     message = _build_task_message(task, notify_at)
     logger.info(
         "Sending notification provider=%s task_id=%s",
@@ -154,22 +156,29 @@ def send_notification(provider, task, config, notify_at):
 
 
 def get_task_notify_at(task):
+    """Expose the reminder timestamp calculation from the Task model."""
     return task.get_notify_at()
 
 
 def send_due_notifications_for_user(user, now=None):
+    """Process all due reminders for a single user.
+
+    This function is intentionally provider-agnostic: it loads enabled provider
+    configs once, finds due tasks, then records sent/failed/skipped channels in
+    a normalized result structure for API responses and scheduler logs.
+    """
     now = now or datetime.utcnow()
 
     provider_configs = {
         item.provider: item
-        for item in NotificationConfig.query.filter_by(user_id=user.id, enabled=True).all()
+        for item in NotificationConfig.query.filter_by(user_id=user.id,
+                                                       enabled=True).all()
     }
 
-    due_tasks = (
-        Task.query.filter_by(user_id=user.id, status="pending", notify_enabled=True)
-        .filter(Task.notified_at.is_(None))
-        .all()
-    )
+    due_tasks = (Task.query.filter_by(user_id=user.id,
+                                      status="pending",
+                                      notify_enabled=True).filter(
+                                          Task.notified_at.is_(None)).all())
 
     processed = []
     sent_count = 0
@@ -191,7 +200,8 @@ def send_due_notifications_for_user(user, now=None):
             config = provider_configs.get(channel)
             if config is None:
                 logger.warning(
-                    "Notification config missing user_id=%s task_id=%s provider=%s",
+                    "Notification config missing "
+                    "user_id=%s task_id=%s provider=%s",
                     user.id,
                     task.id,
                     channel,
@@ -204,17 +214,20 @@ def send_due_notifications_for_user(user, now=None):
                 send_notification(channel, task, config.config, notify_at)
                 task_result["sent_channels"].append(channel)
                 sent_count += 1
-            except (HTTPError, URLError, ValueError, smtplib.SMTPException) as exc:
+            except (HTTPError, URLError, ValueError,
+                    smtplib.SMTPException) as exc:
                 logger.exception(
-                    "Notification send failed user_id=%s task_id=%s provider=%s",
+                    "Notification send failed "
+                    "user_id=%s task_id=%s provider=%s",
                     user.id,
                     task.id,
                     channel,
                     extra={"request_id": "-"},
                 )
-                task_result["failed_channels"].append(
-                    {"provider": channel, "error": str(exc)}
-                )
+                task_result["failed_channels"].append({
+                    "provider": channel,
+                    "error": str(exc)
+                })
 
         if task_result["sent_channels"]:
             task.notified_at = now
@@ -239,6 +252,7 @@ def send_due_notifications_for_user(user, now=None):
 
 
 def send_due_notifications_for_all_users(now=None):
+    """Run due-notification processing for every user in the system."""
     now = now or datetime.utcnow()
     users = User.query.all()
 

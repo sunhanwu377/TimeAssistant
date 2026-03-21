@@ -11,22 +11,29 @@ from app.models import Task, TaskList
 from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
 from app.services.tasks import ensure_user_tags, next_sort_order
 
-
 tasks_bp = Blueprint("tasks", __name__)
 
 VALID_STATUSES = ("pending", "completed")
 VALID_PRIORITIES = ("low", "medium", "high")
-VALID_TIME_FIELDS = ("start_at", "due_date", "reminder_at", "created_at", "updated_at")
+VALID_TIME_FIELDS = ("start_at", "due_date", "reminder_at", "created_at",
+                     "updated_at")
 
 
 def get_list_or_404(list_id):
-    task_list = TaskList.query.filter_by(id=list_id, user_id=g.current_user.id).first()
+    """Load a list scoped to the current user.
+
+    The helper returns a tuple so route handlers can reuse one lookup path
+    without duplicating response creation logic.
+    """
+    task_list = TaskList.query.filter_by(id=list_id,
+                                         user_id=g.current_user.id).first()
     if task_list is None:
         return None, (jsonify({"message": "List not found"}), 404)
     return task_list, None
 
 
 def get_task_or_404(task_id):
+    """Load a task scoped to the current user."""
     task = Task.query.filter_by(id=task_id, user_id=g.current_user.id).first()
     if task is None:
         return None, (jsonify({"message": "Task not found"}), 404)
@@ -34,6 +41,7 @@ def get_task_or_404(task_id):
 
 
 def parse_tags(value):
+    """Validate and normalize incoming tag names."""
     if value in (None, ""):
         return []
     if not isinstance(value, list):
@@ -54,6 +62,7 @@ def parse_tags(value):
 
 
 def parse_notify_channels(value):
+    """Validate notification channels against the supported provider set."""
     if value in (None, ""):
         return []
     if not isinstance(value, list):
@@ -63,7 +72,8 @@ def parse_notify_channels(value):
     seen = set()
     for channel in value:
         if not isinstance(channel, str):
-            raise ValueError("notify_channels must be an array of provider names")
+            raise ValueError(
+                "notify_channels must be an array of provider names")
         cleaned = channel.strip().lower()
         if cleaned not in SUPPORTED_NOTIFY_PROVIDERS:
             raise ValueError("Unsupported notify channel: " + cleaned)
@@ -74,21 +84,23 @@ def parse_notify_channels(value):
 
 
 def resequence_list(list_id):
-    tasks = (
-        Task.query.filter_by(user_id=g.current_user.id, list_id=list_id)
-        .order_by(Task.is_pinned.desc(), Task.sort_order.asc(), Task.id.asc())
-        .all()
-    )
+    """Normalize in-list ordering after move, pin or delete operations."""
+    tasks = (Task.query.filter_by(user_id=g.current_user.id,
+                                  list_id=list_id).order_by(
+                                      Task.is_pinned.desc(),
+                                      Task.sort_order.asc(),
+                                      Task.id.asc()).all())
     for index, item in enumerate(tasks):
         item.sort_order = index
 
 
 def move_task_within_list(task, target_list_id, target_sort_order):
-    tasks = (
-        Task.query.filter_by(user_id=g.current_user.id, list_id=target_list_id)
-        .order_by(Task.is_pinned.desc(), Task.sort_order.asc(), Task.id.asc())
-        .all()
-    )
+    """Move a task while preserving list-local ordering."""
+    tasks = (Task.query.filter_by(user_id=g.current_user.id,
+                                  list_id=target_list_id).order_by(
+                                      Task.is_pinned.desc(),
+                                      Task.sort_order.asc(),
+                                      Task.id.asc()).all())
 
     tasks = [item for item in tasks if item.id != task.id]
     if target_sort_order > len(tasks):
@@ -102,9 +114,19 @@ def move_task_within_list(task, target_list_id, target_sort_order):
 
 
 def apply_task_payload(task, payload, partial=True):
+    # Reuse one validation path for create, update and natural-language flows.
+    """Validate and apply a task payload to a Task model instance.
+
+    The function centralizes all task mutation rules so REST create/update
+    endpoints and webhook-driven flows can share the same business constraints.
+    Returning an error string keeps route handlers simple and consistent with
+    the existing API error style.
+    """
     required_fields = ("title", "list_id")
     if not partial:
-        missing = [field for field in required_fields if not payload.get(field)]
+        missing = [
+            field for field in required_fields if not payload.get(field)
+        ]
         if missing:
             return "Missing required fields: " + ", ".join(missing)
 
@@ -130,7 +152,8 @@ def apply_task_payload(task, payload, partial=True):
     if "is_pinned" in payload and not isinstance(payload["is_pinned"], bool):
         return "is_pinned must be a boolean"
 
-    if "notify_enabled" in payload and not isinstance(payload["notify_enabled"], bool):
+    if "notify_enabled" in payload and not isinstance(
+            payload["notify_enabled"], bool):
         return "notify_enabled must be a boolean"
 
     if "notify_offset_minutes" in payload:
@@ -161,8 +184,7 @@ def apply_task_payload(task, payload, partial=True):
 
     if "list_id" in payload:
         task_list = TaskList.query.filter_by(
-            id=payload["list_id"], user_id=g.current_user.id
-        ).first()
+            id=payload["list_id"], user_id=g.current_user.id).first()
         if task_list is None:
             return "List not found"
         task.list_id = task_list.id
@@ -199,7 +221,8 @@ def apply_task_payload(task, payload, partial=True):
                 return "Invalid reminder_at format, use ISO 8601"
     if "status" in payload:
         task.status = payload["status"]
-        task.completed_at = datetime.utcnow() if task.status == "completed" else None
+        task.completed_at = datetime.utcnow(
+        ) if task.status == "completed" else None
     if "is_pinned" in payload:
         task.is_pinned = payload["is_pinned"]
     if "notify_enabled" in payload:
@@ -216,22 +239,21 @@ def apply_task_payload(task, payload, partial=True):
     if notify_channels is not None:
         task.set_notify_channels(notify_channels)
 
-    if (
-        "start_at" in payload
-        or "due_date" in payload
-        or "reminder_at" in payload
-        or "notify_enabled" in payload
-        or "notify_offset_minutes" in payload
-        or "notify_channels" in payload
-        or "status" in payload
-    ):
+    if ("start_at" in payload or "due_date" in payload
+            or "reminder_at" in payload or "notify_enabled" in payload
+            or "notify_offset_minutes" in payload
+            or "notify_channels" in payload or "status" in payload):
         task.notified_at = None
 
     if task.notify_enabled and not task.notify_channels:
         return "notify_channels is required when notify_enabled is true"
 
-    if task.notify_enabled and not (task.reminder_at or task.start_at or task.due_date):
-        return "start_at, due_date or reminder_at is required when notify_enabled is true"
+    if task.notify_enabled and not (task.reminder_at or task.start_at
+                                    or task.due_date):
+        return (
+            "start_at, due_date or reminder_at is required "
+            "when notify_enabled is true"
+        )
 
     return None
 
@@ -239,12 +261,10 @@ def apply_task_payload(task, payload, partial=True):
 @tasks_bp.route("/lists", methods=["GET"])
 @jwt_required
 def list_lists():
-    task_lists = (
-        TaskList.query.filter_by(user_id=g.current_user.id)
-        .order_by(TaskList.created_at.desc())
-        .all()
-    )
-    return jsonify([task_list.to_dict(include_counts=True) for task_list in task_lists])
+    task_lists = (TaskList.query.filter_by(user_id=g.current_user.id).order_by(
+        TaskList.created_at.desc()).all())
+    return jsonify(
+        [task_list.to_dict(include_counts=True) for task_list in task_lists])
 
 
 @tasks_bp.route("/lists", methods=["POST"])
@@ -309,6 +329,7 @@ def delete_list(list_id):
 @tasks_bp.route("/tasks", methods=["GET"])
 @jwt_required
 def list_tasks():
+    """Return the current user's tasks with a unified search surface."""
     query = Task.query.filter_by(user_id=g.current_user.id)
 
     list_id = request.args.get("list_id", type=int)
@@ -332,7 +353,8 @@ def list_tasks():
         query = query.filter_by(status=status)
     if priority:
         if priority not in VALID_PRIORITIES:
-            return jsonify({"message": "priority must be one of: low, medium, high"}), 400
+            return jsonify(
+                {"message": "priority must be one of: low, medium, high"}), 400
         query = query.filter_by(priority=priority)
     if keyword:
         like_pattern = "%" + keyword.strip() + "%"
@@ -341,10 +363,10 @@ def list_tasks():
                 Task.title.ilike(like_pattern),
                 Task.description.ilike(like_pattern),
                 Task.tags_raw.ilike(like_pattern),
-            )
-        )
+            ))
     if tag:
-        query = query.filter(Task.tags_raw.ilike('%"' + tag.strip().lower() + '"%'))
+        query = query.filter(
+            Task.tags_raw.ilike('%"' + tag.strip().lower() + '"%'))
     if pinned is not None:
         normalized_pinned = pinned.strip().lower()
         if normalized_pinned not in ("true", "false"):
@@ -352,50 +374,55 @@ def list_tasks():
         query = query.filter_by(is_pinned=(normalized_pinned == "true"))
     if due_before:
         try:
-            query = query.filter(Task.due_date <= parse_iso_datetime(due_before))
+            query = query.filter(
+                Task.due_date <= parse_iso_datetime(due_before))
         except ValueError:
             return jsonify({"message": "Invalid due_before format"}), 400
     if due_after:
         try:
-            query = query.filter(Task.due_date >= parse_iso_datetime(due_after))
+            query = query.filter(
+                Task.due_date >= parse_iso_datetime(due_after))
         except ValueError:
             return jsonify({"message": "Invalid due_after format"}), 400
     if reminder_before:
         try:
-            query = query.filter(Task.reminder_at <= parse_iso_datetime(reminder_before))
+            query = query.filter(
+                Task.reminder_at <= parse_iso_datetime(reminder_before))
         except ValueError:
             return jsonify({"message": "Invalid reminder_before format"}), 400
     if notify_enabled is not None:
         normalized_notify_enabled = notify_enabled.strip().lower()
         if normalized_notify_enabled not in ("true", "false"):
-            return jsonify({"message": "notify_enabled must be true or false"}), 400
+            return jsonify({"message":
+                            "notify_enabled must be true or false"}), 400
         query = query.filter_by(
-            notify_enabled=(normalized_notify_enabled == "true")
-        )
+            notify_enabled=(normalized_notify_enabled == "true"))
     if notify_channel:
         query = query.filter(
-            Task.notify_channels_raw.ilike('%"' + notify_channel.strip().lower() + '"%')
-        )
+            Task.notify_channels_raw.ilike('%"' +
+                                           notify_channel.strip().lower() +
+                                           '"%'))
     if time_field:
         if time_field not in VALID_TIME_FIELDS:
             return (
-                jsonify(
-                    {
-                        "message": "time_field must be one of: "
-                        + ", ".join(VALID_TIME_FIELDS)
-                    }
-                ),
+                jsonify({
+                    "message":
+                    "time_field must be one of: " +
+                    ", ".join(VALID_TIME_FIELDS)
+                }),
                 400,
             )
         target_column = getattr(Task, time_field)
         if time_from:
             try:
-                query = query.filter(target_column >= parse_iso_datetime(time_from))
+                query = query.filter(
+                    target_column >= parse_iso_datetime(time_from))
             except ValueError:
                 return jsonify({"message": "Invalid time_from format"}), 400
         if time_to:
             try:
-                query = query.filter(target_column <= parse_iso_datetime(time_to))
+                query = query.filter(
+                    target_column <= parse_iso_datetime(time_to))
             except ValueError:
                 return jsonify({"message": "Invalid time_to format"}), 400
 
@@ -412,6 +439,7 @@ def list_tasks():
 @tasks_bp.route("/tasks", methods=["POST"])
 @jwt_required
 def create_task():
+    """Create a task from a JSON payload."""
     payload = request.get_json(silent=True) or {}
     task = Task(user_id=g.current_user.id)
 
@@ -428,6 +456,7 @@ def create_task():
 @tasks_bp.route("/tasks/natural-language", methods=["POST"])
 @jwt_required
 def create_task_from_natural_language():
+    """Create a task by parsing a Chinese natural-language sentence."""
     payload = request.get_json(silent=True) or {}
     text = payload.get("text")
     list_id = payload.get("list_id")
@@ -498,7 +527,11 @@ def update_task(task_id):
         status_code = 404 if error == "List not found" else 400
         return jsonify({"message": error}), status_code
 
-    if "list_id" in payload and original_list_id != task.list_id and "sort_order" not in payload:
+    if (
+        "list_id" in payload
+        and original_list_id != task.list_id
+        and "sort_order" not in payload
+    ):
         task.sort_order = next_sort_order(task.list_id)
         resequence_list(original_list_id)
 
@@ -563,7 +596,8 @@ def postpone_task(task_id):
     try:
         task.due_date = parse_iso_datetime(due_date)
     except ValueError:
-        return jsonify({"message": "Invalid due_date format, use ISO 8601"}), 400
+        return jsonify({"message":
+                        "Invalid due_date format, use ISO 8601"}), 400
 
     task.notified_at = None
     db.session.commit()
@@ -590,11 +624,11 @@ def move_task(task_id):
         return jsonify({"message": "sort_order must be an integer"}), 400
 
     if target_sort_order < 0:
-        return jsonify({"message": "sort_order must be greater than or equal to 0"}), 400
+        return jsonify(
+            {"message": "sort_order must be greater than or equal to 0"}), 400
 
-    task_list = TaskList.query.filter_by(
-        id=target_list_id, user_id=g.current_user.id
-    ).first()
+    task_list = TaskList.query.filter_by(id=target_list_id,
+                                         user_id=g.current_user.id).first()
     if task_list is None:
         return jsonify({"message": "List not found"}), 404
 

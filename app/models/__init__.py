@@ -7,7 +7,6 @@ from app.models.user import User
 from app.models.webhook_config import WebhookConfig
 from app.models.webhook_task_link import WebhookTaskLink
 
-
 __all__ = [
     "NotificationConfig",
     "Tag",

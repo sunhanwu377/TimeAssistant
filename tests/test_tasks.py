@@ -28,7 +28,8 @@ def test_create_task(client, auth_headers, default_list):
     assert sorted(tag_names) == ["important", "work"]
 
 
-def test_list_tasks_supports_keyword_search(client, auth_headers, default_list):
+def test_list_tasks_supports_keyword_search(client, auth_headers,
+                                            default_list):
     client.post(
         "/api/tasks",
         json={
@@ -62,8 +63,7 @@ def test_list_tasks_supports_keyword_search(client, auth_headers, default_list):
 
 
 def test_task_search_supports_status_priority_and_time_range(
-    client, auth_headers, default_list
-):
+        client, auth_headers, default_list):
     client.post(
         "/api/tasks",
         json={
@@ -102,7 +102,10 @@ def test_task_search_supports_status_priority_and_time_range(
 def test_create_tag_endpoint(client, auth_headers):
     response = client.post(
         "/api/tags",
-        json={"name": "Backend", "color": "#3366ff"},
+        json={
+            "name": "Backend",
+            "color": "#3366ff"
+        },
         headers=auth_headers,
     )
 
@@ -115,20 +118,21 @@ def test_create_tag_endpoint(client, auth_headers):
 def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
     create_response = client.post(
         "/api/tasks",
-        json={"title": "Prepare slides", "list_id": default_list},
+        json={
+            "title": "Prepare slides",
+            "list_id": default_list
+        },
         headers=auth_headers,
     )
     task_id = create_response.get_json()["id"]
 
-    complete_response = client.post(
-        "/api/tasks/{0}/complete".format(task_id), headers=auth_headers
-    )
+    complete_response = client.post("/api/tasks/{0}/complete".format(task_id),
+                                    headers=auth_headers)
     assert complete_response.status_code == 200
     assert complete_response.get_json()["status"] == "completed"
 
-    reopen_response = client.post(
-        "/api/tasks/{0}/reopen".format(task_id), headers=auth_headers
-    )
+    reopen_response = client.post("/api/tasks/{0}/reopen".format(task_id),
+                                  headers=auth_headers)
     assert reopen_response.status_code == 200
     assert reopen_response.get_json()["status"] == "pending"
 
@@ -138,18 +142,25 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
         headers=auth_headers,
     )
     assert postpone_response.status_code == 200
-    assert postpone_response.get_json()["due_date"].startswith("2026-04-01T18:00:00")
+    assert postpone_response.get_json()["due_date"].startswith(
+        "2026-04-01T18:00:00")
 
 
 def test_move_task_and_pin_ordering(client, auth_headers, default_list):
     first_response = client.post(
         "/api/tasks",
-        json={"title": "First", "list_id": default_list},
+        json={
+            "title": "First",
+            "list_id": default_list
+        },
         headers=auth_headers,
     )
     second_response = client.post(
         "/api/tasks",
-        json={"title": "Second", "list_id": default_list},
+        json={
+            "title": "Second",
+            "list_id": default_list
+        },
         headers=auth_headers,
     )
 
@@ -177,7 +188,8 @@ def test_move_task_and_pin_ordering(client, auth_headers, default_list):
     assert tasks[0]["is_pinned"] is True
 
 
-def test_create_task_from_natural_language(client, auth_headers, default_list, monkeypatch):
+def test_create_task_from_natural_language(client, auth_headers, default_list,
+                                           monkeypatch):
     from datetime import datetime
 
     monkeypatch.setattr(
@@ -210,31 +222,44 @@ def test_create_task_from_natural_language(client, auth_headers, default_list, m
     assert data["task"]["notify_at"].startswith("2026-03-22T14:30:00")
 
 
-def test_natural_language_requires_parseable_time(client, auth_headers, default_list):
+def test_natural_language_requires_parseable_time(client, auth_headers,
+                                                  default_list):
     response = client.post(
         "/api/tasks/natural-language",
-        json={"text": "完成代码开发", "list_id": default_list},
+        json={
+            "text": "完成代码开发",
+            "list_id": default_list
+        },
         headers=auth_headers,
     )
 
     assert response.status_code == 400
 
 
-def test_list_summary_contains_completion_progress(client, auth_headers, default_list):
+def test_list_summary_contains_completion_progress(client, auth_headers,
+                                                   default_list):
     client.post(
         "/api/tasks",
-        json={"title": "Pending task", "list_id": default_list},
+        json={
+            "title": "Pending task",
+            "list_id": default_list
+        },
         headers=auth_headers,
     )
     completed_response = client.post(
         "/api/tasks",
-        json={"title": "Done task", "list_id": default_list, "status": "completed"},
+        json={
+            "title": "Done task",
+            "list_id": default_list,
+            "status": "completed"
+        },
         headers=auth_headers,
     )
 
     assert completed_response.status_code == 201
 
-    list_response = client.get("/api/lists/{0}".format(default_list), headers=auth_headers)
+    list_response = client.get("/api/lists/{0}".format(default_list),
+                               headers=auth_headers)
     assert list_response.status_code == 200
     data = list_response.get_json()
     assert data["task_count"] == 2
@@ -246,12 +271,16 @@ def test_list_summary_contains_completion_progress(client, auth_headers, default
 def test_delete_task(client, auth_headers, default_list):
     create_response = client.post(
         "/api/tasks",
-        json={"title": "Trash", "list_id": default_list},
+        json={
+            "title": "Trash",
+            "list_id": default_list
+        },
         headers=auth_headers,
     )
     task_id = create_response.get_json()["id"]
 
-    response = client.delete("/api/tasks/{0}".format(task_id), headers=auth_headers)
+    response = client.delete("/api/tasks/{0}".format(task_id),
+                             headers=auth_headers)
 
     assert response.status_code == 200
 

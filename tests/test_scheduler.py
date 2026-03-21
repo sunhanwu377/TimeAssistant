@@ -21,7 +21,8 @@ class FakeScheduler(object):
         self.add_job_calls.append(kwargs)
 
 
-def test_init_scheduler_registers_persistent_notification_job(monkeypatch, app):
+def test_init_scheduler_registers_persistent_notification_job(
+        monkeypatch, app):
     fake_scheduler = FakeScheduler()
     monkeypatch.setattr(scheduler_module, "scheduler", fake_scheduler)
 

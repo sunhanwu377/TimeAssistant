@@ -8,11 +8,18 @@ from app.services.webhooks.base import BaseWebhookHandler
 
 
 class MemosWebhookHandler(BaseWebhookHandler):
+    """Convert Memos webhook payloads into internal task operations.
+
+    The current integration intentionally only consumes checklist rows inside
+    `data.content`. Each `+ [ ]` or `+ [x]` row becomes its own task so later
+    memo edits can synchronize task status item-by-item.
+    """
     provider = "memos"
     supported_events = ("memo.created", "memo.updated", "memo.deleted")
     todo_pattern = re.compile(r"^\+\s\[( |x|X)\]\s+(.+?)\s*$")
 
     def handle_event(self, webhook_config, event, data, payload):
+        """Route one Memos event to create, update or delete sync."""
         external_id = data.get("id")
         if external_id in (None, ""):
             raise ValueError("Webhook payload missing memo id")
@@ -33,11 +40,14 @@ class MemosWebhookHandler(BaseWebhookHandler):
                 "tasks": [],
             }
 
-        return self._sync_tasks(
-            webhook_config, links, event, payload, external_id, todo_items
-        )
+        return self._sync_tasks(webhook_config, links, event, payload,
+                                external_id, todo_items)
 
-    def _sync_tasks(self, webhook_config, links, event, payload, external_id, todo_items):
+    def _sync_tasks(self, webhook_config, links, event, payload, external_id,
+                    todo_items):
+        # One memo can contain multiple checklist rows, so keep a stable
+        # "memo_id:line_index" link for each row.
+        """Upsert one internal task per parsed checklist row."""
         tags = self._build_tags(webhook_config)
         ensure_user_tags(webhook_config.user_id, tags)
 
@@ -55,9 +65,8 @@ class MemosWebhookHandler(BaseWebhookHandler):
                     description=item["title"],
                     user_id=webhook_config.user_id,
                     list_id=webhook_config.list_id,
-                    sort_order=next_sort_order(
-                        webhook_config.user_id, webhook_config.list_id
-                    ),
+                    sort_order=next_sort_order(webhook_config.user_id,
+                                               webhook_config.list_id),
                 )
                 db.session.add(task)
                 db.session.flush()
@@ -65,7 +74,8 @@ class MemosWebhookHandler(BaseWebhookHandler):
             task.title = item["title"]
             task.description = item["title"]
             task.status = "completed" if item["completed"] else "pending"
-            task.completed_at = datetime.utcnow() if item["completed"] else None
+            task.completed_at = datetime.utcnow(
+            ) if item["completed"] else None
             task.set_tags(tags)
 
             if link is None:
@@ -94,6 +104,7 @@ class MemosWebhookHandler(BaseWebhookHandler):
         }
 
     def _delete_tasks(self, links, event, external_id):
+        """Delete all internal tasks derived from one memo."""
         if not links:
             return {
                 "provider": self.provider,
@@ -118,34 +129,35 @@ class MemosWebhookHandler(BaseWebhookHandler):
         }
 
     def _get_links(self, webhook_config_id, external_id):
+        """Load all row-level task links previously created from one memo."""
         prefix = "{0}:".format(external_id)
-        return (
-            WebhookTaskLink.query.filter_by(
-                webhook_config_id=webhook_config_id,
-                provider=self.provider,
-                resource_type="memo_todo",
-            )
-            .filter(WebhookTaskLink.external_id.like(prefix + "%"))
-            .order_by(WebhookTaskLink.external_id.asc())
-            .all()
-        )
+        return (WebhookTaskLink.query.filter_by(
+            webhook_config_id=webhook_config_id,
+            provider=self.provider,
+            resource_type="memo_todo",
+        ).filter(WebhookTaskLink.external_id.like(prefix + "%")).order_by(
+            WebhookTaskLink.external_id.asc()).all())
 
     def _extract_todo_items(self, content):
+        """Extract checklist rows from memo content.
+
+        Only `+ [ ] title` and `+ [x] title` rows are considered actionable.
+        Plain memo text is ignored by design.
+        """
         items = []
         for index, raw_line in enumerate((content or "").splitlines()):
             match = self.todo_pattern.match(raw_line.strip())
             if match is None:
                 continue
-            items.append(
-                {
-                    "index": index,
-                    "completed": match.group(1).lower() == "x",
-                    "title": match.group(2).strip()[:200],
-                }
-            )
+            items.append({
+                "index": index,
+                "completed": match.group(1).lower() == "x",
+                "title": match.group(2).strip()[:200],
+            })
         return items
 
     def _build_tags(self, webhook_config):
+        """Compose provider default tags plus configured integration tags."""
         default_tags = webhook_config.config.get("default_tags") or []
         normalized_tags = ["memos"]
         seen = {"memos"}

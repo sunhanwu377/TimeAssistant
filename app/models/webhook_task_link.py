@@ -6,35 +6,44 @@ from app.models.mixins import TimestampMixin
 
 class WebhookTaskLink(TimestampMixin, db.Model):
     __tablename__ = "webhook_task_links"
-    __table_args__ = (
-        db.UniqueConstraint(
-            "webhook_config_id",
-            "provider",
-            "resource_type",
-            "external_id",
-            name="uq_webhook_task_link",
-        ),
-    )
+    __table_args__ = (db.UniqueConstraint(
+        "webhook_config_id",
+        "provider",
+        "resource_type",
+        "external_id",
+        name="uq_webhook_task_link",
+    ), )
 
     id = db.Column(db.Integer, primary_key=True)
     provider = db.Column(db.String(50), nullable=False, index=True)
-    resource_type = db.Column(db.String(50), nullable=False, default="task", index=True)
+    resource_type = db.Column(db.String(50),
+                              nullable=False,
+                              default="task",
+                              index=True)
     external_id = db.Column(db.String(120), nullable=False, index=True)
     last_event = db.Column(db.String(80), nullable=True)
     payload_raw = db.Column(db.Text, nullable=False, default="{}")
-    webhook_config_id = db.Column(
-        db.Integer, db.ForeignKey("webhook_configs.id"), nullable=False, index=True
-    )
-    task_id = db.Column(db.Integer, db.ForeignKey("tasks.id"), nullable=False, index=True)
+    webhook_config_id = db.Column(db.Integer,
+                                  db.ForeignKey("webhook_configs.id"),
+                                  nullable=False,
+                                  index=True)
+    task_id = db.Column(db.Integer,
+                        db.ForeignKey("tasks.id"),
+                        nullable=False,
+                        index=True)
 
     webhook_config = db.relationship(
         "WebhookConfig",
-        backref=db.backref("task_links", lazy=True, cascade="all, delete-orphan"),
+        backref=db.backref("task_links",
+                           lazy=True,
+                           cascade="all, delete-orphan"),
         lazy=True,
     )
     task = db.relationship(
         "Task",
-        backref=db.backref("webhook_links", lazy=True, cascade="all, delete-orphan"),
+        backref=db.backref("webhook_links",
+                           lazy=True,
+                           cascade="all, delete-orphan"),
         lazy=True,
     )
 

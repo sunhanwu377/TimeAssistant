@@ -5,18 +5,16 @@ from app.common.nlp_util import NLPUtil
 
 
 def test_parse_natural_language_task_supports_chinese_time():
-    result = parse_natural_language_task(
-        "今天下午三点完成代码开发", now=datetime(2026, 3, 22, 10, 0, 0)
-    )
+    result = parse_natural_language_task("今天下午三点完成代码开发",
+                                         now=datetime(2026, 3, 22, 10, 0, 0))
 
     assert result["title"] == "代码开发"
     assert result["scheduled_at"] == datetime(2026, 3, 22, 15, 0, 0)
 
 
 def test_nlp_util_parses_relative_chinese_text():
-    result = NLPUtil.parse_task_text(
-        "明天上午9点提醒开会", now=datetime(2026, 3, 22, 10, 0, 0)
-    )
+    result = NLPUtil.parse_task_text("明天上午9点提醒开会",
+                                     now=datetime(2026, 3, 22, 10, 0, 0))
 
     assert result["title"] == "开会"
     assert result["scheduled_at"] == datetime(2026, 3, 23, 9, 0, 0)

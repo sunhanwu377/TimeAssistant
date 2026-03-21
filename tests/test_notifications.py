@@ -23,35 +23,36 @@ def test_upsert_and_get_notify_config(client, auth_headers):
     assert data["provider"] == "email"
     assert data["config"]["host"] == "smtp.example.com"
 
-    get_response = client.get("/api/notify-configs/email", headers=auth_headers)
+    get_response = client.get("/api/notify-configs/email",
+                              headers=auth_headers)
     assert get_response.status_code == 200
-    assert get_response.get_json()["config"]["recipients"] == ["alice@example.com"]
+    assert get_response.get_json()["config"]["recipients"] == [
+        "alice@example.com"
+    ]
 
 
 def test_process_due_notifications_uses_selected_channels(
-    client, auth_headers, default_list, monkeypatch
-):
+        client, auth_headers, default_list, monkeypatch):
     sent = []
 
     def fake_send_notification(provider, task, config, notify_at):
-        sent.append(
-            {
-                "provider": provider,
-                "task_id": task.id,
-                "notify_at": notify_at.isoformat() + "Z",
-                "config": config,
-            }
-        )
+        sent.append({
+            "provider": provider,
+            "task_id": task.id,
+            "notify_at": notify_at.isoformat() + "Z",
+            "config": config,
+        })
 
-    monkeypatch.setattr(
-        notifications_module, "send_notification", fake_send_notification
-    )
+    monkeypatch.setattr(notifications_module, "send_notification",
+                        fake_send_notification)
 
     client.put(
         "/api/notify-configs/feishu",
         json={
             "enabled": True,
-            "config": {"webhook_url": "https://example.com/feishu"},
+            "config": {
+                "webhook_url": "https://example.com/feishu"
+            },
         },
         headers=auth_headers,
     )
@@ -59,7 +60,10 @@ def test_process_due_notifications_uses_selected_channels(
         "/api/notify-configs/gotify",
         json={
             "enabled": True,
-            "config": {"base_url": "https://gotify.example.com", "token": "abc"},
+            "config": {
+                "base_url": "https://gotify.example.com",
+                "token": "abc"
+            },
         },
         headers=auth_headers,
     )
@@ -91,9 +95,11 @@ def test_process_due_notifications_uses_selected_channels(
     assert len(sent) == 2
     assert sorted(item["provider"] for item in sent) == ["feishu", "gotify"]
 
-    task_response = client.get("/api/tasks/{0}".format(task_id), headers=auth_headers)
+    task_response = client.get("/api/tasks/{0}".format(task_id),
+                               headers=auth_headers)
     assert task_response.status_code == 200
-    assert task_response.get_json()["notified_at"].startswith("2026-03-30T08:35:00")
+    assert task_response.get_json()["notified_at"].startswith(
+        "2026-03-30T08:35:00")
 
     second_process_response = client.post(
         "/api/notifications/process-due",
@@ -105,8 +111,7 @@ def test_process_due_notifications_uses_selected_channels(
 
 
 def test_task_with_notify_enabled_requires_channels_and_schedule(
-    client, auth_headers, default_list
-):
+        client, auth_headers, default_list):
     no_channels_response = client.post(
         "/api/tasks",
         json={

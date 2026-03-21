@@ -4,8 +4,8 @@ from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 
 from app.core.version import VERSION
 
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BASE_DIR = os.path.dirname(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class Config(object):
@@ -29,15 +29,13 @@ class Config(object):
     SCHEDULER_TIMEZONE = os.getenv("SCHEDULER_TIMEZONE", "UTC")
     SCHEDULER_NOTIFICATION_JOB_ID = "notification_scan"
     SCHEDULER_NOTIFICATION_INTERVAL_SECONDS = int(
-        os.getenv("SCHEDULER_NOTIFICATION_INTERVAL_SECONDS", "60")
-    )
+        os.getenv("SCHEDULER_NOTIFICATION_INTERVAL_SECONDS", "60"))
     SCHEDULER_MISFIRE_GRACE_TIME = int(
-        os.getenv("SCHEDULER_MISFIRE_GRACE_TIME", "300")
-    )
+        os.getenv("SCHEDULER_MISFIRE_GRACE_TIME", "300"))
     SCHEDULER_JOBSTORES = {
-        "default": SQLAlchemyJobStore(
-            url=SQLALCHEMY_DATABASE_URI, tablename="scheduler_jobs"
-        )
+        "default":
+        SQLAlchemyJobStore(url=SQLALCHEMY_DATABASE_URI,
+                           tablename="scheduler_jobs")
     }
     SCHEDULER_JOB_DEFAULTS = {
         "coalesce": True,
@@ -52,7 +50,7 @@ class TestConfig(Config):
     ENABLE_SCHEDULER = False
     LOG_DIR = os.path.join(BASE_DIR, "instance", "test_logs")
     SCHEDULER_JOBSTORES = {
-        "default": SQLAlchemyJobStore(
-            url=SQLALCHEMY_DATABASE_URI, tablename="scheduler_jobs"
-        )
+        "default":
+        SQLAlchemyJobStore(url=SQLALCHEMY_DATABASE_URI,
+                           tablename="scheduler_jobs")
     }

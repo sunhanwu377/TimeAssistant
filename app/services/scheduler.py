@@ -39,7 +39,8 @@ def register_scheduler_jobs(app):
 
 def init_scheduler(app):
     if not app.config["ENABLE_SCHEDULER"]:
-        app.logger.info("Scheduler disabled by configuration", extra={"request_id": "-"})
+        app.logger.info("Scheduler disabled by configuration",
+                        extra={"request_id": "-"})
         return
 
     scheduler.init_app(app)

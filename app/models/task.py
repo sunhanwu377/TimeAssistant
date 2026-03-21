@@ -11,23 +11,36 @@ class Task(TimestampMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text, nullable=True)
-    status = db.Column(db.String(20), nullable=False, default="pending", index=True)
+    status = db.Column(db.String(20),
+                       nullable=False,
+                       default="pending",
+                       index=True)
     priority = db.Column(db.String(20), nullable=False, default="medium")
     start_at = db.Column(db.DateTime, nullable=True, index=True)
     due_date = db.Column(db.DateTime, nullable=True, index=True)
     reminder_at = db.Column(db.DateTime, nullable=True, index=True)
     completed_at = db.Column(db.DateTime, nullable=True)
-    is_pinned = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    is_pinned = db.Column(db.Boolean,
+                          nullable=False,
+                          default=False,
+                          index=True)
     sort_order = db.Column(db.Integer, nullable=False, default=0, index=True)
     tags_raw = db.Column(db.Text, nullable=False, default="[]")
-    notify_enabled = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    notify_enabled = db.Column(db.Boolean,
+                               nullable=False,
+                               default=False,
+                               index=True)
     notify_offset_minutes = db.Column(db.Integer, nullable=False, default=30)
     notify_channels_raw = db.Column(db.Text, nullable=False, default="[]")
     notified_at = db.Column(db.DateTime, nullable=True, index=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
-    list_id = db.Column(
-        db.Integer, db.ForeignKey("task_lists.id"), nullable=False, index=True
-    )
+    user_id = db.Column(db.Integer,
+                        db.ForeignKey("users.id"),
+                        nullable=False,
+                        index=True)
+    list_id = db.Column(db.Integer,
+                        db.ForeignKey("task_lists.id"),
+                        nullable=False,
+                        index=True)
 
     @property
     def tags(self):
@@ -49,7 +62,8 @@ class Task(TimestampMixin, db.Model):
         return [item for item in parsed if isinstance(item, str)]
 
     def set_notify_channels(self, channels):
-        self.notify_channels_raw = json.dumps(channels or [], ensure_ascii=True)
+        self.notify_channels_raw = json.dumps(channels or [],
+                                              ensure_ascii=True)
 
     def get_notify_at(self):
         if self.reminder_at:
@@ -64,31 +78,46 @@ class Task(TimestampMixin, db.Model):
     def to_dict(self):
         notify_at = self.get_notify_at()
         return {
-            "id": self.id,
-            "title": self.title,
-            "description": self.description,
-            "status": self.status,
-            "priority": self.priority,
-            "start_at": self.start_at.isoformat() + "Z" if self.start_at else None,
-            "due_date": self.due_date.isoformat() + "Z" if self.due_date else None,
-            "reminder_at": self.reminder_at.isoformat() + "Z"
-            if self.reminder_at
-            else None,
-            "completed_at": self.completed_at.isoformat() + "Z"
-            if self.completed_at
-            else None,
-            "is_pinned": self.is_pinned,
-            "sort_order": self.sort_order,
-            "tags": self.tags,
-            "notify_enabled": self.notify_enabled,
-            "notify_offset_minutes": self.notify_offset_minutes,
-            "notify_channels": self.notify_channels,
-            "notify_at": notify_at.isoformat() + "Z" if notify_at else None,
-            "notified_at": self.notified_at.isoformat() + "Z"
-            if self.notified_at
-            else None,
-            "user_id": self.user_id,
-            "list_id": self.list_id,
-            "created_at": self.created_at.isoformat() + "Z",
-            "updated_at": self.updated_at.isoformat() + "Z",
+            "id":
+            self.id,
+            "title":
+            self.title,
+            "description":
+            self.description,
+            "status":
+            self.status,
+            "priority":
+            self.priority,
+            "start_at":
+            self.start_at.isoformat() + "Z" if self.start_at else None,
+            "due_date":
+            self.due_date.isoformat() + "Z" if self.due_date else None,
+            "reminder_at":
+            self.reminder_at.isoformat() + "Z" if self.reminder_at else None,
+            "completed_at":
+            self.completed_at.isoformat() + "Z" if self.completed_at else None,
+            "is_pinned":
+            self.is_pinned,
+            "sort_order":
+            self.sort_order,
+            "tags":
+            self.tags,
+            "notify_enabled":
+            self.notify_enabled,
+            "notify_offset_minutes":
+            self.notify_offset_minutes,
+            "notify_channels":
+            self.notify_channels,
+            "notify_at":
+            notify_at.isoformat() + "Z" if notify_at else None,
+            "notified_at":
+            self.notified_at.isoformat() + "Z" if self.notified_at else None,
+            "user_id":
+            self.user_id,
+            "list_id":
+            self.list_id,
+            "created_at":
+            self.created_at.isoformat() + "Z",
+            "updated_at":
+            self.updated_at.isoformat() + "Z",
         }

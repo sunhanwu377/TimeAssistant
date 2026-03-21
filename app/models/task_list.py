@@ -8,11 +8,15 @@ class TaskList(TimestampMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
     description = db.Column(db.Text, nullable=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    user_id = db.Column(db.Integer,
+                        db.ForeignKey("users.id"),
+                        nullable=False,
+                        index=True)
 
-    tasks = db.relationship(
-        "Task", backref="task_list", lazy=True, cascade="all, delete-orphan"
-    )
+    tasks = db.relationship("Task",
+                            backref="task_list",
+                            lazy=True,
+                            cascade="all, delete-orphan")
 
     def to_dict(self, include_counts=False):
         payload = {
@@ -26,14 +30,11 @@ class TaskList(TimestampMixin, db.Model):
         if include_counts:
             task_count = len(self.tasks)
             completed_task_count = len(
-                [task for task in self.tasks if task.status == "completed"]
-            )
+                [task for task in self.tasks if task.status == "completed"])
             payload["task_count"] = task_count
             payload["completed_task_count"] = completed_task_count
             payload["pending_task_count"] = task_count - completed_task_count
-            payload["completion_rate"] = (
-                round(float(completed_task_count) / float(task_count), 4)
-                if task_count
-                else 0.0
-            )
+            payload["completion_rate"] = (round(
+                float(completed_task_count) /
+                float(task_count), 4) if task_count else 0.0)
         return payload

@@ -9,24 +9,20 @@ from app.services.notifications import (
     send_due_notifications_for_user,
 )
 
-
 notifications_bp = Blueprint("notifications", __name__)
 
 
 def get_notification_config(provider):
-    return NotificationConfig.query.filter_by(
-        user_id=g.current_user.id, provider=provider
-    ).first()
+    return NotificationConfig.query.filter_by(user_id=g.current_user.id,
+                                              provider=provider).first()
 
 
 @notifications_bp.route("/notify-configs", methods=["GET"])
 @jwt_required
 def list_notify_configs():
-    configs = (
-        NotificationConfig.query.filter_by(user_id=g.current_user.id)
-        .order_by(NotificationConfig.provider.asc())
-        .all()
-    )
+    configs = (NotificationConfig.query.filter_by(
+        user_id=g.current_user.id).order_by(
+            NotificationConfig.provider.asc()).all())
     return jsonify([item.to_dict() for item in configs])
 
 
@@ -59,7 +55,8 @@ def upsert_notify_config(provider):
 
     config = get_notification_config(provider)
     if config is None:
-        config = NotificationConfig(provider=provider, user_id=g.current_user.id)
+        config = NotificationConfig(provider=provider,
+                                    user_id=g.current_user.id)
         db.session.add(config)
 
     config.enabled = enabled
@@ -92,6 +89,7 @@ def process_due_notifications():
         try:
             now = parse_iso_datetime(now)
         except ValueError:
-            return jsonify({"message": "Invalid now format, use ISO 8601"}), 400
+            return jsonify({"message":
+                            "Invalid now format, use ISO 8601"}), 400
     result = send_due_notifications_for_user(g.current_user, now=now)
     return jsonify(result)

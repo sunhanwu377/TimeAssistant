@@ -3,7 +3,6 @@ from datetime import datetime, timedelta
 
 import dateparser
 
-
 CHINESE_DIGITS = {
     "零": 0,
     "一": 1,
@@ -21,8 +20,15 @@ CHINESE_DIGITS = {
 
 
 class NLPUtil(object):
+    """Utility class for parsing simple Chinese task scheduling phrases.
+
+    The parser focuses on the language patterns used by this project.
+    It extracts a time fragment, normalizes it into a concrete datetime
+    string, then lets `dateparser` finish the final parsing.
+    """
     @staticmethod
     def _parse_chinese_number(token):
+        """Convert simple Chinese numerals such as `三` to int."""
         normalized = token.strip()
         if normalized.isdigit():
             return int(normalized)
@@ -44,6 +50,7 @@ class NLPUtil(object):
 
     @staticmethod
     def _clean_task_title(text, time_text):
+        """Remove the time fragment and common helper verbs from task text."""
         title = text.replace(time_text, "", 1).strip()
         title = re.sub(r"\s+", "", title)
         title = re.sub(r"^(在|于|完成|提醒|去|要)", "", title)
@@ -53,8 +60,11 @@ class NLPUtil(object):
 
     @staticmethod
     def _extract_time_text(text):
+        """Find the time phrase inside the original sentence."""
         patterns = (
-            r"(今天|明天|后天)?(上午|中午|下午|晚上)?[零一二两三四五六七八九十\d]+点([零一二两三四五六七八九十\d]+分?)?(半)?",
+            r"(今天|明天|后天)?(上午|中午|下午|晚上)?"
+            r"[零一二两三四五六七八九十\d]+点"
+            r"([零一二两三四五六七八九十\d]+分?)?(半)?",
             r"(今天|明天|后天)?(上午|中午|下午|晚上)?\d{1,2}:\d{2}",
         )
 
@@ -66,6 +76,7 @@ class NLPUtil(object):
 
     @classmethod
     def _normalize_time_text(cls, time_text, now):
+        """Normalize relative Chinese time text into a local timestamp."""
         normalized = time_text
         target_date = now.date()
 
@@ -83,11 +94,15 @@ class NLPUtil(object):
                 break
 
         time_match = re.search(
-            r"(?P<hour>[零一二两三四五六七八九十\d]+)(?:点|:)(?:(?P<minute>[零一二两三四五六七八九十\d]{1,2})分?)?(?P<half>半)?",
+            r"(?P<hour>[零一二两三四五六七八九十\d]+)"
+            r"(?:点|:)"
+            r"(?:(?P<minute>[零一二两三四五六七八九十\d]{1,2})分?)?"
+            r"(?P<half>半)?",
             normalized,
         )
         if time_match is None:
-            colon_match = re.search(r"(?P<hour>\d{1,2}):(?P<minute>\d{2})", normalized)
+            colon_match = re.search(r"(?P<hour>\d{1,2}):(?P<minute>\d{2})",
+                                    normalized)
             if colon_match is None:
                 raise ValueError("Unable to parse time from text")
             hour = int(colon_match.group("hour"))
@@ -110,10 +125,12 @@ class NLPUtil(object):
         if hour > 23 or minute > 59:
             raise ValueError("Parsed time is out of range")
 
-        return "{0} {1:02d}:{2:02d}".format(target_date.isoformat(), hour, minute)
+        return "{0} {1:02d}:{2:02d}".format(target_date.isoformat(), hour,
+                                            minute)
 
     @classmethod
     def parse_task_text(cls, text, now=None):
+        """Parse a sentence like `今天下午三点完成代码开发` into task metadata."""
         if not text or not text.strip():
             raise ValueError("text is required")
 
@@ -130,7 +147,9 @@ class NLPUtil(object):
             "PREFER_DATES_FROM": "future",
             "RETURN_AS_TIMEZONE_AWARE": False,
         }
-        scheduled_at = dateparser.parse(normalized_time_text, settings=settings)
+        scheduled_at = dateparser.parse(
+            normalized_time_text, settings=settings
+        )
         if scheduled_at is None:
             raise ValueError("Unable to parse time from text")
 
