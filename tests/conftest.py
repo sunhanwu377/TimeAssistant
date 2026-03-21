@@ -7,7 +7,7 @@ from app.models import TaskList, User
 
 @pytest.fixture
 def app():
-    app = create_app("app.config.TestConfig")
+    app = create_app("app.core.config.TestConfig")
 
     with app.app_context():
         db.drop_all()

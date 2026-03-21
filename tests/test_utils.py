@@ -1,7 +1,7 @@
 from datetime import datetime
 
-from app.utils import parse_natural_language_task
-from utils.nlp_util import NLPUtil
+from app.common.nlp import parse_natural_language_task
+from app.common.nlp_util import NLPUtil
 
 
 def test_parse_natural_language_task_supports_chinese_time():

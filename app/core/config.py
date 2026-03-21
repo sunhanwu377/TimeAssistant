@@ -2,10 +2,10 @@ import os
 
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 
-from app.version import VERSION
+from app.core.version import VERSION
 
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class Config(object):

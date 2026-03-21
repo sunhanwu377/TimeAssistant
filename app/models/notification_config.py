@@ -1,0 +1,39 @@
+import json
+
+from app.extensions import db
+from app.models.mixins import TimestampMixin
+
+
+class NotificationConfig(TimestampMixin, db.Model):
+    __tablename__ = "notification_configs"
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "provider", name="uq_notification_config"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    provider = db.Column(db.String(50), nullable=False, index=True)
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    config_raw = db.Column(db.Text, nullable=False, default="{}")
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+
+    @property
+    def config(self):
+        try:
+            parsed = json.loads(self.config_raw or "{}")
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+
+    def set_config(self, config):
+        self.config_raw = json.dumps(config or {}, ensure_ascii=True)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "provider": self.provider,
+            "enabled": self.enabled,
+            "config": self.config,
+            "user_id": self.user_id,
+            "created_at": self.created_at.isoformat() + "Z",
+            "updated_at": self.updated_at.isoformat() + "Z",
+        }

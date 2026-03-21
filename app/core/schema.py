@@ -1,0 +1,50 @@
+from sqlalchemy import inspect, text
+
+from app.extensions import db
+
+
+def ensure_compatible_schema():
+    inspector = inspect(db.engine)
+    tables = inspector.get_table_names()
+    if "tasks" not in tables:
+        return
+
+    columns = {column["name"] for column in inspector.get_columns("tasks")}
+    ddl_statements = []
+
+    if "reminder_at" not in columns:
+        ddl_statements.append("ALTER TABLE tasks ADD COLUMN reminder_at DATETIME")
+    if "start_at" not in columns:
+        ddl_statements.append("ALTER TABLE tasks ADD COLUMN start_at DATETIME")
+    if "is_pinned" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN is_pinned BOOLEAN NOT NULL DEFAULT 0"
+        )
+    if "sort_order" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"
+        )
+    if "tags_raw" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN tags_raw TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "notify_enabled" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN notify_enabled BOOLEAN NOT NULL DEFAULT 0"
+        )
+    if "notify_offset_minutes" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN notify_offset_minutes INTEGER NOT NULL DEFAULT 30"
+        )
+    if "notify_channels_raw" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN notify_channels_raw TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "notified_at" not in columns:
+        ddl_statements.append("ALTER TABLE tasks ADD COLUMN notified_at DATETIME")
+
+    for statement in ddl_statements:
+        db.session.execute(text(statement))
+
+    if ddl_statements:
+        db.session.commit()

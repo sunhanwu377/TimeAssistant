@@ -1,4 +1,4 @@
-import app.scheduler as scheduler_module
+import app.services.scheduler as scheduler_module
 
 
 class FakeScheduler(object):
@@ -37,7 +37,7 @@ def test_init_scheduler_registers_persistent_notification_job(monkeypatch, app):
 
     job = fake_scheduler.add_job_calls[0]
     assert job["id"] == "notification_scan"
-    assert job["func"] == "app.scheduler:run_notification_scan_job"
+    assert job["func"] == "app.services.scheduler:run_notification_scan_job"
     assert job["trigger"] == "interval"
     assert job["seconds"] == 60
     assert job["jobstore"] == "default"

@@ -125,7 +125,7 @@ def test_create_task_from_natural_language(client, auth_headers, default_list, m
     from datetime import datetime
 
     monkeypatch.setattr(
-        "app.tasks.parse_natural_language_task",
+        "app.api.tasks.parse_natural_language_task",
         lambda text: {
             "title": "代码开发",
             "scheduled_at": datetime(2026, 3, 22, 15, 0, 0),

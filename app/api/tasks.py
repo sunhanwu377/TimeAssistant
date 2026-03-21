@@ -3,10 +3,12 @@ from datetime import datetime
 from flask import Blueprint, g, jsonify, request
 from sqlalchemy import func, or_
 
+from app.common.auth import jwt_required
+from app.common.nlp import parse_natural_language_task
+from app.common.time import parse_iso_datetime
 from app.extensions import db
 from app.models import Task, TaskList
-from app.notifications import SUPPORTED_NOTIFY_PROVIDERS
-from app.utils import jwt_required, parse_iso_datetime, parse_natural_language_task
+from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
 
 
 tasks_bp = Blueprint("tasks", __name__)
@@ -15,21 +17,21 @@ VALID_STATUSES = ("pending", "completed")
 VALID_PRIORITIES = ("low", "medium", "high")
 
 
-def _get_list_or_404(list_id):
+def get_list_or_404(list_id):
     task_list = TaskList.query.filter_by(id=list_id, user_id=g.current_user.id).first()
     if task_list is None:
         return None, (jsonify({"message": "List not found"}), 404)
     return task_list, None
 
 
-def _get_task_or_404(task_id):
+def get_task_or_404(task_id):
     task = Task.query.filter_by(id=task_id, user_id=g.current_user.id).first()
     if task is None:
         return None, (jsonify({"message": "Task not found"}), 404)
     return task, None
 
 
-def _parse_tags(value):
+def parse_tags(value):
     if value in (None, ""):
         return []
     if not isinstance(value, list):
@@ -49,7 +51,7 @@ def _parse_tags(value):
     return normalized
 
 
-def _parse_notify_channels(value):
+def parse_notify_channels(value):
     if value in (None, ""):
         return []
     if not isinstance(value, list):
@@ -69,7 +71,7 @@ def _parse_notify_channels(value):
     return normalized
 
 
-def _next_sort_order(list_id):
+def next_sort_order(list_id):
     current_max = (
         db.session.query(func.max(Task.sort_order))
         .filter_by(user_id=g.current_user.id, list_id=list_id)
@@ -78,7 +80,7 @@ def _next_sort_order(list_id):
     return 0 if current_max is None else current_max + 1
 
 
-def _resequence_list(list_id):
+def resequence_list(list_id):
     tasks = (
         Task.query.filter_by(user_id=g.current_user.id, list_id=list_id)
         .order_by(Task.is_pinned.desc(), Task.sort_order.asc(), Task.id.asc())
@@ -88,7 +90,7 @@ def _resequence_list(list_id):
         item.sort_order = index
 
 
-def _move_task_within_list(task, target_list_id, target_sort_order):
+def move_task_within_list(task, target_list_id, target_sort_order):
     tasks = (
         Task.query.filter_by(user_id=g.current_user.id, list_id=target_list_id)
         .order_by(Task.is_pinned.desc(), Task.sort_order.asc(), Task.id.asc())
@@ -106,7 +108,7 @@ def _move_task_within_list(task, target_list_id, target_sort_order):
         item.sort_order = index
 
 
-def _apply_task_payload(task, payload, partial=True):
+def apply_task_payload(task, payload, partial=True):
     required_fields = ("title", "list_id")
     if not partial:
         missing = [field for field in required_fields if not payload.get(field)]
@@ -150,7 +152,7 @@ def _apply_task_payload(task, payload, partial=True):
 
     if "tags" in payload:
         try:
-            tags = _parse_tags(payload["tags"])
+            tags = parse_tags(payload["tags"])
         except ValueError as exc:
             return str(exc)
     else:
@@ -158,7 +160,7 @@ def _apply_task_payload(task, payload, partial=True):
 
     if "notify_channels" in payload:
         try:
-            notify_channels = _parse_notify_channels(payload["notify_channels"])
+            notify_channels = parse_notify_channels(payload["notify_channels"])
         except ValueError as exc:
             return str(exc)
     else:
@@ -214,7 +216,7 @@ def _apply_task_payload(task, payload, partial=True):
     if sort_order is not None:
         task.sort_order = sort_order
     elif not partial and task.list_id is not None and not task.sort_order:
-        task.sort_order = _next_sort_order(task.list_id)
+        task.sort_order = next_sort_order(task.list_id)
     if tags is not None:
         task.set_tags(tags)
     if notify_channels is not None:
@@ -272,7 +274,7 @@ def create_list():
 @tasks_bp.route("/lists/<int:list_id>", methods=["GET"])
 @jwt_required
 def get_list(list_id):
-    task_list, error = _get_list_or_404(list_id)
+    task_list, error = get_list_or_404(list_id)
     if error:
         return error
     return jsonify(task_list.to_dict(include_counts=True))
@@ -281,7 +283,7 @@ def get_list(list_id):
 @tasks_bp.route("/lists/<int:list_id>", methods=["PATCH"])
 @jwt_required
 def update_list(list_id):
-    task_list, error = _get_list_or_404(list_id)
+    task_list, error = get_list_or_404(list_id)
     if error:
         return error
 
@@ -301,7 +303,7 @@ def update_list(list_id):
 @tasks_bp.route("/lists/<int:list_id>", methods=["DELETE"])
 @jwt_required
 def delete_list(list_id):
-    task_list, error = _get_list_or_404(list_id)
+    task_list, error = get_list_or_404(list_id)
     if error:
         return error
 
@@ -389,7 +391,7 @@ def create_task():
     payload = request.get_json(silent=True) or {}
     task = Task(user_id=g.current_user.id)
 
-    error = _apply_task_payload(task, payload, partial=False)
+    error = apply_task_payload(task, payload, partial=False)
     if error:
         status_code = 404 if error == "List not found" else 400
         return jsonify({"message": error}), status_code
@@ -439,7 +441,7 @@ def create_task_from_natural_language():
             task_payload[field] = payload[field]
 
     task = Task(user_id=g.current_user.id)
-    error = _apply_task_payload(task, task_payload, partial=False)
+    error = apply_task_payload(task, task_payload, partial=False)
     if error:
         status_code = 404 if error == "List not found" else 400
         return jsonify({"message": error}), status_code
@@ -452,7 +454,7 @@ def create_task_from_natural_language():
 @tasks_bp.route("/tasks/<int:task_id>", methods=["GET"])
 @jwt_required
 def get_task(task_id):
-    task, error = _get_task_or_404(task_id)
+    task, error = get_task_or_404(task_id)
     if error:
         return error
     return jsonify(task.to_dict())
@@ -461,23 +463,23 @@ def get_task(task_id):
 @tasks_bp.route("/tasks/<int:task_id>", methods=["PATCH"])
 @jwt_required
 def update_task(task_id):
-    task, error = _get_task_or_404(task_id)
+    task, error = get_task_or_404(task_id)
     if error:
         return error
 
     original_list_id = task.list_id
     payload = request.get_json(silent=True) or {}
-    error = _apply_task_payload(task, payload, partial=True)
+    error = apply_task_payload(task, payload, partial=True)
     if error:
         status_code = 404 if error == "List not found" else 400
         return jsonify({"message": error}), status_code
 
     if "list_id" in payload and original_list_id != task.list_id and "sort_order" not in payload:
-        task.sort_order = _next_sort_order(task.list_id)
-        _resequence_list(original_list_id)
+        task.sort_order = next_sort_order(task.list_id)
+        resequence_list(original_list_id)
 
     if "sort_order" in payload or "is_pinned" in payload:
-        _resequence_list(task.list_id)
+        resequence_list(task.list_id)
 
     db.session.commit()
     return jsonify(task.to_dict())
@@ -486,7 +488,7 @@ def update_task(task_id):
 @tasks_bp.route("/tasks/<int:task_id>", methods=["DELETE"])
 @jwt_required
 def delete_task(task_id):
-    task, error = _get_task_or_404(task_id)
+    task, error = get_task_or_404(task_id)
     if error:
         return error
 
@@ -498,7 +500,7 @@ def delete_task(task_id):
 @tasks_bp.route("/tasks/<int:task_id>/complete", methods=["POST"])
 @jwt_required
 def complete_task(task_id):
-    task, error = _get_task_or_404(task_id)
+    task, error = get_task_or_404(task_id)
     if error:
         return error
 
@@ -511,7 +513,7 @@ def complete_task(task_id):
 @tasks_bp.route("/tasks/<int:task_id>/reopen", methods=["POST"])
 @jwt_required
 def reopen_task(task_id):
-    task, error = _get_task_or_404(task_id)
+    task, error = get_task_or_404(task_id)
     if error:
         return error
 
@@ -525,7 +527,7 @@ def reopen_task(task_id):
 @tasks_bp.route("/tasks/<int:task_id>/postpone", methods=["POST"])
 @jwt_required
 def postpone_task(task_id):
-    task, error = _get_task_or_404(task_id)
+    task, error = get_task_or_404(task_id)
     if error:
         return error
 
@@ -547,7 +549,7 @@ def postpone_task(task_id):
 @tasks_bp.route("/tasks/<int:task_id>/move", methods=["POST"])
 @jwt_required
 def move_task(task_id):
-    task, error = _get_task_or_404(task_id)
+    task, error = get_task_or_404(task_id)
     if error:
         return error
 
@@ -573,9 +575,9 @@ def move_task(task_id):
         return jsonify({"message": "List not found"}), 404
 
     original_list_id = task.list_id
-    _move_task_within_list(task, task_list.id, target_sort_order)
+    move_task_within_list(task, task_list.id, target_sort_order)
     if original_list_id != task.list_id:
-        _resequence_list(original_list_id)
+        resequence_list(original_list_id)
 
     db.session.commit()
     return jsonify(task.to_dict())

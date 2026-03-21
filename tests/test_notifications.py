@@ -1,4 +1,4 @@
-import app.notifications as notifications_module
+import app.services.notifications as notifications_module
 
 
 def test_upsert_and_get_notify_config(client, auth_headers):

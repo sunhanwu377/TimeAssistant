@@ -1,7 +1,7 @@
 from flask import current_app
 
 from app.extensions import scheduler
-from app.notifications import send_due_notifications_for_all_users
+from app.services.notifications import send_due_notifications_for_all_users
 
 
 def run_notification_scan_job():
@@ -20,7 +20,7 @@ def run_notification_scan_job():
 def register_scheduler_jobs(app):
     scheduler.add_job(
         id=app.config["SCHEDULER_NOTIFICATION_JOB_ID"],
-        func="app.scheduler:run_notification_scan_job",
+        func="app.services.scheduler:run_notification_scan_job",
         trigger="interval",
         seconds=app.config["SCHEDULER_NOTIFICATION_INTERVAL_SECONDS"],
         replace_existing=True,

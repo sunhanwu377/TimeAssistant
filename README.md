@@ -27,13 +27,13 @@
 ```text
 .
 ├── app/
+│   ├── api/
+│   ├── common/
+│   ├── core/
+│   ├── models/
+│   ├── services/
 │   ├── __init__.py
-│   ├── auth.py
-│   ├── config.py
-│   ├── extensions.py
-│   ├── models.py
-│   ├── tasks.py
-│   └── utils.py
+│   └── extensions.py
 ├── docs/
 │   └── openapi.yaml
 ├── tests/
@@ -168,7 +168,7 @@ Authorization: Bearer <token>
 }
 ```
 
-自然语言时间解析已委托给 [`utils/nlp_util.py`](/Users/sunhanwu/Documents/work2026/TimeAssistant/utils/nlp_util.py) 中的 `NLPUtil`，内部使用第三方时间解析库，避免将复杂的中文时间规则硬编码在 [`app/utils.py`](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/utils.py) 中。
+自然语言时间解析已委托给 [`app/common/nlp_util.py`](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/common/nlp_util.py) 中的 `NLPUtil`，内部使用第三方时间解析库，避免将复杂的中文时间规则硬编码在业务路由层。
 
 ### 通知配置
 
