@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7d3f7d57-6f3f-4f45-b352-91dcff0f8f01",
     "name": "TimeAssistant API",
-    "description": "Postman collection for TimeAssistant backend v1.6.0",
+    "description": "Postman collection for TimeAssistant backend v1.2.0",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [

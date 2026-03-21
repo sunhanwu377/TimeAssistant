@@ -48,3 +48,20 @@ def ensure_compatible_schema():
 
     if ddl_statements:
         db.session.commit()
+
+    if "webhook_configs" in tables:
+        webhook_columns = {
+            column["name"] for column in inspector.get_columns("webhook_configs")
+        }
+        webhook_ddl_statements = []
+
+        if "list_id" not in webhook_columns:
+            webhook_ddl_statements.append(
+                "ALTER TABLE webhook_configs ADD COLUMN list_id INTEGER"
+            )
+
+        for statement in webhook_ddl_statements:
+            db.session.execute(text(statement))
+
+        if webhook_ddl_statements:
+            db.session.commit()

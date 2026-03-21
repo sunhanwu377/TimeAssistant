@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，提供用户认证、任务列表管理、任务管理、搜索、截止日期、任务完成/重开/延期等完整 RESTful 接口，并支持 Docker 一键部署。
 
-当前版本：`1.6.0`
+当前版本：`1.2.0`
 
 ## 功能清单
 
@@ -13,6 +13,7 @@
 - 标签、提醒时间、清单内排序、置顶
 - 多通知渠道提醒：邮件、飞书、钉钉、QQ 机器人、Gotify、Bark
 - 用户级通知参数配置与任务级提醒方式选择
+- 可扩展 Webhook 模块，支持对外接收第三方事件并转换为任务
 - 基于 Flask-APScheduler 的持久化定时提醒任务
 - 自然语言创建定时任务
 - 控制台与文件日志、请求 ID、异常日志
@@ -58,7 +59,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.6.0"
+  "version": "1.2.0"
 }
 ```
 
@@ -69,6 +70,14 @@ docker compose up --build
 ```
 
 服务启动后默认监听 `http://127.0.0.1:5001`，SQLite 数据文件会持久化到本地 `instance/` 目录。
+
+## 版本规则
+
+项目版本格式采用 `major.minor.patch`，当前版本为 `1.2.0`。
+
+- 每次提交代码前，先更新版本号
+- 变更较大时，版本号增加 `0.1.0`
+- 变更较小时，版本号增加 `0.0.1`
 
 ## Gitea CI/CD
 
@@ -184,6 +193,51 @@ Authorization: Bearer <token>
 - `PUT /api/notify-configs/{provider}`
 - `DELETE /api/notify-configs/{provider}`
 - `POST /api/notifications/process-due`
+
+### Webhook
+
+- `GET /api/webhook-configs`
+- `GET /api/webhook-configs/{provider}`
+- `PUT /api/webhook-configs/{provider}`
+- `DELETE /api/webhook-configs/{provider}`
+- `POST /webhooks/{provider}/{endpoint_token}`
+
+当前已支持：
+
+- `memos`
+
+`memos` Webhook 支持的事件：
+
+- `memo.created`
+- `memo.updated`
+- `memo.deleted`
+
+典型请求体示例：
+
+```json
+{
+  "event": "memo.created",
+  "timestamp": 1710000000,
+  "data": {
+    "id": 123,
+    "content": "今天学了 webhook",
+    "visibility": "PUBLIC",
+    "creator": {
+      "id": 1,
+      "name": "alice"
+    },
+    "createdTs": 1710000000,
+    "updatedTs": 1710000000
+  }
+}
+```
+
+字段解析规则：
+
+- `event`：决定创建、更新或删除 task
+- `data.id`：作为外部资源唯一标识，绑定到内部 task
+- `data.content`：作为 task 标题和描述的主要来源
+- `data.visibility`、`creator`、`createdTs`、`updatedTs`：保留在原始 webhook 载荷映射中，便于后续扩展
 
 ### 定时提醒
 

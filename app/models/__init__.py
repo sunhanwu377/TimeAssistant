@@ -4,6 +4,8 @@ from app.models.tag import Tag
 from app.models.task import Task
 from app.models.task_list import TaskList
 from app.models.user import User
+from app.models.webhook_config import WebhookConfig
+from app.models.webhook_task_link import WebhookTaskLink
 
 
 __all__ = [
@@ -13,4 +15,6 @@ __all__ = [
     "TaskList",
     "TimestampMixin",
     "User",
+    "WebhookConfig",
+    "WebhookTaskLink",
 ]

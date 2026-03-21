@@ -1,14 +1,15 @@
 from datetime import datetime
 
 from flask import Blueprint, g, jsonify, request
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 
 from app.common.auth import jwt_required
 from app.common.nlp import parse_natural_language_task
 from app.common.time import parse_iso_datetime
 from app.extensions import db
-from app.models import Tag, Task, TaskList
+from app.models import Task, TaskList
 from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
+from app.services.tasks import ensure_user_tags, next_sort_order
 
 
 tasks_bp = Blueprint("tasks", __name__)
@@ -70,31 +71,6 @@ def parse_notify_channels(value):
             normalized.append(cleaned)
             seen.add(cleaned)
     return normalized
-
-
-def ensure_user_tags(tag_names):
-    if not tag_names:
-        return
-
-    existing_tags = {
-        tag.name
-        for tag in Tag.query.filter(
-            Tag.user_id == g.current_user.id, Tag.name.in_(tag_names)
-        ).all()
-    }
-
-    for tag_name in tag_names:
-        if tag_name not in existing_tags:
-            db.session.add(Tag(name=tag_name, user_id=g.current_user.id))
-
-
-def next_sort_order(list_id):
-    current_max = (
-        db.session.query(func.max(Task.sort_order))
-        .filter_by(user_id=g.current_user.id, list_id=list_id)
-        .scalar()
-    )
-    return 0 if current_max is None else current_max + 1
 
 
 def resequence_list(list_id):
@@ -233,10 +209,10 @@ def apply_task_payload(task, payload, partial=True):
     if sort_order is not None:
         task.sort_order = sort_order
     elif not partial and task.list_id is not None and not task.sort_order:
-        task.sort_order = next_sort_order(task.list_id)
+        task.sort_order = next_sort_order(g.current_user.id, task.list_id)
     if tags is not None:
         task.set_tags(tags)
-        ensure_user_tags(tags)
+        ensure_user_tags(g.current_user.id, tags)
     if notify_channels is not None:
         task.set_notify_channels(notify_channels)
 
