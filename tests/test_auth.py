@@ -61,4 +61,4 @@ def test_health_returns_version(client):
     assert response.status_code == 200
     data = response.get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "1.3.0"
+    assert data["version"] == "1.4.0"

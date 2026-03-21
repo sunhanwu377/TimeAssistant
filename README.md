@@ -14,6 +14,7 @@
 - 多通知渠道提醒：邮件、飞书、钉钉、QQ 机器人、Gotify、Bark
 - 用户级通知参数配置与任务级提醒方式选择
 - 基于 Flask-APScheduler 的持久化定时提醒任务
+- 自然语言创建定时任务
 - 截止日期管理
 - 简单搜索与筛选
 - SQLite 数据持久化
@@ -136,6 +137,7 @@ Authorization: Bearer <token>
 
 - `GET /api/tasks`
 - `POST /api/tasks`
+- `POST /api/tasks/natural-language`
 - `GET /api/tasks/{task_id}`
 - `PATCH /api/tasks/{task_id}`
 - `DELETE /api/tasks/{task_id}`
@@ -153,6 +155,20 @@ Authorization: Bearer <token>
 - `notify_channels`
 - `notify_at`
 - `notified_at`
+
+自然语言建任务示例：
+
+```json
+{
+  "text": "今天下午三点完成代码开发",
+  "list_id": 1,
+  "notify_enabled": true,
+  "notify_offset_minutes": 30,
+  "notify_channels": ["feishu"]
+}
+```
+
+自然语言时间解析已委托给 [`utils/nlp_util.py`](/Users/sunhanwu/Documents/work2026/TimeAssistant/utils/nlp_util.py) 中的 `NLPUtil`，内部使用第三方时间解析库，避免将复杂的中文时间规则硬编码在 [`app/utils.py`](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/utils.py) 中。
 
 ### 通知配置
 
@@ -197,6 +213,20 @@ Authorization: Bearer <token>
 - `notify_channel`
 
 详细 API 定义见 [docs/openapi.yaml](docs/openapi.yaml)。
+
+## Postman 导入
+
+已提供可直接导入 Postman 的文件：
+
+- Collection: [`docs/postman/TimeAssistant.postman_collection.json`](/Users/sunhanwu/Documents/work2026/TimeAssistant/docs/postman/TimeAssistant.postman_collection.json)
+- Environment: [`docs/postman/TimeAssistant.local.postman_environment.json`](/Users/sunhanwu/Documents/work2026/TimeAssistant/docs/postman/TimeAssistant.local.postman_environment.json)
+
+建议导入顺序：
+
+1. 先导入 environment
+2. 再导入 collection
+3. 先执行 `Auth / Login`，它会自动把返回的 JWT 写入 `token`
+4. 再执行 `Create List` 和 `Create Task`，它们会自动更新 `listId`、`taskId`
 
 ## 运行测试
 

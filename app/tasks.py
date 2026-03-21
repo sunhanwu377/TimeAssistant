@@ -6,7 +6,7 @@ from sqlalchemy import func, or_
 from app.extensions import db
 from app.models import Task, TaskList
 from app.notifications import SUPPORTED_NOTIFY_PROVIDERS
-from app.utils import jwt_required, parse_iso_datetime
+from app.utils import jwt_required, parse_iso_datetime, parse_natural_language_task
 
 
 tasks_bp = Blueprint("tasks", __name__)
@@ -397,6 +397,56 @@ def create_task():
     db.session.add(task)
     db.session.commit()
     return jsonify(task.to_dict()), 201
+
+
+@tasks_bp.route("/tasks/natural-language", methods=["POST"])
+@jwt_required
+def create_task_from_natural_language():
+    payload = request.get_json(silent=True) or {}
+    text = payload.get("text")
+    list_id = payload.get("list_id")
+    if not text:
+        return jsonify({"message": "text is required"}), 400
+    if not list_id:
+        return jsonify({"message": "list_id is required"}), 400
+
+    try:
+        parsed = parse_natural_language_task(text)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+
+    task_payload = {
+        "title": parsed["title"],
+        "list_id": list_id,
+        "start_at": parsed["scheduled_at"].isoformat(),
+        "due_date": parsed["scheduled_at"].isoformat(),
+    }
+
+    optional_fields = (
+        "description",
+        "priority",
+        "status",
+        "reminder_at",
+        "is_pinned",
+        "sort_order",
+        "tags",
+        "notify_enabled",
+        "notify_offset_minutes",
+        "notify_channels",
+    )
+    for field in optional_fields:
+        if field in payload:
+            task_payload[field] = payload[field]
+
+    task = Task(user_id=g.current_user.id)
+    error = _apply_task_payload(task, task_payload, partial=False)
+    if error:
+        status_code = 404 if error == "List not found" else 400
+        return jsonify({"message": error}), status_code
+
+    db.session.add(task)
+    db.session.commit()
+    return jsonify({"task": task.to_dict(), "parsed": parsed}), 201
 
 
 @tasks_bp.route("/tasks/<int:task_id>", methods=["GET"])

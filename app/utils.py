@@ -6,6 +6,7 @@ from flask import current_app, g, jsonify, request
 
 from app.extensions import db
 from app.models import User
+from utils.nlp_util import NLPUtil
 
 
 def generate_token(user):
@@ -35,6 +36,10 @@ def parse_iso_datetime(value):
         raise ValueError("Invalid datetime format")
     except ValueError:
         raise ValueError("Invalid datetime format")
+
+
+def parse_natural_language_task(text, now=None):
+    return NLPUtil.parse_task_text(text, now=now)
 
 
 def jwt_required(fn):

@@ -121,6 +121,49 @@ def test_move_task_and_pin_ordering(client, auth_headers, default_list):
     assert tasks[0]["is_pinned"] is True
 
 
+def test_create_task_from_natural_language(client, auth_headers, default_list, monkeypatch):
+    from datetime import datetime
+
+    monkeypatch.setattr(
+        "app.tasks.parse_natural_language_task",
+        lambda text: {
+            "title": "代码开发",
+            "scheduled_at": datetime(2026, 3, 22, 15, 0, 0),
+            "source_text": text,
+        },
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language",
+        json={
+            "text": "今天下午三点完成代码开发",
+            "list_id": default_list,
+            "notify_enabled": True,
+            "notify_offset_minutes": 30,
+            "notify_channels": ["feishu"],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["parsed"]["title"] == "代码开发"
+    assert data["task"]["title"] == "代码开发"
+    assert data["task"]["start_at"].startswith("2026-03-22T15:00:00")
+    assert data["task"]["due_date"].startswith("2026-03-22T15:00:00")
+    assert data["task"]["notify_at"].startswith("2026-03-22T14:30:00")
+
+
+def test_natural_language_requires_parseable_time(client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks/natural-language",
+        json={"text": "完成代码开发", "list_id": default_list},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 400
+
+
 def test_list_summary_contains_completion_progress(client, auth_headers, default_list):
     client.post(
         "/api/tasks",
