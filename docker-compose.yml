@@ -5,7 +5,7 @@ services:
     build: .
     container_name: time-assistant-api
     ports:
-      - "5000:5000"
+      - "5001:5001"
     environment:
       SECRET_KEY: change-me-in-production
       JWT_EXPIRES_IN: 86400

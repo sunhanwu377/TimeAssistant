@@ -46,13 +46,11 @@
 ## 本地启动
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
 pip install -r requirements.txt
 python run.py
 ```
 
-服务启动后默认监听 `http://127.0.0.1:5000`。
+服务启动后默认监听 `http://127.0.0.1:5001`。
 
 `GET /health` 会返回服务状态和当前版本号，例如：
 
@@ -69,7 +67,7 @@ python run.py
 docker compose up --build
 ```
 
-服务启动后默认监听 `http://127.0.0.1:5000`，SQLite 数据文件会持久化到本地 `instance/` 目录。
+服务启动后默认监听 `http://127.0.0.1:5001`，SQLite 数据文件会持久化到本地 `instance/` 目录。
 
 ## Gitea CI/CD
 
