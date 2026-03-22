@@ -1,5 +1,8 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import AuthPage from './components/AuthPage.vue'
+import SettingsPage from './components/SettingsPage.vue'
+import TasksPage from './components/TasksPage.vue'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
@@ -35,18 +38,13 @@ const ui = reactive({
   message: '',
   error: '',
   selectedListId: '',
+  selectedTaskId: null,
+  page: 'tasks',
 })
 
 const lists = ref([])
 const tasks = ref([])
 const isAuthenticated = computed(() => Boolean(auth.token))
-
-const selectedList = computed(() => {
-  return lists.value.find((item) => String(item.id) === String(ui.selectedListId)) || null
-})
-
-const pendingTasks = computed(() => tasks.value.filter((item) => item.status !== 'completed'))
-const completedTasks = computed(() => tasks.value.filter((item) => item.status === 'completed'))
 
 function setMessage(message) {
   ui.message = message
@@ -71,6 +69,8 @@ function clearAuth() {
   lists.value = []
   tasks.value = []
   ui.selectedListId = ''
+  ui.selectedTaskId = null
+  ui.page = 'tasks'
   localStorage.removeItem('time_assistant_token')
   localStorage.removeItem('time_assistant_user')
 }
@@ -104,46 +104,14 @@ async function loadLists() {
 }
 
 async function loadTasks() {
-  if (!ui.selectedListId) {
-    tasks.value = []
-    return
-  }
-  const data = await request(`/api/tasks?list_id=${ui.selectedListId}`)
+  const query = ui.selectedListId ? `?list_id=${ui.selectedListId}` : ''
+  const data = await request(`/api/tasks${query}`)
   tasks.value = data
-}
-
-async function handleLogin() {
-  ui.loading = true
-  try {
-    const data = await request('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(loginForm),
-    })
-    saveAuth(data.token, data.user)
-    await hydrateApp()
-    setMessage(`已登录：${data.user.username}`)
-  } catch (error) {
-    setError(error.message)
-  } finally {
-    ui.loading = false
+  if (data.length && !data.find((item) => String(item.id) === String(ui.selectedTaskId))) {
+    ui.selectedTaskId = data[0].id
   }
-}
-
-async function handleRegister() {
-  ui.loading = true
-  try {
-    const data = await request('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(registerForm),
-    })
-    saveAuth(data.token, data.user)
-    await ensureStarterList()
-    await hydrateApp()
-    setMessage(`注册成功：${data.user.username}`)
-  } catch (error) {
-    setError(error.message)
-  } finally {
-    ui.loading = false
+  if (!data.length) {
+    ui.selectedTaskId = null
   }
 }
 
@@ -166,9 +134,46 @@ async function hydrateApp() {
   await loadTasks()
 }
 
+async function handleLogin() {
+  ui.loading = true
+  try {
+    const data = await request('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(loginForm),
+    })
+    saveAuth(data.token, data.user)
+    await hydrateApp()
+    ui.page = 'tasks'
+    setMessage(`已登录：${data.user.username}`)
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function handleRegister() {
+  ui.loading = true
+  try {
+    const data = await request('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(registerForm),
+    })
+    saveAuth(data.token, data.user)
+    await ensureStarterList()
+    await hydrateApp()
+    ui.page = 'tasks'
+    setMessage(`注册成功：${data.user.username}`)
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
 async function createTask() {
-  if (!ui.selectedListId) {
-    setError('请先创建或选择清单')
+  if (!taskForm.title) {
+    setError('任务标题不能为空')
     return
   }
   ui.loading = true
@@ -246,10 +251,9 @@ async function createList() {
 async function toggleTask(task) {
   ui.loading = true
   try {
-    const endpoint =
-      task.status === 'completed'
-        ? `/api/tasks/${task.id}/reopen`
-        : `/api/tasks/${task.id}/complete`
+    const endpoint = task.status === 'completed'
+      ? `/api/tasks/${task.id}/reopen`
+      : `/api/tasks/${task.id}/complete`
     await request(endpoint, {
       method: 'POST',
       body: JSON.stringify({}),
@@ -262,6 +266,15 @@ async function toggleTask(task) {
   } finally {
     ui.loading = false
   }
+}
+
+function selectList(listId) {
+  ui.selectedListId = listId
+  loadTasks().catch((error) => setError(error.message))
+}
+
+function selectTask(taskId) {
+  ui.selectedTaskId = taskId
 }
 
 function logout() {
@@ -282,196 +295,45 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="app-shell">
-    <div class="ambient ambient-left"></div>
-    <div class="ambient ambient-right"></div>
+  <AuthPage
+    v-if="!isAuthenticated"
+    :auth-mode="ui.authMode"
+    :login-form="loginForm"
+    :register-form="registerForm"
+    :loading="ui.loading"
+    :message="ui.message"
+    :error="ui.error"
+    @switch-mode="ui.authMode = $event"
+    @login="handleLogin"
+    @register="handleRegister"
+  />
 
-    <template v-if="!isAuthenticated">
-      <div class="auth-page">
-        <header class="auth-topbar">
-          <div class="brand">
-            <span class="brand-mark">✓</span>
-            <span class="brand-text">TimeAssistant</span>
-          </div>
+  <SettingsPage
+    v-else-if="ui.page === 'settings'"
+    :user="auth.user"
+    @back="ui.page = 'tasks'"
+    @logout="logout"
+  />
 
-          <div class="auth-topbar-action">
-            <span>{{ ui.authMode === 'login' ? '还没有账号？' : '已有账号？' }}</span>
-            <button class="topbar-button" @click="ui.authMode = ui.authMode === 'login' ? 'register' : 'login'">
-              {{ ui.authMode === 'login' ? '注册' : '登录' }}
-            </button>
-          </div>
-        </header>
-
-        <section class="auth-stage">
-          <div class="auth-card-minimal">
-            <div class="auth-card-head">
-              <h1>{{ ui.authMode === 'login' ? '登录' : '注册' }}</h1>
-              <p>{{ ui.authMode === 'login' ? '使用账号继续管理任务' : '创建账号并开始使用' }}</p>
-            </div>
-
-            <form v-if="ui.authMode === 'login'" class="stack" @submit.prevent="handleLogin">
-              <input v-model="loginForm.email" type="email" placeholder="邮箱" />
-              <input v-model="loginForm.password" type="password" placeholder="密码" />
-              <button class="primary-button auth-submit" :disabled="ui.loading">登录</button>
-            </form>
-
-            <form v-else class="stack" @submit.prevent="handleRegister">
-              <input v-model="registerForm.username" type="text" placeholder="用户名" />
-              <input v-model="registerForm.email" type="email" placeholder="邮箱" />
-              <input v-model="registerForm.password" type="password" placeholder="至少 8 位密码" />
-              <button class="primary-button auth-submit" :disabled="ui.loading">注册</button>
-            </form>
-
-            <p v-if="ui.message" class="feedback success">{{ ui.message }}</p>
-            <p v-if="ui.error" class="feedback error">{{ ui.error }}</p>
-          </div>
-        </section>
-      </div>
-    </template>
-
-    <main v-else class="layout">
-      <section class="panel auth-panel">
-        <div class="panel-head">
-          <h2>账户</h2>
-          <button class="ghost-button" @click="logout">退出登录</button>
-        </div>
-
-        <div class="account-card">
-          <p class="account-name">{{ auth.user?.username }}</p>
-          <p class="account-email">{{ auth.user?.email }}</p>
-        </div>
-
-        <p v-if="ui.message" class="feedback success">{{ ui.message }}</p>
-        <p v-if="ui.error" class="feedback error">{{ ui.error }}</p>
-      </section>
-
-      <section class="panel workspace-panel">
-        <div class="panel-head">
-          <h2>工作区</h2>
-          <button class="ghost-button" :disabled="!auth.token || ui.loading" @click="createList">
-            新建清单
-          </button>
-        </div>
-
-        <div class="workspace-grid">
-          <aside class="sidebar">
-            <div class="sidebar-block">
-              <p class="section-label">清单</p>
-              <select
-                v-model="ui.selectedListId"
-                class="list-select"
-                :disabled="!auth.token || !lists.length"
-                @change="loadTasks"
-              >
-                <option disabled value="">请选择清单</option>
-                <option v-for="item in lists" :key="item.id" :value="String(item.id)">
-                  {{ item.name }} · {{ item.pending_task_count }}/{{ item.task_count }}
-                </option>
-              </select>
-            </div>
-
-            <div v-if="selectedList" class="sidebar-block stat-box">
-              <p class="section-label">当前清单</p>
-              <strong>{{ selectedList.name }}</strong>
-              <span>待办 {{ selectedList.pending_task_count }}</span>
-              <span>完成率 {{ Math.round((selectedList.completion_rate || 0) * 100) }}%</span>
-            </div>
-          </aside>
-
-          <div class="content">
-            <div class="composer-grid">
-              <form class="stack card-surface" @submit.prevent="createTask">
-                <div class="form-head">
-                  <h3>普通建任务</h3>
-                  <span>适合结构化录入</span>
-                </div>
-                <label>
-                  <span>标题</span>
-                  <input v-model="taskForm.title" type="text" placeholder="例如：整理周报" />
-                </label>
-                <label>
-                  <span>描述</span>
-                  <textarea v-model="taskForm.description" rows="4" placeholder="补充一些背景信息"></textarea>
-                </label>
-                <label>
-                  <span>优先级</span>
-                  <select v-model="taskForm.priority">
-                    <option value="low">low</option>
-                    <option value="medium">medium</option>
-                    <option value="high">high</option>
-                    <option value="q1">q1</option>
-                    <option value="q2">q2</option>
-                    <option value="q3">q3</option>
-                    <option value="q4">q4</option>
-                  </select>
-                </label>
-                <button class="primary-button" :disabled="!auth.token || ui.loading || !taskForm.title">
-                  创建任务
-                </button>
-              </form>
-
-              <form class="stack card-surface alt-surface" @submit.prevent="createNaturalLanguageTask">
-                <div class="form-head">
-                  <h3>自然语言建任务</h3>
-                  <span>直接写“下周一上午九点每周例会”</span>
-                </div>
-                <label>
-                  <span>文本</span>
-                  <textarea
-                    v-model="naturalLanguageForm.text"
-                    rows="6"
-                    placeholder="例如：今天下午三点完成代码开发"
-                  ></textarea>
-                </label>
-                <button class="primary-button" :disabled="!auth.token || ui.loading || !naturalLanguageForm.text">
-                  解析并创建
-                </button>
-              </form>
-            </div>
-
-            <div class="task-columns">
-              <section class="task-column">
-                <div class="column-head">
-                  <h3>待办</h3>
-                  <span>{{ pendingTasks.length }}</span>
-                </div>
-                <div v-if="pendingTasks.length" class="task-list">
-                  <article v-for="task in pendingTasks" :key="task.id" class="task-card">
-                    <div class="task-main">
-                      <strong>{{ task.title }}</strong>
-                      <p>{{ task.description || '无描述' }}</p>
-                      <div class="task-meta">
-                        <span>{{ task.priority }}</span>
-                        <span v-if="task.start_at">{{ task.start_at }}</span>
-                        <span v-if="task.recurrence_rule">repeat: {{ task.recurrence_rule }}</span>
-                      </div>
-                    </div>
-                    <button class="ghost-button" @click="toggleTask(task)">完成</button>
-                  </article>
-                </div>
-                <p v-else class="empty-text">还没有待办任务。</p>
-              </section>
-
-              <section class="task-column muted-column">
-                <div class="column-head">
-                  <h3>已完成</h3>
-                  <span>{{ completedTasks.length }}</span>
-                </div>
-                <div v-if="completedTasks.length" class="task-list">
-                  <article v-for="task in completedTasks" :key="task.id" class="task-card compact">
-                    <div class="task-main">
-                      <strong>{{ task.title }}</strong>
-                      <p>{{ task.completed_at || '已完成' }}</p>
-                    </div>
-                    <button class="ghost-button" @click="toggleTask(task)">重开</button>
-                  </article>
-                </div>
-                <p v-else class="empty-text">完成的任务会显示在这里。</p>
-              </section>
-            </div>
-          </div>
-        </div>
-      </section>
-    </main>
-  </div>
+  <TasksPage
+    v-else
+    :user="auth.user"
+    :lists="lists"
+    :tasks="tasks"
+    :selected-list-id="ui.selectedListId"
+    :selected-task-id="ui.selectedTaskId"
+    :task-form="taskForm"
+    :natural-language-form="naturalLanguageForm"
+    :loading="ui.loading"
+    :message="ui.message"
+    :error="ui.error"
+    @select-list="selectList"
+    @select-task="selectTask"
+    @create-list="createList"
+    @create-task="createTask"
+    @create-natural-language-task="createNaturalLanguageTask"
+    @toggle-task="toggleTask"
+    @open-settings="ui.page = 'settings'"
+    @logout="logout"
+  />
 </template>
