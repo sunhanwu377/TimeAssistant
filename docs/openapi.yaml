@@ -647,6 +647,49 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Task'
+  /api/tasks/calendar:
+    get:
+      tags: [Tasks]
+      summary: Get a week or month oriented task calendar view
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: view
+          schema:
+            type: string
+            enum: [week, month]
+        - in: query
+          name: date
+          schema:
+            type: string
+            example: 2026-03-25
+        - in: query
+          name: include_unscheduled
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - in: query
+          name: list_id
+          schema:
+            type: integer
+        - in: query
+          name: status
+          schema:
+            type: string
+            enum: [pending, completed]
+        - in: query
+          name: priority
+          schema:
+            type: string
+            enum: [low, medium, high]
+        - in: query
+          name: tag
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Calendar view payload
     post:
       tags: [Tasks]
       summary: Create a task and auto-create missing tags

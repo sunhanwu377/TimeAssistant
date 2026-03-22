@@ -26,6 +26,7 @@
 - [x] `memos` webhook checklist 同步到 task
 - [x] LLM 模块：每周任务总结、未来三日任务安排建议
 - [x] 用户确认后应用 LLM 排期建议
+- [x] 面向周/月的时间视图
 - [x] 基于 Flask-APScheduler 的持久化定时提醒任务
 - [x] 自然语言创建定时任务
 - [x] 控制台与文件日志、请求 ID、异常日志
@@ -43,7 +44,6 @@
 
 - `子任务 / Checklist`：支持 task 下挂子任务，而不是只靠标签和描述文本表达拆分项
 - `重复任务`：支持每天、每周、工作日、每月等 recurrence 规则
-- `日历视图`：增加面向周/月的时间视图，尤其适合和当前 LLM 排期联动
 - `拖拽式时间块`：像日历一样直接调整任务时间段，提升排期体验
 - `任务优先级矩阵`：支持四象限或更细粒度优先级策略，而不是只保留 `low/medium/high`
 - `专注番茄钟`：记录专注时段和任务实际耗时，便于后续周报和复盘
@@ -60,9 +60,9 @@
 
 1. 重复任务
 2. 子任务
-3. 日历视图
-4. 自然语言增强
-5. Google Calendar 集成
+3. 自然语言增强
+4. Google Calendar 集成
+5. 拖拽式时间块
 
 ## 项目结构
 
@@ -184,6 +184,7 @@ Authorization: Bearer <token>
 ### 任务
 
 - `GET /api/tasks`
+- `GET /api/tasks/calendar`
 - `POST /api/tasks`
 - `POST /api/tasks/natural-language`
 - `GET /api/tasks/{task_id}`
@@ -371,6 +372,21 @@ Authorization: Bearer <token>
 ```text
 GET /api/tasks?status=pending&priority=high&tag=work&time_field=start_at&time_from=2026-03-24T00:00:00&time_to=2026-03-30T23:59:59
 ```
+
+时间视图示例：
+
+```text
+GET /api/tasks/calendar?view=week&date=2026-03-25
+GET /api/tasks/calendar?view=month&date=2026-04-01&include_unscheduled=false
+```
+
+日历视图返回：
+
+- `days`：周视图 7 天，月视图按日历格返回完整周区间
+- `unscheduled_tasks`：未设置 `start_at` / `due_date` 的任务
+- `summary`：已排期任务数、未排期任务数、天数
+
+这部分接口适合和当前 LLM 三日排期建议一起使用：用户接受排期建议后，任务会立即出现在周/月时间视图中。
 
 详细 API 定义见 [docs/openapi.yaml](docs/openapi.yaml)。
 

@@ -99,6 +99,79 @@ def test_task_search_supports_status_priority_and_time_range(
     assert tasks[0]["title"] == "In range"
 
 
+def test_calendar_view_groups_tasks_by_week_and_unscheduled(
+        client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Scheduled task",
+            "list_id": default_list,
+            "start_at": "2026-03-25T09:00:00",
+            "due_date": "2026-03-25T11:00:00",
+        },
+        headers=auth_headers,
+    )
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Unscheduled task",
+            "list_id": default_list,
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/calendar?view=week&date=2026-03-25",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["view"] == "week"
+    assert data["summary"]["day_count"] == 7
+    day_payload = next(
+        item for item in data["days"] if item["date"] == "2026-03-25"
+    )
+    assert len(day_payload["tasks"]) == 1
+    assert day_payload["tasks"][0]["title"] == "Scheduled task"
+    assert day_payload["tasks"][0]["schedule_span"] == "single_day"
+    assert len(data["unscheduled_tasks"]) == 1
+    assert data["unscheduled_tasks"][0]["title"] == "Unscheduled task"
+
+
+def test_calendar_view_expands_multi_day_tasks_in_month_view(
+        client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Multi-day task",
+            "list_id": default_list,
+            "start_at": "2026-03-30T09:00:00",
+            "due_date": "2026-04-02T18:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/calendar?view=month&date=2026-04-01"
+        "&include_unscheduled=false",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    dates_with_task = [
+        item["date"] for item in data["days"] if item["tasks"]
+    ]
+    assert dates_with_task == [
+        "2026-03-30",
+        "2026-03-31",
+        "2026-04-01",
+        "2026-04-02",
+    ]
+    assert data["days"][-1]["date"] == "2026-05-03"
+
+
 def test_create_tag_endpoint(client, auth_headers):
     response = client.post(
         "/api/tags",
