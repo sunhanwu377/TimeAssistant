@@ -45,27 +45,85 @@
 - [x] Vue 前端页面：登录、清单切换、任务查看、普通建任务、自然语言建任务
 - [x] 单容器 Docker 部署：同一端口提供前端页面和 `/api/*` 接口
 
-## 待开发特性
+## 前端未接入的后端接口
 
-下面这些建议是参考滴答清单、Todoist、Google Calendar 这类任务管理产品后，更适合本项目下一阶段演进的能力：
+以下清单基于 `2026-03-23` 当前代码状态整理，表示“后端已提供，但 Vue 前端尚未直接调用”的接口。
 
-- `拖拽式时间块`：像日历一样直接调整任务时间段，提升排期体验
-- `专注番茄钟`：记录专注时段和任务实际耗时，便于后续周报和复盘
-- `任务依赖关系`：支持“先完成 A 才能开始 B”的依赖建模
-- `共享列表 / 团队协作`：支持列表共享、指派责任人、评论和操作记录
-- `日历集成`：接入 Google Calendar / CalDAV / iCloud Calendar 做双向同步
-- `智能排期反馈`：在用户接受或拒绝 LLM 建议后学习偏好，逐步调整排期风格
-- `任务模板`：沉淀常见流程模板，如周报、发布、复盘、招聘流程
+### 列表与任务
+
+- `GET /api/lists/{list_id}`：单个清单详情
+- `GET /api/tasks/calendar`：后端聚合日历视图
+- `GET /api/tasks/{task_id}`：单个任务详情
+- `POST /api/tasks/{task_id}/postpone`：任务延期
+- `POST /api/tasks/{task_id}/move`：任务跨清单移动 / 重排
+
+### 子任务
+
+- `GET /api/tasks/{task_id}/subtasks`
+- `POST /api/tasks/{task_id}/subtasks`
+- `PATCH /api/subtasks/{subtask_id}`
+- `DELETE /api/subtasks/{subtask_id}`
+- `POST /api/subtasks/{subtask_id}/complete`
+- `POST /api/subtasks/{subtask_id}/reopen`
+
+### 标签与通知
+
+- `POST /api/tags`：手动创建标签
+- `DELETE /api/notify-configs/{provider}`：删除通知配置
+- `DELETE /api/webhook-configs/{provider}`：删除 webhook 配置
+- `POST /api/notifications/process-due`：手动触发到期提醒扫描
+
+### LLM
+
+- `DELETE /api/llm-config`
+- `POST /api/llm/weekly-summary`
+- `POST /api/llm/schedule-suggestions/generate`
+- `GET /api/llm/schedule-suggestions`
+- `POST /api/llm/schedule-suggestions/{suggestion_id}/accept`
+- `POST /api/llm/schedule-suggestions/{suggestion_id}/reject`
+
+### Webhook 外部入口
+
+- `POST /api/webhooks/{provider}/{endpoint_token}`：这类接口用于第三方系统回调，不属于前端页面直接调用范围
+
+## 待开发任务清单
+
+结合当前“后端已具备但前端尚未接入”的能力，下一阶段更适合优先落地下面这些任务：
+
+### P0：直接补齐现有能力
+
+- `子任务联动`：在任务详情页接入子任务的增删改、完成 / 重开和排序
+- `任务延期与移动`：在任务列表和详情页接入延期、跨清单移动、拖拽重排
+- `后端日历视图接入`：前端改用 `GET /api/tasks/calendar`，统一周 / 月 / 未安排任务的聚合逻辑
+- `通知配置删除入口`：设置页补上删除 / 重置通知配置
+- `Webhook 配置删除入口`：设置页补上 webhook 删除、重建和状态提示
+
+### P1：增强智能与自动化
+
+- `LLM 周报入口`：在设置页或侧栏增加每周总结生成
+- `LLM 排期建议工作流`：补齐建议生成、查看、接受、拒绝的完整前端流程
+- `标签创建管理`：在前端提供标签管理入口，支持手动创建、颜色预览和筛选
+- `手动触发提醒扫描`：为测试或运维场景提供只读调试入口
+
+### P2：产品能力继续扩展
+
+- `拖拽式时间块`：像日历一样直接调整任务时间段
+- `专注番茄钟`：记录专注时段和任务实际耗时
+- `任务依赖关系`：支持“先完成 A 才能开始 B”
+- `共享列表 / 团队协作`：支持列表共享、指派、评论和操作记录
+- `日历集成`：接入 Google Calendar / CalDAV / iCloud Calendar
+- `智能排期反馈`：在用户接受或拒绝 LLM 建议后学习偏好
+- `任务模板`：沉淀周报、发布、复盘等常见流程模板
 
 ## 适合优先做的下一步
 
-如果从性价比和用户感知提升角度排序，建议优先做：
+如果按“已有后端能力可快速变成用户可见功能”的优先级排序，建议先做：
 
-1. Google Calendar 集成
-2. 拖拽式时间块
-3. 共享列表 / 团队协作
-4. 日历双向同步
-5. 智能排期反馈
+1. 子任务联动
+2. 任务延期与移动
+3. 后端日历视图接入
+4. LLM 排期建议工作流
+5. 标签创建管理
 
 ## 项目结构
 
