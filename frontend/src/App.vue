@@ -26,6 +26,14 @@ const taskForm = reactive({
   title: '',
   description: '',
   priority: 'medium',
+  start_at: '',
+  due_date: '',
+  reminder_at: '',
+  notify_enabled: false,
+  notify_offset_minutes: 30,
+  recurrence_rule: '',
+  recurrence_interval: 1,
+  recurrence_end_at: '',
 })
 
 const naturalLanguageForm = reactive({
@@ -38,12 +46,14 @@ const ui = reactive({
   message: '',
   error: '',
   selectedListId: '',
+  selectedTag: '',
   selectedTaskId: null,
   page: 'tasks',
 })
 
 const lists = ref([])
 const tasks = ref([])
+const allTasks = ref([])
 const isAuthenticated = computed(() => Boolean(auth.token))
 
 function setMessage(message) {
@@ -68,7 +78,9 @@ function clearAuth() {
   auth.user = null
   lists.value = []
   tasks.value = []
+  allTasks.value = []
   ui.selectedListId = ''
+  ui.selectedTag = ''
   ui.selectedTaskId = null
   ui.page = 'tasks'
   localStorage.removeItem('time_assistant_token')
@@ -98,19 +110,26 @@ async function request(path, options = {}) {
 async function loadLists() {
   const data = await request('/api/lists')
   lists.value = data
-  if (!ui.selectedListId && data.length) {
+  if (!ui.selectedListId && !ui.selectedTag && data.length) {
     ui.selectedListId = String(data[0].id)
   }
 }
 
+async function loadAllTasks() {
+  allTasks.value = await request('/api/tasks')
+}
+
 async function loadTasks() {
-  const query = ui.selectedListId ? `?list_id=${ui.selectedListId}` : ''
+  const params = new URLSearchParams()
+  if (ui.selectedTag) {
+    params.set('tag', ui.selectedTag)
+  } else if (ui.selectedListId) {
+    params.set('list_id', ui.selectedListId)
+  }
+  const query = params.toString() ? `?${params.toString()}` : ''
   const data = await request(`/api/tasks${query}`)
   tasks.value = data
-  if (data.length && !data.find((item) => String(item.id) === String(ui.selectedTaskId))) {
-    ui.selectedTaskId = data[0].id
-  }
-  if (!data.length) {
+  if (!data.find((item) => String(item.id) === String(ui.selectedTaskId))) {
     ui.selectedTaskId = null
   }
 }
@@ -131,6 +150,7 @@ async function ensureStarterList() {
 
 async function hydrateApp() {
   await loadLists()
+  await loadAllTasks()
   await loadTasks()
 }
 
@@ -184,15 +204,57 @@ async function createTask() {
         title: taskForm.title,
         description: taskForm.description,
         priority: taskForm.priority,
+        start_at: taskForm.start_at || null,
+        due_date: taskForm.due_date || null,
+        reminder_at: taskForm.reminder_at || null,
+        notify_enabled: taskForm.notify_enabled,
+        notify_offset_minutes: Number(taskForm.notify_offset_minutes || 30),
+        recurrence_rule: taskForm.recurrence_rule || null,
+        recurrence_interval: Number(taskForm.recurrence_interval || 1),
+        recurrence_end_at: taskForm.recurrence_end_at || null,
         list_id: Number(ui.selectedListId),
       }),
     })
     taskForm.title = ''
     taskForm.description = ''
     taskForm.priority = 'medium'
+    taskForm.start_at = ''
+    taskForm.due_date = ''
+    taskForm.reminder_at = ''
+    taskForm.notify_enabled = false
+    taskForm.notify_offset_minutes = 30
+    taskForm.recurrence_rule = ''
+    taskForm.recurrence_interval = 1
+    taskForm.recurrence_end_at = ''
     await loadLists()
+    await loadAllTasks()
     await loadTasks()
     setMessage('任务已创建')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function createAdvancedTask(payload) {
+  if (!ui.selectedListId) {
+    setError('请先创建或选择清单')
+    return
+  }
+  ui.loading = true
+  try {
+    await request('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        list_id: Number(ui.selectedListId),
+      }),
+    })
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('完整任务已创建')
   } catch (error) {
     setError(error.message)
   } finally {
@@ -215,6 +277,7 @@ async function createNaturalLanguageTask() {
       }),
     })
     await loadLists()
+    await loadAllTasks()
     await loadTasks()
     const recurrenceText = data.parsed.recurrence_rule
       ? `，重复规则：${data.parsed.recurrence_rule}`
@@ -238,9 +301,51 @@ async function createList() {
       }),
     })
     ui.selectedListId = String(data.id)
+    ui.selectedTag = ''
     await loadLists()
+    await loadAllTasks()
     await loadTasks()
     setMessage('清单已创建')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function updateList(listId, payload) {
+  ui.loading = true
+  try {
+    await request(`/api/lists/${listId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    await loadLists()
+    await loadAllTasks()
+    setMessage('清单已更新')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function deleteList(listId) {
+  ui.loading = true
+  try {
+    await request(`/api/lists/${listId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+    if (String(ui.selectedListId) === String(listId)) {
+      ui.selectedListId = ''
+      ui.selectedTag = ''
+      ui.selectedTaskId = null
+    }
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('清单已删除')
   } catch (error) {
     setError(error.message)
   } finally {
@@ -259,6 +364,7 @@ async function toggleTask(task) {
       body: JSON.stringify({}),
     })
     await loadLists()
+    await loadAllTasks()
     await loadTasks()
     setMessage(task.status === 'completed' ? '任务已重开' : '任务已完成')
   } catch (error) {
@@ -268,13 +374,79 @@ async function toggleTask(task) {
   }
 }
 
+async function updateTask(taskId, payload) {
+  ui.loading = true
+  try {
+    await request(`/api/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('任务已更新')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function deleteTask(taskId) {
+  ui.loading = true
+  try {
+    await request(`/api/tasks/${taskId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+    if (String(ui.selectedTaskId) === String(taskId)) {
+      ui.selectedTaskId = null
+    }
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('任务已删除')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function togglePinTask(task) {
+  ui.loading = true
+  try {
+    await request(`/api/tasks/${task.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        is_pinned: !task.is_pinned,
+      }),
+    })
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage(task.is_pinned ? '已取消置顶' : '任务已置顶')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
 function selectList(listId) {
   ui.selectedListId = listId
+  ui.selectedTag = ''
+  loadTasks().catch((error) => setError(error.message))
+}
+
+function selectTag(tag) {
+  ui.selectedTag = tag
+  ui.selectedListId = ''
   loadTasks().catch((error) => setError(error.message))
 }
 
 function selectTask(taskId) {
-  ui.selectedTaskId = taskId
+  ui.selectedTaskId = ui.selectedTaskId === taskId ? null : taskId
 }
 
 function logout() {
@@ -320,19 +492,29 @@ onMounted(async () => {
     :user="auth.user"
     :lists="lists"
     :tasks="tasks"
+    :all-tasks="allTasks"
     :selected-list-id="ui.selectedListId"
     :selected-task-id="ui.selectedTaskId"
+    :selected-tag="ui.selectedTag"
     :task-form="taskForm"
     :natural-language-form="naturalLanguageForm"
     :loading="ui.loading"
     :message="ui.message"
     :error="ui.error"
     @select-list="selectList"
+    @select-tag="selectTag"
     @select-task="selectTask"
     @create-list="createList"
+    @update-list="updateList"
+    @delete-list="deleteList"
     @create-task="createTask"
+    @create-advanced-task="createAdvancedTask"
     @create-natural-language-task="createNaturalLanguageTask"
     @toggle-task="toggleTask"
+    @toggle-pin-task="togglePinTask"
+    @delete-task="deleteTask"
+    @update-task="updateTask"
+    @close-task-detail="ui.selectedTaskId = null"
     @open-settings="ui.page = 'settings'"
     @logout="logout"
   />
