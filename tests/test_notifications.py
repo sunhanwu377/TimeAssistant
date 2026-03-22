@@ -1,4 +1,6 @@
 from datetime import datetime as real_datetime
+from email import message_from_string
+from email.header import decode_header, make_header
 from urllib.parse import parse_qs, urlparse
 
 import app.services.notifications as notifications_module
@@ -137,6 +139,124 @@ def test_upsert_and_get_notify_config(client, auth_headers):
     assert get_response.get_json()["config"]["recipients"] == [
         "alice@example.com"
     ]
+
+
+def test_send_email_uses_html_template(monkeypatch):
+    captured = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=10):
+            captured["host"] = host
+            captured["port"] = port
+            captured["timeout"] = timeout
+
+        def starttls(self):
+            captured["starttls"] = True
+
+        def login(self, username, password):
+            captured["login"] = (username, password)
+
+        def sendmail(self, sender, recipients, raw_message):
+            captured["sender"] = sender
+            captured["recipients"] = recipients
+            captured["raw_message"] = raw_message
+
+        def quit(self):
+            captured["quit"] = True
+
+    monkeypatch.setattr(notifications_module.smtplib, "SMTP", FakeSMTP)
+
+    task = type("Task", (), {
+        "title": "邮件提醒测试",
+        "description": "请在今天内完成周报",
+        "status": "in_progress",
+        "priority": "high",
+        "start_at": real_datetime.strptime("2026-03-30T09:00:00", "%Y-%m-%dT%H:%M:%S"),
+        "due_date": real_datetime.strptime("2026-03-30T18:00:00", "%Y-%m-%dT%H:%M:%S"),
+        "list_id": 3,
+        "get_notify_at": lambda self=None: real_datetime.strptime("2026-03-30T17:30:00", "%Y-%m-%dT%H:%M:%S"),
+    })()
+
+    notifications_module._send_email(
+        task,
+        {
+            "host": "smtp.example.com",
+            "port": 587,
+            "username": "bot@example.com",
+            "password": "secret",
+            "sender": "bot@example.com",
+            "recipients": ["alice@example.com"],
+            "use_tls": True,
+        },
+        "fallback plain text",
+    )
+
+    parsed = message_from_string(captured["raw_message"])
+    payloads = parsed.get_payload()
+    assert str(make_header(decode_header(parsed["Subject"]))) == "TimeAssistant 任务提醒 | 邮件提醒测试"
+    assert parsed.is_multipart()
+    assert any(part.get_content_type() == "text/plain" for part in payloads)
+    assert any(part.get_content_type() == "text/html" for part in payloads)
+    html_part = next(
+        part for part in payloads if part.get_content_type() == "text/html"
+    )
+    html_body = html_part.get_payload(decode=True).decode("utf-8")
+    assert "TimeAssistant" in html_body
+    assert "邮件提醒测试" in html_body
+    assert "请在今天内完成周报" in html_body
+
+
+def test_send_email_falls_back_to_task_user_email(monkeypatch):
+    captured = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=10):
+            captured["host"] = host
+            captured["port"] = port
+
+        def starttls(self):
+            pass
+
+        def login(self, username, password):
+            captured["login"] = (username, password)
+
+        def sendmail(self, sender, recipients, raw_message):
+            captured["sender"] = sender
+            captured["recipients"] = recipients
+
+        def quit(self):
+            pass
+
+    monkeypatch.setattr(notifications_module.smtplib, "SMTP", FakeSMTP)
+
+    task = type("Task", (), {
+        "title": "默认收件人",
+        "description": "",
+        "status": "pending",
+        "priority": "medium",
+        "start_at": None,
+        "due_date": real_datetime.strptime("2026-03-30T18:00:00", "%Y-%m-%dT%H:%M:%S"),
+        "list_id": 1,
+        "user": type("User", (), {"email": "owner@example.com"})(),
+        "get_notify_at": lambda self=None: real_datetime.strptime("2026-03-30T17:30:00", "%Y-%m-%dT%H:%M:%S"),
+    })()
+
+    notifications_module._send_email(
+        task,
+        {
+            "host": "smtp.example.com",
+            "port": 587,
+            "username": "bot@example.com",
+            "password": "secret",
+            "sender": "bot@example.com",
+            "recipients": [],
+            "use_tls": True,
+        },
+        "fallback plain text",
+    )
+
+    assert captured["sender"] == "bot@example.com"
+    assert captured["recipients"] == ["owner@example.com"]
 
 
 def test_process_due_notifications_uses_selected_channels(

@@ -19,6 +19,10 @@ const props = defineProps({
     type: Array,
     required: true,
   },
+  notifyConfigs: {
+    type: Array,
+    default: () => [],
+  },
   tags: {
     type: Array,
     default: () => [],
@@ -85,6 +89,7 @@ const sidebarWidth = ref(210)
 const detailWidth = ref(300)
 const activeResize = ref(null)
 const openQuickPanel = ref('')
+const openNotifyDropdown = ref('')
 const openListMenuId = ref(null)
 const openTaskMenuId = ref(null)
 const dragOverQuadrant = ref('')
@@ -104,6 +109,7 @@ const advancedForm = reactive({
   tags_text: '',
   notify_enabled: false,
   notify_offset_minutes: 30,
+  notify_channels: [],
   recurrence_rule: '',
   recurrence_interval: 1,
   recurrence_days_text: '',
@@ -118,6 +124,7 @@ const detailForm = reactive({
   due_date: '',
   notify_enabled: false,
   notify_offset_minutes: 15,
+  notify_channels: [],
   recurrence_rule: '',
   recurrence_interval: 1,
   recurrence_end_at: '',
@@ -175,6 +182,15 @@ const taskStatusMeta = {
   completed: { label: '已完成', icon: '✓', tone: 'completed' },
 }
 
+const notifyProviderMeta = {
+  bark: { label: 'Bark', icon: '📱' },
+  email: { label: '邮箱', icon: '✉️' },
+  feishu: { label: '飞书', icon: '💬' },
+  dingtalk: { label: '钉钉', icon: '🔔' },
+  qq: { label: 'QQ', icon: '🐧' },
+  gotify: { label: 'Gotify', icon: '📨' },
+}
+
 function normalizeQuadrant(priority) {
   if (priority === 'q1' || priority === 'q2' || priority === 'q3' || priority === 'q4') {
     return priority
@@ -226,6 +242,20 @@ function uniqueTags(tags) {
   const result = []
   for (const item of Array.isArray(tags) ? tags : []) {
     const cleaned = normalizeTagName(item)
+    if (!cleaned || seen.has(cleaned)) {
+      continue
+    }
+    seen.add(cleaned)
+    result.push(cleaned)
+  }
+  return result
+}
+
+function uniqueChannels(channels) {
+  const seen = new Set()
+  const result = []
+  for (const item of Array.isArray(channels) ? channels : []) {
+    const cleaned = String(item || '').trim().toLowerCase()
     if (!cleaned || seen.has(cleaned)) {
       continue
     }
@@ -375,6 +405,7 @@ function resetAdvancedForm() {
   advancedForm.tags_text = ''
   advancedForm.notify_enabled = false
   advancedForm.notify_offset_minutes = 30
+  advancedForm.notify_channels = []
   advancedForm.recurrence_rule = ''
   advancedForm.recurrence_interval = 1
   advancedForm.recurrence_days_text = ''
@@ -390,6 +421,7 @@ function openAdvancedModal() {
   advancedForm.reminder_at = props.taskForm.reminder_at || ''
   advancedForm.notify_enabled = Boolean(props.taskForm.notify_enabled)
   advancedForm.notify_offset_minutes = props.taskForm.notify_offset_minutes || 30
+  advancedForm.notify_channels = Array.isArray(props.taskForm.notify_channels) ? [...props.taskForm.notify_channels] : []
   advancedForm.recurrence_rule = props.taskForm.recurrence_rule || ''
   advancedForm.recurrence_interval = props.taskForm.recurrence_interval || 1
   advancedForm.recurrence_days_text = Array.isArray(props.taskForm.recurrence_days)
@@ -431,6 +463,39 @@ function clearReminder(target) {
   target.notify_enabled = false
   target.notify_offset_minutes = 30
   target.reminder_at = ''
+  if (Array.isArray(target.notify_channels)) {
+    target.notify_channels = []
+  }
+}
+
+function ensureNotifyChannels(target) {
+  if (!target.notify_enabled || !Array.isArray(target.notify_channels)) {
+    return
+  }
+  target.notify_channels = sanitizeNotifyChannels(target.notify_channels)
+  if (!target.notify_channels.length) {
+    target.notify_channels = enabledNotifyProviders.value.map((item) => item.value)
+  }
+}
+
+function toggleNotifyChannel(target, provider) {
+  if (!Array.isArray(target.notify_channels)) {
+    target.notify_channels = []
+  }
+  if (!enabledNotifyProviderValues.value.includes(provider)) {
+    return
+  }
+  const current = new Set(uniqueChannels(target.notify_channels))
+  if (current.has(provider)) {
+    current.delete(provider)
+  } else {
+    current.add(provider)
+  }
+  target.notify_channels = Array.from(current)
+}
+
+function hasNotifyChannel(target, provider) {
+  return sanitizeNotifyChannels(target.notify_channels).includes(provider)
 }
 
 function submitAdvancedTask() {
@@ -443,6 +508,7 @@ function submitAdvancedTask() {
     reminder_at: advancedForm.reminder_at || null,
     notify_enabled: advancedForm.notify_enabled,
     notify_offset_minutes: Number(advancedForm.notify_offset_minutes || 30),
+    notify_channels: uniqueChannels(advancedForm.notify_channels),
     recurrence_rule: advancedForm.recurrence_rule || null,
     recurrence_interval: Number(advancedForm.recurrence_interval || 1),
   }
@@ -484,6 +550,7 @@ function syncDetailForm(task) {
   detailForm.due_date = toDateTimeLocal(task?.due_date)
   detailForm.notify_enabled = Boolean(task?.notify_enabled)
   detailForm.notify_offset_minutes = Number(task?.notify_offset_minutes ?? 15)
+  detailForm.notify_channels = sanitizeNotifyChannels(Array.isArray(task?.notify_channels) ? [...task.notify_channels] : [])
   detailForm.recurrence_rule = task?.recurrence_rule || ''
   detailForm.recurrence_interval = Number(task?.recurrence_interval || 1)
   detailForm.recurrence_end_at = toDateTimeLocal(task?.recurrence_end_at)
@@ -517,6 +584,25 @@ function formatReminderSummary(task) {
 const selectedList = computed(() => {
   return props.lists.find((item) => String(item.id) === String(props.selectedListId)) || null
 })
+
+const enabledNotifyProviders = computed(() => {
+  return props.notifyConfigs
+    .filter((item) => item?.enabled)
+    .map((item) => ({
+      value: item.provider,
+      label: notifyProviderMeta[item.provider]?.label || item.provider,
+      icon: notifyProviderMeta[item.provider]?.icon || '🔔',
+    }))
+})
+
+const enabledNotifyProviderValues = computed(() => {
+  return enabledNotifyProviders.value.map((item) => item.value)
+})
+
+function sanitizeNotifyChannels(channels) {
+  const allowed = new Set(enabledNotifyProviderValues.value)
+  return uniqueChannels(channels).filter((item) => allowed.has(item))
+}
 
 const allTags = computed(() => {
   const counts = new Map()
@@ -658,6 +744,10 @@ watch(selectedTask, (task) => {
   syncDetailForm(task)
 }, { immediate: true })
 
+watch(enabledNotifyProviderValues, () => {
+  syncNotifyTargetsWithEnabledProviders()
+})
+
 watch(
   () => [
     detailForm.title,
@@ -667,6 +757,7 @@ watch(
     detailForm.due_date,
     detailForm.notify_enabled,
     detailForm.notify_offset_minutes,
+    JSON.stringify(detailForm.notify_channels),
     detailForm.recurrence_rule,
     detailForm.recurrence_interval,
     detailForm.recurrence_end_at,
@@ -725,6 +816,24 @@ function toggleTaskMenu(taskId) {
   openTaskMenuId.value = openTaskMenuId.value === taskId ? null : taskId
 }
 
+function toggleNotifyDropdown(name) {
+  openNotifyDropdown.value = openNotifyDropdown.value === name ? '' : name
+}
+
+function getNotifySummary(target) {
+  const channels = sanitizeNotifyChannels(target?.notify_channels)
+  if (!channels.length) {
+    return '选择通知组件'
+  }
+  return channels.map((item) => notifyProviderMeta[item]?.label || item).join('、')
+}
+
+function syncNotifyTargetsWithEnabledProviders() {
+  props.taskForm.notify_channels = sanitizeNotifyChannels(props.taskForm.notify_channels)
+  detailForm.notify_channels = sanitizeNotifyChannels(detailForm.notify_channels)
+  advancedForm.notify_channels = sanitizeNotifyChannels(advancedForm.notify_channels)
+}
+
 function closeMenusOnOutsideClick(event) {
   const target = event.target
   if (!(target instanceof Element)) {
@@ -734,6 +843,9 @@ function closeMenusOnOutsideClick(event) {
   if (!target.closest('.list-menu-wrap, .task-menu, .row-menu-trigger, .menu-trigger')) {
     openListMenuId.value = null
     openTaskMenuId.value = null
+  }
+  if (!target.closest('.notify-multi-select')) {
+    openNotifyDropdown.value = ''
   }
 }
 
@@ -831,6 +943,7 @@ function buildDetailPayload() {
     reminder_at: null,
     notify_enabled: detailForm.notify_enabled,
     notify_offset_minutes: Math.max(0, Math.min(30, Number(detailForm.notify_offset_minutes || 0))),
+    notify_channels: uniqueChannels(detailForm.notify_channels),
     tags,
   }
 
@@ -1130,20 +1243,43 @@ onBeforeUnmount(() => {
 
           <template v-else-if="openQuickPanel === 'reminder'">
             <div class="quick-reminder-panel">
-              <label class="inline-check">
-                <input v-model="taskForm.notify_enabled" type="checkbox" />
-                <span>{{ taskForm.notify_enabled ? '已开启提醒' : '不提醒' }}</span>
-              </label>
+              <div class="reminder-topline">
+                <label class="inline-check">
+                  <input v-model="taskForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(taskForm)" />
+                  <span>{{ taskForm.notify_enabled ? '已开启提醒' : '不提醒' }}</span>
+                </label>
+              </div>
               <template v-if="taskForm.notify_enabled">
-                <input
-                  v-model="taskForm.notify_offset_minutes"
-                  class="inline-offset-input"
-                  type="number"
-                  min="0"
-                  max="30"
-                  step="1"
-                />
-                <span class="time-value">分钟前</span>
+                <div class="reminder-inline-row">
+                  <div class="notify-multi-select">
+                    <button type="button" class="notify-select-trigger" @click="toggleNotifyDropdown('quick')">
+                      {{ getNotifySummary(taskForm) }}
+                    </button>
+                    <div v-if="openNotifyDropdown === 'quick'" class="notify-select-menu">
+                      <button
+                        v-for="provider in enabledNotifyProviders"
+                        :key="`quick-notify-${provider.value}`"
+                        type="button"
+                        class="notify-select-item"
+                        :class="{ active: hasNotifyChannel(taskForm, provider.value) }"
+                        @click="toggleNotifyChannel(taskForm, provider.value)"
+                      >
+                        <span>{{ provider.icon }} {{ provider.label }}</span>
+                        <strong>{{ hasNotifyChannel(taskForm, provider.value) ? '✓' : '' }}</strong>
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    v-model="taskForm.notify_offset_minutes"
+                    class="inline-offset-input"
+                    type="number"
+                    min="0"
+                    max="30"
+                    step="1"
+                  />
+                  <span class="time-value">分钟前</span>
+                </div>
+                <p v-if="!enabledNotifyProviders.length" class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
               </template>
             </div>
           </template>
@@ -1537,20 +1673,43 @@ onBeforeUnmount(() => {
             <span class="time-icon">⏰</span>
             <span class="time-label">提醒</span>
             <div class="inline-reminder-editor">
-              <label class="inline-check">
-                <input v-model="detailForm.notify_enabled" type="checkbox" />
-                <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
-              </label>
+              <div class="reminder-topline">
+                <label class="inline-check">
+                  <input v-model="detailForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(detailForm)" />
+                  <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
+                </label>
+                <div v-if="detailForm.notify_enabled" class="notify-multi-select">
+                  <button type="button" class="notify-select-trigger" @click="toggleNotifyDropdown('detail')">
+                    {{ getNotifySummary(detailForm) }}
+                  </button>
+                  <div v-if="openNotifyDropdown === 'detail'" class="notify-select-menu">
+                    <button
+                      v-for="provider in enabledNotifyProviders"
+                      :key="`detail-notify-${provider.value}`"
+                      type="button"
+                      class="notify-select-item"
+                      :class="{ active: hasNotifyChannel(detailForm, provider.value) }"
+                      @click="toggleNotifyChannel(detailForm, provider.value)"
+                    >
+                      <span>{{ provider.icon }} {{ provider.label }}</span>
+                      <strong>{{ hasNotifyChannel(detailForm, provider.value) ? '✓' : '' }}</strong>
+                    </button>
+                  </div>
+                </div>
+              </div>
               <template v-if="detailForm.notify_enabled">
-                <input
-                  v-model="detailForm.notify_offset_minutes"
-                  class="inline-offset-input"
-                  type="number"
-                  min="0"
-                  max="30"
-                  step="1"
-                />
-                <span class="time-value">分钟前</span>
+                <div class="reminder-offset-row">
+                  <input
+                    v-model="detailForm.notify_offset_minutes"
+                    class="inline-offset-input"
+                    type="number"
+                    min="0"
+                    max="30"
+                    step="1"
+                  />
+                  <span class="time-value">分钟前</span>
+                </div>
+                <p v-if="!enabledNotifyProviders.length" class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
               </template>
             </div>
           </div>
@@ -1699,6 +1858,24 @@ onBeforeUnmount(() => {
               </button>
               <button type="button" class="pill-button" @click="clearReminder(advancedForm)">关闭提醒</button>
             </div>
+          </div>
+
+          <div v-if="advancedForm.notify_enabled" class="field-block full">
+            <span>通知方式</span>
+            <div v-if="enabledNotifyProviders.length" class="notify-channel-row">
+              <button
+                v-for="provider in enabledNotifyProviders"
+                :key="`advanced-notify-${provider.value}`"
+                type="button"
+                class="notify-channel-chip"
+                :class="{ active: hasNotifyChannel(advancedForm, provider.value) }"
+                @click="toggleNotifyChannel(advancedForm, provider.value)"
+              >
+                <span>{{ provider.icon }}</span>
+                <span>{{ provider.label }}</span>
+              </button>
+            </div>
+            <p v-else class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
           </div>
 
           <div class="field-block">

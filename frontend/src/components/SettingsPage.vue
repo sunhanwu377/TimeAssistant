@@ -48,6 +48,18 @@ const barkForm = reactive({
   has_password: false,
 })
 
+const emailForm = reactive({
+  enabled: false,
+  host: '',
+  port: 587,
+  username: '',
+  password: '',
+  has_password: false,
+  sender: '',
+  recipients_text: '',
+  use_tls: true,
+})
+
 const webhookForm = reactive({
   enabled: false,
   provider: 'memos',
@@ -83,10 +95,10 @@ const sectionMeta = computed(() => {
   if (activeSection.value === 'notify') {
     return {
       title: '通知组件',
-      description: '启用 Bark 等提醒通道，并把配置安全保存到数据库。',
+      description: '启用 Bark、邮箱等提醒通道，并把配置安全保存到数据库。',
       bullets: [
         'Bark 通过 `/notify-configs/bark` 存储到 `notification_configs`。',
-        '设备 Key 在读取时会被掩码，保存时会保留旧值。',
+        '邮箱 SMTP 配置支持密码掩码保留和多收件人通知。',
       ],
     }
   }
@@ -165,6 +177,37 @@ async function loadBarkConfig() {
   }
 }
 
+async function loadEmailConfig() {
+  try {
+    const data = await request('/api/notify-configs/email')
+    emailForm.enabled = data.enabled
+    emailForm.host = data.config.host || ''
+    emailForm.port = Number(data.config.port || 587)
+    emailForm.username = data.config.username || ''
+    emailForm.password = ''
+    emailForm.has_password = Boolean(data.config.password)
+    emailForm.sender = data.config.sender || ''
+    emailForm.recipients_text = Array.isArray(data.config.recipients)
+      ? data.config.recipients.join(', ')
+      : ''
+    emailForm.use_tls = data.config.use_tls !== false
+  } catch (err) {
+    if (String(err.message).includes('not found')) {
+      emailForm.enabled = false
+      emailForm.host = ''
+      emailForm.port = 587
+      emailForm.username = ''
+      emailForm.password = ''
+      emailForm.has_password = false
+      emailForm.sender = ''
+      emailForm.recipients_text = ''
+      emailForm.use_tls = true
+      return
+    }
+    throw err
+  }
+}
+
 async function loadWebhookConfig() {
   try {
     const data = await request('/api/webhook-configs/memos')
@@ -222,7 +265,7 @@ async function hydrateSettings() {
   try {
     accountForm.username = props.user?.username || ''
     accountForm.email = props.user?.email || ''
-    await Promise.all([loadBarkConfig(), loadWebhookConfig(), loadLlmConfig()])
+    await Promise.all([loadBarkConfig(), loadEmailConfig(), loadWebhookConfig(), loadLlmConfig()])
   } catch (err) {
     setError(err.message)
   } finally {
@@ -248,6 +291,38 @@ async function saveBarkConfig() {
     await loadBarkConfig()
     emit('configs-updated')
     setMessage('Bark 配置已保存')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function saveEmailConfig() {
+  saving.value = true
+  try {
+    const recipients = emailForm.recipients_text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+    await request('/api/notify-configs/email', {
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled: emailForm.enabled,
+        config: {
+          host: emailForm.host,
+          port: Number(emailForm.port || 587),
+          username: emailForm.username,
+          password: emailForm.password,
+          sender: emailForm.sender,
+          recipients,
+          use_tls: emailForm.use_tls,
+        },
+      }),
+    })
+    await loadEmailConfig()
+    emit('configs-updated')
+    setMessage('邮箱通知配置已保存')
   } catch (err) {
     setError(err.message)
   } finally {
@@ -386,43 +461,109 @@ onMounted(() => {
         <div class="settings-panel-head">
           <div>
             <p class="settings-panel-label">Notifications</p>
-            <h2>Bark 通知配置</h2>
+            <h2>通知组件配置</h2>
           </div>
-          <button type="button" class="primary-button compact" :disabled="saving" @click="saveBarkConfig">保存 Bark</button>
         </div>
 
-        <div class="settings-feature-grid single-column">
-          <label class="settings-toggle-card full">
-            <div>
-              <strong>启用 Bark</strong>
-              <p>开启后，任务提醒会通过 Bark 推送到你的设备。</p>
+        <div class="notify-provider-stack">
+          <section class="notify-provider-card">
+            <div class="settings-panel-head notify-provider-head">
+              <div>
+                <p class="settings-panel-label">Bark</p>
+                <h3>Bark 推送</h3>
+              </div>
+              <button type="button" class="primary-button compact" :disabled="saving" @click="saveBarkConfig">保存 Bark</button>
             </div>
-            <input v-model="barkForm.enabled" type="checkbox" />
-          </label>
-          <label class="settings-field full">
-            <span>Base URL</span>
-            <input v-model="barkForm.base_url" type="url" placeholder="https://api.day.app" />
-          </label>
-          <label class="settings-field full">
-            <span>Device Key</span>
-            <input
-              v-model="barkForm.device_key"
-              type="text"
-              :placeholder="barkForm.device_key_masked || '请输入 Bark Device Key'"
-            />
-          </label>
-          <label class="settings-field full">
-            <span>用户名</span>
-            <input v-model="barkForm.username" type="text" placeholder="可选，反向代理开启鉴权时填写" />
-          </label>
-          <label class="settings-field full">
-            <span>密码</span>
-            <input
-              v-model="barkForm.password"
-              type="password"
-              :placeholder="barkForm.has_password ? '已保存旧密码，留空则保留' : '可选，反向代理开启鉴权时填写'"
-            />
-          </label>
+
+            <div class="settings-feature-grid single-column">
+              <label class="settings-toggle-card full">
+                <div>
+                  <strong>启用 Bark</strong>
+                  <p>开启后，任务提醒会通过 Bark 推送到你的设备。</p>
+                </div>
+                <input v-model="barkForm.enabled" type="checkbox" />
+              </label>
+              <label class="settings-field full">
+                <span>Base URL</span>
+                <input v-model="barkForm.base_url" type="url" placeholder="https://api.day.app" />
+              </label>
+              <label class="settings-field full">
+                <span>Device Key</span>
+                <input
+                  v-model="barkForm.device_key"
+                  type="text"
+                  :placeholder="barkForm.device_key_masked || '请输入 Bark Device Key'"
+                />
+              </label>
+              <label class="settings-field full">
+                <span>用户名</span>
+                <input v-model="barkForm.username" type="text" placeholder="可选，反向代理开启鉴权时填写" />
+              </label>
+              <label class="settings-field full">
+                <span>密码</span>
+                <input
+                  v-model="barkForm.password"
+                  type="password"
+                  :placeholder="barkForm.has_password ? '已保存旧密码，留空则保留' : '可选，反向代理开启鉴权时填写'"
+                />
+              </label>
+            </div>
+          </section>
+
+          <section class="notify-provider-card">
+            <div class="settings-panel-head notify-provider-head">
+              <div>
+                <p class="settings-panel-label">Email</p>
+                <h3>邮箱通知</h3>
+              </div>
+              <button type="button" class="primary-button compact" :disabled="saving" @click="saveEmailConfig">保存邮箱</button>
+            </div>
+
+            <div class="settings-feature-grid">
+              <label class="settings-toggle-card full">
+                <div>
+                  <strong>启用邮箱通知</strong>
+                  <p>任务提醒将使用 SMTP 发送富文本邮件给一个或多个收件人。</p>
+                </div>
+                <input v-model="emailForm.enabled" type="checkbox" />
+              </label>
+              <label class="settings-field">
+                <span>SMTP Host</span>
+                <input v-model="emailForm.host" type="text" placeholder="smtp.example.com" />
+              </label>
+              <label class="settings-field narrow">
+                <span>端口</span>
+                <input v-model="emailForm.port" type="number" min="1" step="1" />
+              </label>
+              <label class="settings-field">
+                <span>登录账号</span>
+                <input v-model="emailForm.username" type="text" placeholder="bot@example.com" />
+              </label>
+              <label class="settings-field">
+                <span>发件人</span>
+                <input v-model="emailForm.sender" type="email" placeholder="bot@example.com" />
+              </label>
+              <label class="settings-field full">
+                <span>密码</span>
+                <input
+                  v-model="emailForm.password"
+                  type="password"
+                  :placeholder="emailForm.has_password ? '已保存旧密码，留空则保留' : '请输入 SMTP 密码或授权码'"
+                />
+              </label>
+              <label class="settings-field full">
+                <span>收件人</span>
+                <input v-model="emailForm.recipients_text" type="text" placeholder="多个邮箱用逗号分隔" />
+              </label>
+              <label class="settings-toggle-card full">
+                <div>
+                  <strong>启用 TLS</strong>
+                  <p>大多数 SMTP 服务商都建议开启。</p>
+                </div>
+                <input v-model="emailForm.use_tls" type="checkbox" />
+              </label>
+            </div>
+          </section>
         </div>
       </article>
 
@@ -537,6 +678,10 @@ onMounted(() => {
           <div>
             <dt>Bark</dt>
             <dd>{{ barkForm.enabled ? '已启用' : '未启用' }}</dd>
+          </div>
+          <div>
+            <dt>邮箱通知</dt>
+            <dd>{{ emailForm.enabled ? '已启用' : '未启用' }}</dd>
           </div>
           <div>
             <dt>Webhook</dt>

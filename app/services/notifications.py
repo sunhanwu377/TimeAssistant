@@ -5,7 +5,9 @@ import smtplib
 import socket
 from base64 import b64encode
 from datetime import datetime
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from html import escape
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -105,6 +107,125 @@ def _build_task_message(task, notify_at):
             )
 
 
+def _build_email_plain_text(task, notify_at):
+    due_date = task.due_date.isoformat() + "Z" if task.due_date else "-"
+    start_at = task.start_at.isoformat() + "Z" if task.start_at else "-"
+    notify_time = notify_at.isoformat() + "Z" if notify_at else "-"
+    description = task.description or "暂无任务描述"
+    return (
+        "TimeAssistant 任务提醒\n\n"
+        "任务标题: {title}\n"
+        "任务状态: {status}\n"
+        "优先级: {priority}\n"
+        "开始时间: {start_at}\n"
+        "截止时间: {due_date}\n"
+        "提醒时间: {notify_time}\n\n"
+        "任务描述:\n{description}\n"
+    ).format(
+        title=task.title,
+        status=task.status,
+        priority=getattr(task, "priority", "medium"),
+        start_at=start_at,
+        due_date=due_date,
+        notify_time=notify_time,
+        description=description,
+    )
+
+
+def _build_email_html(task, notify_at):
+    due_date = task.due_date.isoformat() + "Z" if task.due_date else "未设置"
+    start_at = task.start_at.isoformat() + "Z" if task.start_at else "未设置"
+    notify_time = notify_at.isoformat() + "Z" if notify_at else "未设置"
+    description = escape(task.description or "暂无任务描述").replace("\n", "<br />")
+    title = escape(task.title)
+    status = escape(task.status)
+    priority = escape(getattr(task, "priority", "medium"))
+    list_id = escape(str(getattr(task, "list_id", "-")))
+    return """
+<!doctype html>
+<html lang="zh-CN">
+  <body style="margin:0;padding:24px;background:#f4f7fb;font-family:'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;color:#102047;">
+    <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #d8dee9;">
+      <div style="padding:22px 24px;background:linear-gradient(135deg,#4b6bfb 0%,#2f4fd8 100%);color:#ffffff;">
+        <div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.84;">TimeAssistant</div>
+        <h1 style="margin:10px 0 0;font-size:24px;line-height:1.3;">任务提醒</h1>
+      </div>
+      <div style="padding:24px;">
+        <div style="margin-bottom:18px;padding:18px;background:#f8faff;border-left:4px solid #4b6bfb;">
+          <div style="font-size:12px;color:#5b6780;margin-bottom:8px;">即将到期任务</div>
+          <div style="font-size:24px;font-weight:700;line-height:1.35;color:#102047;">{title}</div>
+          <div style="margin-top:10px;font-size:14px;color:#44506a;">{description}</div>
+        </div>
+        <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;">
+          <tr><td style="padding:10px 0;color:#6b7688;width:108px;">任务状态</td><td style="padding:10px 0;color:#102047;font-weight:600;">{status}</td></tr>
+          <tr><td style="padding:10px 0;color:#6b7688;">优先级</td><td style="padding:10px 0;color:#102047;font-weight:600;">{priority}</td></tr>
+          <tr><td style="padding:10px 0;color:#6b7688;">所属清单</td><td style="padding:10px 0;color:#102047;font-weight:600;">#{list_id}</td></tr>
+          <tr><td style="padding:10px 0;color:#6b7688;">开始时间</td><td style="padding:10px 0;color:#102047;">{start_at}</td></tr>
+          <tr><td style="padding:10px 0;color:#6b7688;">截止时间</td><td style="padding:10px 0;color:#102047;">{due_date}</td></tr>
+          <tr><td style="padding:10px 0;color:#6b7688;">提醒时间</td><td style="padding:10px 0;color:#102047;">{notify_time}</td></tr>
+        </table>
+      </div>
+      <div style="padding:16px 24px;background:#f8faff;color:#6b7688;font-size:12px;border-top:1px solid #e4e9f3;">
+        这封提醒邮件由 TimeAssistant 自动发送，请及时处理你的任务安排。
+      </div>
+    </div>
+  </body>
+</html>
+    """.format(
+        title=title,
+        description=description,
+        status=status,
+        priority=priority,
+        list_id=list_id,
+        start_at=escape(start_at),
+        due_date=escape(due_date),
+        notify_time=escape(notify_time),
+    )
+
+
+def _build_general_message_html(title, message):
+    safe_title = escape(title or "通知")
+    safe_message = escape(message or "").replace("\n", "<br />")
+    return """
+<!doctype html>
+<html lang="zh-CN">
+  <body style="margin:0;padding:24px;background:#f4f7fb;font-family:'PingFang SC','Helvetica Neue','Microsoft YaHei',sans-serif;color:#102047;">
+    <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #d8dee9;">
+      <div style="padding:22px 24px;background:linear-gradient(135deg,#4b6bfb 0%,#2f4fd8 100%);color:#ffffff;">
+        <div style="font-size:13px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.84;">TimeAssistant</div>
+        <h1 style="margin:10px 0 0;font-size:24px;line-height:1.3;">{title}</h1>
+      </div>
+      <div style="padding:24px;font-size:14px;line-height:1.75;color:#44506a;">{message}</div>
+    </div>
+  </body>
+</html>
+    """.format(title=safe_title, message=safe_message)
+
+
+def _build_email_message(subject, sender, recipients, plain_text, html_text):
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = sender
+    msg["To"] = ", ".join(recipients)
+    msg.attach(MIMEText(plain_text, "plain", "utf-8"))
+    msg.attach(MIMEText(html_text, "html", "utf-8"))
+    return msg
+
+
+def _resolve_email_recipients(task, config):
+    recipients = config.get("recipients") or []
+    if isinstance(recipients, str):
+        recipients = [item.strip() for item in recipients.split(",") if item.strip()]
+    recipients = [item for item in recipients if item]
+    if recipients:
+        return recipients
+
+    user_email = getattr(getattr(task, "user", None), "email", None)
+    if user_email:
+        return [user_email]
+    return []
+
+
 def _is_bark_critical_priority(task):
     return getattr(task, "priority", None) in ("high", "q1")
 
@@ -139,16 +260,21 @@ def _send_email(task, config, message):
     username = config.get("username")
     password = config.get("password")
     sender = config.get("sender") or username
-    recipients = config.get("recipients") or []
+    recipients = _resolve_email_recipients(task, config)
     use_tls = config.get("use_tls", True)
 
     if not host or not sender or not recipients:
         raise ValueError("Email config requires host, sender and recipients")
 
-    msg = MIMEText(message, "plain", "utf-8")
-    msg["Subject"] = "Task reminder: {0}".format(task.title)
-    msg["From"] = sender
-    msg["To"] = ", ".join(recipients)
+    subject = "TimeAssistant 任务提醒 | {0}".format(task.title)
+    notify_at = task.get_notify_at()
+    msg = _build_email_message(
+        subject,
+        sender,
+        recipients,
+        _build_email_plain_text(task, notify_at),
+        _build_email_html(task, notify_at),
+    )
 
     _validate_outbound_host(host)
     server = smtplib.SMTP(host, int(port), timeout=10)
@@ -174,10 +300,13 @@ def _send_email_message(config, title, message):
     if not host or not sender or not recipients:
         raise ValueError("Email config requires host, sender and recipients")
 
-    msg = MIMEText(message, "plain", "utf-8")
-    msg["Subject"] = title
-    msg["From"] = sender
-    msg["To"] = ", ".join(recipients)
+    msg = _build_email_message(
+        title,
+        sender,
+        recipients,
+        message,
+        _build_general_message_html(title, message),
+    )
 
     _validate_outbound_host(host)
     server = smtplib.SMTP(host, int(port), timeout=10)

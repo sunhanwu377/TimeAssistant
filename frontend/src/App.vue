@@ -32,6 +32,7 @@ const taskForm = reactive({
   reminder_at: '',
   notify_enabled: false,
   notify_offset_minutes: 30,
+  notify_channels: [],
   recurrence_rule: '',
   recurrence_interval: 1,
   recurrence_end_at: '',
@@ -204,15 +205,16 @@ function prepareTaskPayload(payload, currentTask = null) {
   const currentChannels = Array.isArray(currentTask?.notify_channels)
     ? currentTask.notify_channels
     : []
-  const requestedChannels = Array.isArray(nextPayload.notify_channels)
-    ? nextPayload.notify_channels
+  const hasExplicitChannels = Object.prototype.hasOwnProperty.call(nextPayload, 'notify_channels')
+  const requestedChannels = hasExplicitChannels
+    ? (Array.isArray(nextPayload.notify_channels) ? nextPayload.notify_channels : [])
     : currentChannels
   const resolvedChannels = requestedChannels.length
     ? requestedChannels
-    : getEnabledNotifyChannels()
+    : (hasExplicitChannels ? [] : getEnabledNotifyChannels())
 
   if (!resolvedChannels.length) {
-    throw new Error('已开启提醒，但还没有可用的通知通道。请先在设置页启用 Bark。')
+    throw new Error('已开启提醒，但还没有选择通知方式。请先在设置页启用通知组件，并至少选择一个通道。')
   }
 
   nextPayload.notify_channels = resolvedChannels
@@ -273,6 +275,7 @@ async function createTask() {
       reminder_at: taskForm.reminder_at || null,
       notify_enabled: taskForm.notify_enabled,
       notify_offset_minutes: Number(taskForm.notify_offset_minutes || 30),
+      notify_channels: taskForm.notify_channels,
       list_id: Number(ui.selectedListId),
     })
     if (taskForm.recurrence_rule) {
@@ -320,6 +323,7 @@ async function createTask() {
     taskForm.reminder_at = ''
     taskForm.notify_enabled = false
     taskForm.notify_offset_minutes = 30
+    taskForm.notify_channels = []
     taskForm.recurrence_rule = ''
     taskForm.recurrence_interval = 1
     taskForm.recurrence_end_at = ''
@@ -629,6 +633,7 @@ onMounted(async () => {
     :lists="lists"
     :tasks="tasks"
     :all-tasks="allTasks"
+    :notify-configs="notifyConfigs"
     :tags="tagCatalog"
     :selected-list-id="ui.selectedListId"
     :selected-task-id="ui.selectedTaskId"
