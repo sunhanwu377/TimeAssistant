@@ -474,7 +474,13 @@ function ensureNotifyChannels(target) {
   }
   target.notify_channels = sanitizeNotifyChannels(target.notify_channels)
   if (!target.notify_channels.length) {
-    target.notify_channels = enabledNotifyProviders.value.map((item) => item.value)
+    if (enabledNotifyProviderValues.value.includes('bark')) {
+      target.notify_channels = ['bark']
+      return
+    }
+    target.notify_channels = enabledNotifyProviders.value[0]
+      ? [enabledNotifyProviders.value[0].value]
+      : []
   }
 }
 

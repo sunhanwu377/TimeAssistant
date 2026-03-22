@@ -243,6 +243,17 @@ def _build_bark_params(task):
     return params
 
 
+def _build_gotify_payload(task):
+    priority = 5
+    if _is_bark_critical_priority(task):
+        priority = 8
+    return {
+        "title": task.title,
+        "message": getattr(task, "description", None) or "",
+        "priority": priority,
+    }
+
+
 def _json_post(url, payload, headers=None):
     """Send a simple JSON POST request for webhook-style providers."""
     parsed = _validate_outbound_url(url)
@@ -349,15 +360,90 @@ def _send_gotify(task, config, message):
     token = config.get("token")
     if not base_url or not token:
         raise ValueError("Gotify config requires base_url and token")
-    full_url = base_url + "/message?token=" + token
-    _json_post(
-        full_url,
-        {
-            "title": "Task reminder: {0}".format(task.title),
-            "message": message,
-            "priority": int(config.get("priority", 5)),
-        },
+    message_url = base_url + "/message"
+    payload = _build_gotify_payload(task)
+    if "priority" in config and config.get("priority") not in (None, ""):
+        payload["priority"] = int(config.get("priority", payload["priority"]))
+    body = json.dumps(payload).encode("utf-8")
+    full_url = message_url + "?token=" + token
+    _validate_outbound_url(full_url)
+    query_headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "TimeAssistant/1.0 (+https://timeassistant.local)",
+        "Accept": "application/json, text/plain, */*",
+    }
+    query_req = Request(full_url, data=body, headers=query_headers)
+    logger.debug(
+        "Gotify request prepared method=%s url=%s task_id=%s auth=%s",
+        query_req.get_method(),
+        query_req.full_url,
+        getattr(task, "id", "-"),
+        "query",
+        extra={"request_id": "-"},
     )
+    try:
+        response = urlopen(query_req, timeout=10)
+        response_body = _truncate_log_text(_read_response_body(response))
+        logger.debug(
+            "Gotify response method=%s url=%s status=%s body=%s",
+            query_req.get_method(),
+            query_req.full_url,
+            getattr(response, "status", getattr(response, "code", "unknown")),
+            response_body,
+            extra={"request_id": "-"},
+        )
+        return
+    except HTTPError as exc:
+        error_body = _truncate_log_text(_read_response_body(exc))
+        logger.debug(
+            "Gotify response method=%s url=%s status=%s body=%s",
+            query_req.get_method(),
+            query_req.full_url,
+            exc.code,
+            error_body,
+            extra={"request_id": "-"},
+        )
+        if exc.code != 403:
+            raise
+
+    header_headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "TimeAssistant/1.0 (+https://timeassistant.local)",
+        "Accept": "application/json, text/plain, */*",
+        "X-Gotify-Key": token,
+    }
+    header_req = Request(message_url, data=body, headers=header_headers)
+    logger.debug(
+        "Gotify request retry method=%s url=%s task_id=%s auth=%s",
+        header_req.get_method(),
+        header_req.full_url,
+        getattr(task, "id", "-"),
+        "header",
+        extra={"request_id": "-"},
+    )
+    try:
+        header_response = urlopen(header_req, timeout=10)
+        header_body = _truncate_log_text(_read_response_body(header_response))
+        logger.debug(
+            "Gotify response method=%s url=%s status=%s body=%s",
+            header_req.get_method(),
+            header_req.full_url,
+            getattr(header_response, "status",
+                    getattr(header_response, "code", "unknown")),
+            header_body,
+            extra={"request_id": "-"},
+        )
+    except HTTPError as header_exc:
+        header_error_body = _truncate_log_text(_read_response_body(header_exc))
+        logger.debug(
+            "Gotify response method=%s url=%s status=%s body=%s",
+            header_req.get_method(),
+            header_req.full_url,
+            header_exc.code,
+            header_error_body,
+            extra={"request_id": "-"},
+        )
+        raise
 
 
 def _send_bark(task, config, message):

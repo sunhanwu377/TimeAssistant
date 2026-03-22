@@ -1,6 +1,7 @@
 from datetime import datetime as real_datetime
 from email import message_from_string
 from email.header import decode_header, make_header
+import json
 from urllib.parse import parse_qs, urlparse
 
 import app.services.notifications as notifications_module
@@ -109,6 +110,90 @@ def test_send_bark_falls_back_to_post_after_403(monkeypatch):
     assert second_query["volume"] == ["5"]
     assert second_query["volumn"] == ["5"]
     assert requests[1]["timeout"] == 10
+
+
+def test_send_gotify_falls_back_to_header_after_403(monkeypatch):
+    requests = []
+
+    class FakeResponse:
+        def read(self):
+            return b'{"ok":true}'
+
+    def fake_urlopen(req, timeout=10):
+        header_map = dict(req.header_items())
+        requests.append({
+            "url": req.full_url,
+            "method": req.get_method(),
+            "data": req.data,
+            "headers": header_map,
+            "content_type": req.get_header("Content-type"),
+            "user_agent": req.get_header("User-agent"),
+            "accept": req.get_header("Accept"),
+            "timeout": timeout,
+        })
+        if len(requests) == 1:
+            raise notifications_module.HTTPError(
+                req.full_url, 403, "Forbidden", {}, None
+            )
+        return FakeResponse()
+
+    monkeypatch.setattr(notifications_module, "urlopen", fake_urlopen)
+
+    task = type("Task", (), {"title": "Gotify fallback", "id": 42})()
+    notifications_module._send_gotify(
+        task,
+        {
+            "base_url": "https://gotify.example.com",
+            "token": "abc123",
+            "priority": 7,
+        },
+        "hello gotify",
+    )
+
+    assert len(requests) == 2
+    assert requests[0]["method"] == "POST"
+    assert requests[0]["url"] == "https://gotify.example.com/message?token=abc123"
+    assert "X-gotify-key" not in requests[0]["headers"]
+    assert requests[0]["content_type"] == "application/json"
+    assert requests[0]["user_agent"] == "TimeAssistant/1.0 (+https://timeassistant.local)"
+    assert requests[1]["method"] == "POST"
+    assert requests[1]["url"] == "https://gotify.example.com/message"
+    assert requests[1]["headers"]["X-gotify-key"] == "abc123"
+    assert requests[1]["timeout"] == 10
+
+
+def test_send_gotify_uses_concise_task_content(monkeypatch):
+    requests = []
+
+    class FakeResponse:
+        def read(self):
+            return b'{"ok":true}'
+
+    def fake_urlopen(req, timeout=10):
+        requests.append(json.loads(req.data.decode("utf-8")))
+        return FakeResponse()
+
+    monkeypatch.setattr(notifications_module, "urlopen", fake_urlopen)
+
+    task = type("Task", (), {
+        "title": "Gotify 简洁提醒",
+        "description": "这里只保留任务描述",
+        "priority": "high",
+        "id": 99,
+    })()
+    notifications_module._send_gotify(
+        task,
+        {
+            "base_url": "https://gotify.example.com",
+            "token": "abc123",
+        },
+        "legacy message",
+    )
+
+    assert len(requests) == 1
+    assert requests[0]["title"] == "Gotify 简洁提醒"
+    assert requests[0]["message"] == "这里只保留任务描述"
+    assert requests[0]["priority"] == 8
 
 
 def test_upsert_and_get_notify_config(client, auth_headers):

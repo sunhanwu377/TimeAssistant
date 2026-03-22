@@ -60,6 +60,14 @@ const emailForm = reactive({
   use_tls: true,
 })
 
+const gotifyForm = reactive({
+  enabled: false,
+  base_url: '',
+  token: '',
+  token_masked: '',
+  priority: 5,
+})
+
 const webhookForm = reactive({
   enabled: false,
   provider: 'memos',
@@ -95,10 +103,11 @@ const sectionMeta = computed(() => {
   if (activeSection.value === 'notify') {
     return {
       title: '通知组件',
-      description: '启用 Bark、邮箱等提醒通道，并把配置安全保存到数据库。',
+      description: '启用 Bark、邮箱、Gotify 等提醒通道，并把配置安全保存到数据库。',
       bullets: [
         'Bark 通过 `/notify-configs/bark` 存储到 `notification_configs`。',
         '邮箱 SMTP 配置支持密码掩码保留和多收件人通知。',
+        'Gotify 适合自建消息网关场景，支持服务地址、应用 token 与优先级。',
       ],
     }
   }
@@ -208,6 +217,27 @@ async function loadEmailConfig() {
   }
 }
 
+async function loadGotifyConfig() {
+  try {
+    const data = await request('/api/notify-configs/gotify')
+    gotifyForm.enabled = data.enabled
+    gotifyForm.base_url = data.config.base_url || ''
+    gotifyForm.token = ''
+    gotifyForm.token_masked = data.config.token || ''
+    gotifyForm.priority = Number(data.config.priority || 5)
+  } catch (err) {
+    if (String(err.message).includes('not found')) {
+      gotifyForm.enabled = false
+      gotifyForm.base_url = ''
+      gotifyForm.token = ''
+      gotifyForm.token_masked = ''
+      gotifyForm.priority = 5
+      return
+    }
+    throw err
+  }
+}
+
 async function loadWebhookConfig() {
   try {
     const data = await request('/api/webhook-configs/memos')
@@ -265,7 +295,7 @@ async function hydrateSettings() {
   try {
     accountForm.username = props.user?.username || ''
     accountForm.email = props.user?.email || ''
-    await Promise.all([loadBarkConfig(), loadEmailConfig(), loadWebhookConfig(), loadLlmConfig()])
+    await Promise.all([loadBarkConfig(), loadEmailConfig(), loadGotifyConfig(), loadWebhookConfig(), loadLlmConfig()])
   } catch (err) {
     setError(err.message)
   } finally {
@@ -323,6 +353,30 @@ async function saveEmailConfig() {
     await loadEmailConfig()
     emit('configs-updated')
     setMessage('邮箱通知配置已保存')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function saveGotifyConfig() {
+  saving.value = true
+  try {
+    await request('/api/notify-configs/gotify', {
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled: gotifyForm.enabled,
+        config: {
+          base_url: gotifyForm.base_url,
+          token: gotifyForm.token,
+          priority: Number(gotifyForm.priority || 5),
+        },
+      }),
+    })
+    await loadGotifyConfig()
+    emit('configs-updated')
+    setMessage('Gotify 配置已保存')
   } catch (err) {
     setError(err.message)
   } finally {
@@ -564,6 +618,42 @@ onMounted(() => {
               </label>
             </div>
           </section>
+
+          <section class="notify-provider-card">
+            <div class="settings-panel-head notify-provider-head">
+              <div>
+                <p class="settings-panel-label">Gotify</p>
+                <h3>Gotify 推送</h3>
+              </div>
+              <button type="button" class="primary-button compact" :disabled="saving" @click="saveGotifyConfig">保存 Gotify</button>
+            </div>
+
+            <div class="settings-feature-grid">
+              <label class="settings-toggle-card full">
+                <div>
+                  <strong>启用 Gotify</strong>
+                  <p>开启后，任务提醒会通过 Gotify 消息中心推送到你的自建服务。</p>
+                </div>
+                <input v-model="gotifyForm.enabled" type="checkbox" />
+              </label>
+              <label class="settings-field full">
+                <span>Base URL</span>
+                <input v-model="gotifyForm.base_url" type="url" placeholder="https://gotify.example.com" />
+              </label>
+              <label class="settings-field full">
+                <span>应用 Token</span>
+                <input
+                  v-model="gotifyForm.token"
+                  type="text"
+                  :placeholder="gotifyForm.token_masked || '请输入 Gotify Application Token'"
+                />
+              </label>
+              <label class="settings-field narrow">
+                <span>默认优先级</span>
+                <input v-model="gotifyForm.priority" type="number" min="1" max="10" step="1" />
+              </label>
+            </div>
+          </section>
         </div>
       </article>
 
@@ -682,6 +772,10 @@ onMounted(() => {
           <div>
             <dt>邮箱通知</dt>
             <dd>{{ emailForm.enabled ? '已启用' : '未启用' }}</dd>
+          </div>
+          <div>
+            <dt>Gotify</dt>
+            <dd>{{ gotifyForm.enabled ? '已启用' : '未启用' }}</dd>
           </div>
           <div>
             <dt>Webhook</dt>
