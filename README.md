@@ -1,17 +1,18 @@
-# TimeAssistant Backend
+# TimeAssistant
 
-一个基于 Flask + SQLite 的轻量级时间管理后端，聚焦任务管理、提醒通知、Webhook 接入与 LLM 辅助排期，提供完整 RESTful API，并支持 Docker 一键部署。
+一个单仓库的时间管理应用：后端基于 Flask + SQLite，前端基于 Vue 3 + Vite。开发阶段前后端分离，Docker 部署阶段由单个 Flask 容器同时提供页面和 `/api/*` 接口。
 
 当前版本：`1.5.0`
 
 ## 项目概览
 
+- 前端框架：`Vue 3 + Vite`
 - 后端框架：`Flask`
 - 数据存储：`SQLite`
 - 定时任务：`Flask-APScheduler`
 - 鉴权方式：`JWT`
 - 文档输出：`OpenAPI + Postman`
-- 部署方式：`Docker / Docker Compose`
+- 部署方式：`本地启动脚本 / Docker / Docker Compose`
 
 ## 已完成功能
 
@@ -41,6 +42,8 @@
 - [x] Docker / Docker Compose 一键部署
 - [x] OpenAPI 文档，方便前端集成
 - [x] Postman 导入文件
+- [x] Vue 前端页面：登录、清单切换、任务查看、普通建任务、自然语言建任务
+- [x] 单容器 Docker 部署：同一端口提供前端页面和 `/api/*` 接口
 
 ## 待开发特性
 
@@ -67,7 +70,7 @@
 ## 项目结构
 
 ```text
-.
+. 
 ├── app/
 │   ├── api/
 │   ├── common/
@@ -76,8 +79,14 @@
 │   ├── services/
 │   ├── __init__.py
 │   └── extensions.py
+├── frontend/
+│   ├── src/
+│   └── package.json
 ├── docs/
 │   └── openapi.yaml
+├── scripts/
+│   ├── deploy_local.sh
+│   └── start_local.sh
 ├── tests/
 ├── Dockerfile
 ├── docker-compose.yml
@@ -87,11 +96,28 @@
 
 ## 本地启动
 
-1. 安装依赖：`pip install -r requirements.txt`
-2. 设置环境变量：`SECRET_KEY`（生产必填，测试会自动使用内置值）
-3. 启动服务：`python run.py`
+推荐直接使用本地启动脚本：
 
-服务启动后默认监听 `http://127.0.0.1:5001`。
+```bash
+./scripts/start_local.sh
+```
+
+脚本行为：
+
+- 自动检查 `python3` 和 `npm`
+- 若前端依赖未安装，会先执行 `frontend/npm install`
+- 后端启动在 `5002`
+- 前端 Vite 开发服务器启动在 `5001`
+- 浏览器只需要访问 `http://127.0.0.1:5001`
+- 所有 `/api/*` 与 `/health` 请求都会由前端代理到后端
+
+如果你只想单独启动后端，仍然可以执行：
+
+```bash
+SECRET_KEY=local-dev-secret python run.py
+```
+
+默认监听 `http://127.0.0.1:5001`。
 
 `GET /health` 会返回服务状态和当前版本号，例如：
 
@@ -105,10 +131,30 @@
 ## Docker 启动
 
 ```bash
-docker compose up --build
+cp .env.example .env
+# 填入强随机 SECRET_KEY 后执行
+docker compose up --build -d
 ```
 
-服务启动后默认监听 `http://127.0.0.1:5001`，SQLite 数据文件会持久化到本地 `instance/` 目录。
+服务启动后：
+
+- 页面入口：`http://127.0.0.1:5001`
+- API 入口：`http://127.0.0.1:5001/api/...`
+
+SQLite 数据文件会持久化到本地 `instance/` 目录，前端静态资源在镜像构建阶段打包并由 Flask 统一提供。
+
+## 本地一键部署
+
+```bash
+./scripts/deploy_local.sh
+```
+
+脚本行为：
+
+- 若根目录不存在 `.env`，会基于 `.env.example` 自动生成
+- 自动写入一个强随机 `SECRET_KEY`
+- 执行 `docker compose up --build -d`
+- 启动单个应用容器
 
 ## 运行测试
 
@@ -126,12 +172,20 @@ PYTHONPATH=. pytest -q
 - `SCHEDULER_TIMEZONE`：定时任务时区，默认 UTC。
 - `DATABASE_URL`：数据库连接串，未设置时使用内置 SQLite。
 - `HEALTH_EXPOSE_DETAIL`：是否在 `/health` 输出主机指标，默认 true。
+- `CORS_ALLOWED_ORIGINS`：允许访问后端 API 的前端来源列表。
+
+## 本地开发端口约定
+
+- `5001`：前端开发入口
+- `5002`：本地脚本启动时的后端端口
+- Docker 部署时只有一个端口：`5001`
 
 ## 生产部署提示
 
 - 启动前务必提供强度足够的 `SECRET_KEY`。
 - 可直接使用 `ProductionConfig` 作为配置入口。
 - 如果对外暴露 `/health`，建议设置 `HEALTH_EXPOSE_DETAIL=false` 以减少主机信息暴露。
+- Docker 部署时前端和后端共用 `5001` 端口，浏览器端所有接口均使用 `/api/*` 前缀。
 
 ## 版本规则
 

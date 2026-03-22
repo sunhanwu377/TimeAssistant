@@ -5,7 +5,8 @@ import socket
 import psutil
 from datetime import timedelta
 
-from flask import Flask, g, jsonify, request
+from flask import Flask, g, jsonify, request, send_from_directory
+from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from app.api.auth import auth_bp
@@ -30,7 +31,11 @@ def create_app(config_object=None):
     request logging hooks and the background scheduler in one place so the app
     can be booted consistently in dev, test and production.
     """
-    app = Flask(__name__)
+    static_dir = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "frontend_dist",
+    )
+    app = Flask(__name__, static_folder=static_dir, static_url_path="/")
 
     if config_object is None:
         app.config.from_object("app.core.config.Config")
@@ -53,6 +58,16 @@ def create_app(config_object=None):
 
     os.makedirs(app.instance_path, exist_ok=True)
     configure_logging(app)
+    cors_origins = [
+        item.strip() for item in
+        (app.config.get("CORS_ALLOWED_ORIGINS") or "").split(",")
+        if item.strip()
+    ]
+    CORS(app,
+         resources={r"/api/*": {
+             "origins": cors_origins or "*"
+         }},
+         supports_credentials=False)
 
     db.init_app(app)
 
@@ -103,6 +118,19 @@ def create_app(config_object=None):
                 "cpu_percent": 0,
                 "memory": {"rss_mb": 0, "vms_mb": 0},
             })
+
+    @app.route("/", defaults={"path": ""}, methods=["GET"])
+    @app.route("/<path:path>", methods=["GET"])
+    def serve_frontend(path):
+        if path.startswith("api/") or path == "health":
+            return jsonify({"message": "Not found"}), 404
+        if not app.static_folder or not os.path.isdir(app.static_folder):
+            return jsonify({"message": "Frontend assets not found"}), 404
+
+        asset_path = os.path.join(app.static_folder, path)
+        if path and os.path.exists(asset_path) and os.path.isfile(asset_path):
+            return send_from_directory(app.static_folder, path)
+        return send_from_directory(app.static_folder, "index.html")
 
     @app.before_request
     def log_request_started():

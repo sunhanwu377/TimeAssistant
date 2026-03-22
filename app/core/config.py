@@ -26,6 +26,8 @@ class Config(object):
     LOG_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES", str(5 * 1024 * 1024)))
     LOG_BACKUP_COUNT = int(os.getenv("LOG_BACKUP_COUNT", "5"))
     ENABLE_SCHEDULER = os.getenv("ENABLE_SCHEDULER", "true").lower() == "true"
+    CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS",
+                                     "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080")
     SCHEDULER_API_ENABLED = False
     SCHEDULER_TIMEZONE = os.getenv("SCHEDULER_TIMEZONE", "UTC")
     SCHEDULER_NOTIFICATION_JOB_ID = "notification_scan"

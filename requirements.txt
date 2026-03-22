@@ -1,5 +1,6 @@
 Flask==2.2.5
 Werkzeug==2.2.3
+Flask-Cors==4.0.1
 Flask-SQLAlchemy==2.5.1
 SQLAlchemy==1.4.52
 Flask-APScheduler==1.12.4
