@@ -6,6 +6,10 @@ from app.common.time import parse_iso_datetime
 from app.models import Task, TaskList
 from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
 from app.services.tasks.helpers import ensure_user_tags, next_sort_order
+from app.services.tasks.recurrence import (
+    normalize_recurrence_rule,
+    parse_recurrence_days,
+)
 
 
 VALID_STATUSES = ("pending", "completed")
@@ -202,6 +206,16 @@ def apply_task_payload(user_id, task, payload, partial=True):
     else:
         notify_offset_minutes = None
 
+    if "recurrence_interval" in payload:
+        try:
+            recurrence_interval = int(payload["recurrence_interval"])
+        except (TypeError, ValueError):
+            return "recurrence_interval must be an integer"
+        if recurrence_interval < 1:
+            return "recurrence_interval must be greater than or equal to 1"
+    else:
+        recurrence_interval = None
+
     if "tags" in payload:
         try:
             tags = parse_tags(payload["tags"])
@@ -217,6 +231,25 @@ def apply_task_payload(user_id, task, payload, partial=True):
             return str(exc)
     else:
         notify_channels = None
+
+    normalized_recurrence_rule = None
+    if "recurrence_rule" in payload:
+        try:
+            normalized_recurrence_rule = normalize_recurrence_rule(
+                payload["recurrence_rule"]
+            )
+        except ValueError as exc:
+            return str(exc)
+
+    if "recurrence_days" in payload:
+        try:
+            recurrence_days = parse_recurrence_days(
+                payload["recurrence_days"]
+            )
+        except ValueError as exc:
+            return str(exc)
+    else:
+        recurrence_days = None
 
     if "list_id" in payload:
         task_list = get_user_list(user_id, payload["list_id"])
@@ -254,6 +287,29 @@ def apply_task_payload(user_id, task, payload, partial=True):
                 task.reminder_at = parse_iso_datetime(payload["reminder_at"])
             except ValueError:
                 return "Invalid reminder_at format, use ISO 8601"
+    if "recurrence_rule" in payload:
+        task.recurrence_rule = normalized_recurrence_rule
+        if (
+            normalized_recurrence_rule != "weekly"
+            and "recurrence_days" not in payload
+        ):
+            task.set_recurrence_days([])
+    if "recurrence_interval" in payload:
+        task.recurrence_interval = recurrence_interval
+    elif not partial and not task.recurrence_interval:
+        task.recurrence_interval = 1
+    if "recurrence_days" in payload:
+        task.set_recurrence_days(recurrence_days)
+    if "recurrence_end_at" in payload:
+        if payload["recurrence_end_at"] in (None, ""):
+            task.recurrence_end_at = None
+        else:
+            try:
+                task.recurrence_end_at = parse_iso_datetime(
+                    payload["recurrence_end_at"]
+                )
+            except ValueError:
+                return "Invalid recurrence_end_at format, use ISO 8601"
     if "status" in payload:
         task.status = payload["status"]
         task.completed_at = (
@@ -275,10 +331,50 @@ def apply_task_payload(user_id, task, payload, partial=True):
     if notify_channels is not None:
         task.set_notify_channels(notify_channels)
 
+    effective_recurrence_rule = task.recurrence_rule
+    if effective_recurrence_rule:
+        if not (task.start_at or task.due_date or task.reminder_at):
+            return (
+                "start_at, due_date or reminder_at is required "
+                "when recurrence_rule is set"
+            )
+        if task.recurrence_interval < 1:
+            return "recurrence_interval must be greater than or equal to 1"
+        if (
+            effective_recurrence_rule == "weekly"
+            and not task.recurrence_days
+        ):
+            default_weekday = (
+                task.start_at or task.due_date or task.reminder_at
+            )
+            task.set_recurrence_days([default_weekday.weekday()])
+        if (
+            effective_recurrence_rule != "weekly"
+            and "recurrence_days" in payload
+            and task.recurrence_days
+        ):
+            return (
+                "recurrence_days is only supported "
+                "when recurrence_rule is weekly"
+            )
+        if (
+            effective_recurrence_rule != "weekly"
+            and task.recurrence_days
+        ):
+            task.set_recurrence_days([])
+        if task.recurrence_end_at:
+            anchor = task.start_at or task.due_date or task.reminder_at
+            if anchor and task.recurrence_end_at < anchor:
+                return "recurrence_end_at must be later than the task schedule"
+
     if (
         "start_at" in payload
         or "due_date" in payload
         or "reminder_at" in payload
+        or "recurrence_rule" in payload
+        or "recurrence_interval" in payload
+        or "recurrence_days" in payload
+        or "recurrence_end_at" in payload
         or "notify_enabled" in payload
         or "notify_offset_minutes" in payload
         or "notify_channels" in payload

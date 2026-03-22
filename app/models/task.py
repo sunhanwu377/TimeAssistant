@@ -19,6 +19,14 @@ class Task(TimestampMixin, db.Model):
     start_at = db.Column(db.DateTime, nullable=True, index=True)
     due_date = db.Column(db.DateTime, nullable=True, index=True)
     reminder_at = db.Column(db.DateTime, nullable=True, index=True)
+    recurrence_rule = db.Column(db.String(20),
+                                nullable=True,
+                                index=True)
+    recurrence_interval = db.Column(db.Integer,
+                                    nullable=False,
+                                    default=1)
+    recurrence_days_raw = db.Column(db.Text, nullable=False, default="[]")
+    recurrence_end_at = db.Column(db.DateTime, nullable=True)
     completed_at = db.Column(db.DateTime, nullable=True)
     is_pinned = db.Column(db.Boolean,
                           nullable=False,
@@ -65,6 +73,17 @@ class Task(TimestampMixin, db.Model):
         self.notify_channels_raw = json.dumps(channels or [],
                                               ensure_ascii=True)
 
+    @property
+    def recurrence_days(self):
+        try:
+            parsed = json.loads(self.recurrence_days_raw or "[]")
+        except (TypeError, ValueError):
+            return []
+        return [day for day in parsed if isinstance(day, int)]
+
+    def set_recurrence_days(self, days):
+        self.recurrence_days_raw = json.dumps(days or [], ensure_ascii=True)
+
     def get_notify_at(self):
         if self.reminder_at:
             return self.reminder_at
@@ -94,6 +113,15 @@ class Task(TimestampMixin, db.Model):
             self.due_date.isoformat() + "Z" if self.due_date else None,
             "reminder_at":
             self.reminder_at.isoformat() + "Z" if self.reminder_at else None,
+            "recurrence_rule":
+            self.recurrence_rule,
+            "recurrence_interval":
+            self.recurrence_interval,
+            "recurrence_days":
+            self.recurrence_days,
+            "recurrence_end_at":
+            self.recurrence_end_at.isoformat() + "Z"
+            if self.recurrence_end_at else None,
             "completed_at":
             self.completed_at.isoformat() + "Z" if self.completed_at else None,
             "is_pinned":

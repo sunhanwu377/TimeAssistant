@@ -1,6 +1,10 @@
 from app.services.tasks.calendar import build_task_calendar_view
 from app.services.tasks.helpers import ensure_user_tags, next_sort_order
 from app.services.tasks.query import VALID_TIME_FIELDS, build_task_search_query
+from app.services.tasks.recurrence import (
+    VALID_RECURRENCE_RULES,
+    build_next_recurring_task,
+)
 from app.services.tasks.service import (
     build_priority_ordering,
     get_priority_error_message,
@@ -17,10 +21,12 @@ from app.services.tasks.service import (
 
 __all__ = [
     "VALID_PRIORITIES",
+    "VALID_RECURRENCE_RULES",
     "VALID_STATUSES",
     "PRIORITY_LABELS",
     "VALID_TIME_FIELDS",
     "apply_task_payload",
+    "build_next_recurring_task",
     "build_priority_ordering",
     "build_task_calendar_view",
     "build_task_search_query",

@@ -28,6 +28,31 @@ def test_create_task(client, auth_headers, default_list):
     assert sorted(tag_names) == ["important", "work"]
 
 
+def test_create_task_supports_recurrence_fields(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Weekly review",
+            "list_id": default_list,
+            "start_at": "2026-03-23T09:00:00",
+            "due_date": "2026-03-23T10:00:00",
+            "recurrence_rule": "weekly",
+            "recurrence_interval": 1,
+            "recurrence_days": [0, 2, 4],
+            "recurrence_end_at": "2026-04-30T23:59:59",
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["recurrence_rule"] == "weekly"
+    assert data["recurrence_interval"] == 1
+    assert data["recurrence_days"] == [0, 2, 4]
+    assert data["recurrence_end_at"].startswith("2026-04-30T23:59:59")
+
+
 def test_list_tasks_supports_keyword_search(client, auth_headers,
                                             default_list):
     client.post(
@@ -228,7 +253,7 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
     complete_response = client.post("/api/tasks/{0}/complete".format(task_id),
                                     headers=auth_headers)
     assert complete_response.status_code == 200
-    assert complete_response.get_json()["status"] == "completed"
+    assert complete_response.get_json()["task"]["status"] == "completed"
 
     reopen_response = client.post("/api/tasks/{0}/reopen".format(task_id),
                                   headers=auth_headers)
@@ -243,6 +268,141 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
     assert postpone_response.status_code == 200
     assert postpone_response.get_json()["due_date"].startswith(
         "2026-04-01T18:00:00")
+
+
+def test_complete_recurring_daily_task_creates_next_instance(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Daily standup",
+            "list_id": default_list,
+            "start_at": "2026-03-23T09:00:00",
+            "due_date": "2026-03-23T09:30:00",
+            "recurrence_rule": "daily",
+            "recurrence_interval": 1,
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    complete_response = client.post(
+        "/api/tasks/{0}/complete".format(task_id),
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    payload = complete_response.get_json()
+    assert payload["task"]["status"] == "completed"
+    assert payload["next_task"]["status"] == "pending"
+    assert payload["next_task"]["start_at"].startswith("2026-03-24T09:00:00")
+    assert payload["next_task"]["due_date"].startswith("2026-03-24T09:30:00")
+
+
+def test_complete_weekdays_task_skips_weekend(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Weekday sync",
+            "list_id": default_list,
+            "start_at": "2026-03-27T09:00:00",
+            "recurrence_rule": "weekdays",
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    complete_response = client.post(
+        "/api/tasks/{0}/complete".format(task_id),
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    next_task = complete_response.get_json()["next_task"]
+    assert next_task["start_at"].startswith("2026-03-30T09:00:00")
+
+
+def test_complete_monthly_task_clamps_end_of_month(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Month-end close",
+            "list_id": default_list,
+            "due_date": "2026-01-31T18:00:00",
+            "recurrence_rule": "monthly",
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    complete_response = client.post(
+        "/api/tasks/{0}/complete".format(task_id),
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    next_task = complete_response.get_json()["next_task"]
+    assert next_task["due_date"].startswith("2026-02-28T18:00:00")
+
+
+def test_complete_weekly_task_uses_selected_weekdays(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Tri-weekly plan",
+            "list_id": default_list,
+            "start_at": "2026-03-23T09:00:00",
+            "recurrence_rule": "weekly",
+            "recurrence_days": [0, 2, 4],
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    first_complete = client.post(
+        "/api/tasks/{0}/complete".format(task_id),
+        headers=auth_headers,
+    )
+    assert first_complete.status_code == 200
+    next_task = first_complete.get_json()["next_task"]
+    assert next_task["start_at"].startswith("2026-03-25T09:00:00")
+
+    second_complete = client.post(
+        "/api/tasks/{0}/complete".format(next_task["id"]),
+        headers=auth_headers,
+    )
+    assert second_complete.status_code == 200
+    second_next_task = second_complete.get_json()["next_task"]
+    assert second_next_task["start_at"].startswith("2026-03-27T09:00:00")
+
+
+def test_complete_biweekly_task_skips_inactive_weeks(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Biweekly review",
+            "list_id": default_list,
+            "start_at": "2026-03-25T09:00:00",
+            "recurrence_rule": "weekly",
+            "recurrence_interval": 2,
+            "recurrence_days": [0, 2],
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    complete_response = client.post(
+        "/api/tasks/{0}/complete".format(task_id),
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    next_task = complete_response.get_json()["next_task"]
+    assert next_task["start_at"].startswith("2026-04-06T09:00:00")
 
 
 def test_move_task_and_pin_ordering(client, auth_headers, default_list):

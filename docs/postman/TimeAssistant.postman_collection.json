@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7d3f7d57-6f3f-4f45-b352-91dcff0f8f01",
     "name": "TimeAssistant API",
-    "description": "Postman collection for TimeAssistant backend v1.3.1",
+    "description": "Postman collection for TimeAssistant backend v1.4.0",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -337,7 +337,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Finish report\",\n  \"description\": \"Before Monday\",\n  \"list_id\": {{listId}},\n  \"priority\": \"q1\",\n  \"start_at\": \"2026-03-30T09:00:00\",\n  \"due_date\": \"2026-03-30T18:00:00\",\n  \"reminder_at\": \"2026-03-30T08:30:00\",\n  \"is_pinned\": true,\n  \"sort_order\": 0,\n  \"tags\": [\"work\", \"important\"],\n  \"notify_enabled\": true,\n  \"notify_offset_minutes\": 30,\n  \"notify_channels\": [\"feishu\", \"gotify\"]\n}"
+              "raw": "{\n  \"title\": \"Finish report\",\n  \"description\": \"Before Monday\",\n  \"list_id\": {{listId}},\n  \"priority\": \"q1\",\n  \"start_at\": \"2026-03-30T09:00:00\",\n  \"due_date\": \"2026-03-30T18:00:00\",\n  \"reminder_at\": \"2026-03-30T08:30:00\",\n  \"recurrence_rule\": \"weekly\",\n  \"recurrence_interval\": 1,\n  \"recurrence_days\": [1, 3, 5],\n  \"recurrence_end_at\": \"2026-06-30T23:59:59\",\n  \"is_pinned\": true,\n  \"sort_order\": 0,\n  \"tags\": [\"work\", \"important\"],\n  \"notify_enabled\": true,\n  \"notify_offset_minutes\": 30,\n  \"notify_channels\": [\"feishu\", \"gotify\"]\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/tasks",
@@ -381,7 +381,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"text\": \"今天下午三点完成代码开发\",\n  \"list_id\": {{listId}},\n  \"notify_enabled\": true,\n  \"notify_offset_minutes\": 30,\n  \"notify_channels\": [\"feishu\"]\n}"
+              "raw": "{\n  \"text\": \"今天下午三点完成代码开发\",\n  \"list_id\": {{listId}},\n  \"recurrence_rule\": \"daily\",\n  \"recurrence_interval\": 1,\n  \"notify_enabled\": true,\n  \"notify_offset_minutes\": 30,\n  \"notify_channels\": [\"feishu\"]\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/tasks/natural-language",
@@ -435,7 +435,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Finish report v2\",\n  \"notify_enabled\": true,\n  \"notify_offset_minutes\": 15,\n  \"notify_channels\": [\"email\", \"bark\"],\n  \"tags\": [\"work\", \"urgent\"]\n}"
+              "raw": "{\n  \"title\": \"Finish report v2\",\n  \"notify_enabled\": true,\n  \"notify_offset_minutes\": 15,\n  \"notify_channels\": [\"email\", \"bark\"],\n  \"recurrence_rule\": \"monthly\",\n  \"recurrence_interval\": 1,\n  \"tags\": [\"work\", \"urgent\"]\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/tasks/{{taskId}}",

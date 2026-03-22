@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models import Task
 from app.services.tasks import (
     build_task_calendar_view,
+    build_next_recurring_task,
     build_task_search_query,
     apply_task_payload,
     get_user_list,
@@ -144,6 +145,10 @@ def create_task_from_natural_language():
         "notify_enabled",
         "notify_offset_minutes",
         "notify_channels",
+        "recurrence_rule",
+        "recurrence_interval",
+        "recurrence_days",
+        "recurrence_end_at",
     )
     for field in optional_fields:
         if field in payload:
@@ -224,8 +229,14 @@ def complete_task(task_id):
 
     task.status = "completed"
     task.completed_at = datetime.utcnow()
+    next_task = build_next_recurring_task(task)
+    if next_task is not None:
+        db.session.add(next_task)
     db.session.commit()
-    return jsonify(task.to_dict())
+    payload = {"task": task.to_dict()}
+    if next_task is not None:
+        payload["next_task"] = next_task.to_dict()
+    return jsonify(payload)
 
 
 @tasks_bp.route("/tasks/<int:task_id>/reopen", methods=["POST"])

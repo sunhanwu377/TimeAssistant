@@ -16,6 +16,24 @@ def ensure_compatible_schema():
     if "reminder_at" not in columns:
         ddl_statements.append(
             "ALTER TABLE tasks ADD COLUMN reminder_at DATETIME")
+    if "recurrence_rule" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN recurrence_rule VARCHAR(20)"
+        )
+    if "recurrence_interval" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks "
+            "ADD COLUMN recurrence_interval INTEGER NOT NULL DEFAULT 1"
+        )
+    if "recurrence_days_raw" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks "
+            "ADD COLUMN recurrence_days_raw TEXT NOT NULL DEFAULT '[]'"
+        )
+    if "recurrence_end_at" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN recurrence_end_at DATETIME"
+        )
     if "start_at" not in columns:
         ddl_statements.append("ALTER TABLE tasks ADD COLUMN start_at DATETIME")
     if "is_pinned" not in columns:
