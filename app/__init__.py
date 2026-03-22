@@ -39,9 +39,12 @@ def create_app(config_object=None):
 
     # Enforce a non-default secret key for JWT integrity.
     if not app.config.get("SECRET_KEY"):
-        raise RuntimeError(
-            "SECRET_KEY is required and must be set via environment for security"
-        )
+        if app.config.get("TESTING"):
+            app.config["SECRET_KEY"] = "test-secret"
+        else:
+            raise RuntimeError(
+                "SECRET_KEY is required and must be set via environment for security"
+            )
 
     os.makedirs(app.instance_path, exist_ok=True)
     configure_logging(app)
