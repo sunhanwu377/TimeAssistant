@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 const props = defineProps({
   user: {
@@ -724,6 +724,18 @@ function toggleTaskMenu(taskId) {
   openTaskMenuId.value = openTaskMenuId.value === taskId ? null : taskId
 }
 
+function closeMenusOnOutsideClick(event) {
+  const target = event.target
+  if (!(target instanceof Element)) {
+    return
+  }
+
+  if (!target.closest('.list-menu-wrap, .task-menu, .row-menu-trigger, .menu-trigger')) {
+    openListMenuId.value = null
+    openTaskMenuId.value = null
+  }
+}
+
 function renameList(list) {
   openListMenuId.value = null
   const name = window.prompt('修改清单名称', list.name)
@@ -897,7 +909,12 @@ function resetCalendarToToday() {
   calendarAnchor.value = new Date()
 }
 
+onMounted(() => {
+  document.addEventListener('pointerdown', closeMenusOnOutsideClick)
+})
+
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', closeMenusOnOutsideClick)
   if (detailAutoSave.timer) {
     window.clearTimeout(detailAutoSave.timer)
   }
