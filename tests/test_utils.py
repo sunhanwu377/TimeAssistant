@@ -18,3 +18,14 @@ def test_nlp_util_parses_relative_chinese_text():
 
     assert result["title"] == "开会"
     assert result["scheduled_at"] == datetime(2026, 3, 23, 9, 0, 0)
+
+
+def test_parse_natural_language_supports_weekly_phrase():
+    result = parse_natural_language_task("下周一上午九点每周例会",
+                                         now=datetime(2026, 3, 22, 10, 0, 0))
+
+    assert result["title"] == "例会"
+    assert result["scheduled_at"] == datetime(2026, 3, 23, 9, 0, 0)
+    assert result["recurrence_rule"] == "weekly"
+    assert result["recurrence_interval"] == 1
+    assert result["recurrence_days"] == [0]

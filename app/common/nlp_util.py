@@ -18,6 +18,17 @@ CHINESE_DIGITS = {
     "十": 10,
 }
 
+CHINESE_WEEKDAY = {
+    "一": 0,
+    "二": 1,
+    "三": 2,
+    "四": 3,
+    "五": 4,
+    "六": 5,
+    "日": 6,
+    "天": 6,
+    "七": 6,
+}
 
 class NLPUtil(object):
     """Utility class for parsing simple Chinese task scheduling phrases.
@@ -55,6 +66,7 @@ class NLPUtil(object):
         title = re.sub(r"\s+", "", title)
         title = re.sub(r"^(在|于|完成|提醒|去|要)", "", title)
         title = re.sub(r"(完成|提醒|去|要)$", "", title)
+        title = re.sub(r"^每周", "", title)
         title = title.strip("，,。.!！?？ ")
         return title
 
@@ -62,10 +74,10 @@ class NLPUtil(object):
     def _extract_time_text(text):
         """Find the time phrase inside the original sentence."""
         patterns = (
-            r"(今天|明天|后天)?(上午|中午|下午|晚上)?"
+            r"(今天|明天|后天|本周|下周)?(周|星期)?[一二三四五六日天]?(上午|中午|下午|晚上)?"
             r"[零一二两三四五六七八九十\d]+点"
             r"([零一二两三四五六七八九十\d]+分?)?(半)?",
-            r"(今天|明天|后天)?(上午|中午|下午|晚上)?\d{1,2}:\d{2}",
+            r"(今天|明天|后天|本周|下周)?(周|星期)?[一二三四五六日天]?(上午|中午|下午|晚上)?\d{1,2}:\d{2}",
         )
 
         for pattern in patterns:
@@ -80,11 +92,35 @@ class NLPUtil(object):
         normalized = time_text
         target_date = now.date()
 
-        for keyword, offset in (("今天", 0), ("明天", 1), ("后天", 2)):
-            if keyword in normalized:
-                target_date = now.date() + timedelta(days=offset)
-                normalized = normalized.replace(keyword, "", 1)
-                break
+        week_match = None
+        if ("周" in normalized) or ("星期" in normalized) or ("下周" in normalized) or (
+                "本周" in normalized):
+            week_match = re.search(
+                r"(下周|本周)?(?:周|星期)([一二三四五六日天])", normalized)
+
+        if week_match:
+            prefix = week_match.group(1)
+            weekday_char = week_match.group(2)
+            weekday = CHINESE_WEEKDAY.get(weekday_char)
+            if weekday is None:
+                raise ValueError("Unsupported weekday in text")
+            days_ahead = (weekday - now.weekday() + 7) % 7
+            if prefix == "下周":
+                if days_ahead == 0:
+                    days_ahead = 7
+            elif prefix == "本周":
+                pass
+            else:
+                # 没有前缀的“周一”视为最近的该星期，若今天已过则到下一周。
+                pass
+            target_date = now.date() + timedelta(days=days_ahead)
+            normalized = normalized.replace(week_match.group(0), "", 1)
+        else:
+            for keyword, offset in (("今天", 0), ("明天", 1), ("后天", 2)):
+                if keyword in normalized:
+                    target_date = now.date() + timedelta(days=offset)
+                    normalized = normalized.replace(keyword, "", 1)
+                    break
 
         period = None
         for keyword in ("上午", "中午", "下午", "晚上"):
@@ -157,9 +193,24 @@ class NLPUtil(object):
         if not title:
             raise ValueError("Unable to extract task title from text")
 
-        return {
+        result = {
             "title": title,
             "scheduled_at": scheduled_at.replace(second=0, microsecond=0),
             "source_text": normalized,
             "time_text": time_text,
         }
+
+        if "每周" in normalized:
+            result["recurrence_rule"] = "weekly"
+            result["recurrence_interval"] = 1
+            weekday_match = re.search(r"每周(?:周|星期)?([一二三四五六日天])",
+                                      normalized)
+            if weekday_match:
+                weekday_char = weekday_match.group(1)
+                weekday = CHINESE_WEEKDAY.get(weekday_char)
+                if weekday is not None:
+                    result["recurrence_days"] = [weekday]
+            if "recurrence_days" not in result:
+                result["recurrence_days"] = [scheduled_at.weekday()]
+
+        return result
