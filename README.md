@@ -32,6 +32,7 @@
 - [x] 子任务：支持 task 下挂可独立完成和排序的子任务
 - [x] 基于 Flask-APScheduler 的持久化定时提醒任务
 - [x] 自然语言创建定时任务
+- [x] 自然语言重复规则解析：支持“下周一上午九点每周例会”这类表达
 - [x] 控制台与文件日志、请求 ID、异常日志
 - [x] 截止日期管理
 - [x] 统一搜索与筛选
@@ -49,7 +50,6 @@
 - `专注番茄钟`：记录专注时段和任务实际耗时，便于后续周报和复盘
 - `任务依赖关系`：支持“先完成 A 才能开始 B”的依赖建模
 - `共享列表 / 团队协作`：支持列表共享、指派责任人、评论和操作记录
-- `自然语言增强`：支持“下周一上午九点每周例会”这类重复规则解析
 - `日历集成`：接入 Google Calendar / CalDAV / iCloud Calendar 做双向同步
 - `智能排期反馈`：在用户接受或拒绝 LLM 建议后学习偏好，逐步调整排期风格
 - `任务模板`：沉淀常见流程模板，如周报、发布、复盘、招聘流程
@@ -58,11 +58,11 @@
 
 如果从性价比和用户感知提升角度排序，建议优先做：
 
-1. 重复任务
-2. 子任务
-3. 自然语言增强
-4. Google Calendar 集成
-5. 拖拽式时间块
+1. Google Calendar 集成
+2. 拖拽式时间块
+3. 共享列表 / 团队协作
+4. 日历双向同步
+5. 智能排期反馈
 
 ## 项目结构
 
@@ -256,15 +256,36 @@ Authorization: Bearer <token>
 {
   "text": "今天下午三点完成代码开发",
   "list_id": 1,
-  "recurrence_rule": "daily",
-  "recurrence_interval": 1,
   "notify_enabled": true,
   "notify_offset_minutes": 30,
   "notify_channels": ["feishu"]
 }
 ```
 
-自然语言时间解析已委托给 [`app/common/nlp_util.py`](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/common/nlp_util.py) 中的 `NLPUtil`，内部使用第三方时间解析库，避免将复杂的中文时间规则硬编码在业务路由层。
+支持自动解析重复规则的示例：
+
+```json
+{
+  "text": "下周一上午九点每周例会",
+  "list_id": 1
+}
+```
+
+上述请求会自动生成：
+
+- `start_at` / `due_date`：`2026-03-23T09:00:00` 这类解析后的时间
+- `recurrence_rule`：`weekly`
+- `recurrence_interval`：`1`
+- `recurrence_days`：`[0]`
+
+当前自然语言解析已支持：
+
+- 相对日期：`今天`、`明天`、`后天`
+- 周表达：`本周一`、`下周一`、`星期三`
+- 时段表达：`上午`、`中午`、`下午`、`晚上`
+- 每周重复表达：`每周例会`、`每周周三复盘`
+
+自然语言时间解析由 [`app/common/nlp_util.py`](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/common/nlp_util.py) 中的 `NLPUtil` 负责，内部使用第三方时间解析库，并在项目内补充了中文周表达与每周重复规则的归一化逻辑。
 
 任务接口中的 `tags` 字段支持自动补全标签：
 
