@@ -38,10 +38,15 @@ def create_app(config_object=None):
         app.config.from_object(config_object)
 
     # Enforce a non-default secret key for JWT integrity.
-    if not app.config.get("SECRET_KEY"):
-        if app.config.get("TESTING"):
+    if app.config.get("TESTING"):
+        # Rely on config object (e.g., TestConfig) to provide secret; fall back if missing.
+        if not app.config.get("SECRET_KEY"):
             app.config["SECRET_KEY"] = "test-secret"
-        else:
+    else:
+        env_secret = os.getenv("SECRET_KEY")
+        if env_secret:
+            app.config["SECRET_KEY"] = env_secret
+        if not app.config.get("SECRET_KEY"):
             raise RuntimeError(
                 "SECRET_KEY is required and must be set via environment for security"
             )

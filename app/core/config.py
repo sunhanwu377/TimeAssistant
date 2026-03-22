@@ -10,7 +10,8 @@ BASE_DIR = os.path.dirname(
 
 class Config(object):
     APP_VERSION = os.getenv("APP_VERSION", VERSION)
-    SECRET_KEY = os.getenv("SECRET_KEY")
+    # 默认不从环境填充，生产环境在 create_app 中统一读取。
+    SECRET_KEY = None
     JWT_EXPIRES_IN = int(os.getenv("JWT_EXPIRES_IN", "86400"))
     SQLALCHEMY_DATABASE_URI = os.getenv(
         "DATABASE_URL",
@@ -57,3 +58,8 @@ class TestConfig(Config):
         SQLAlchemyJobStore(url=SQLALCHEMY_DATABASE_URI,
                            tablename="scheduler_jobs")
     }
+
+
+class ProductionConfig(Config):
+    """Production settings loaded via environment variables."""
+    TESTING = False
