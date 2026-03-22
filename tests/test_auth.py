@@ -69,3 +69,10 @@ def test_health_returns_version(client):
     assert data["status"] == "ok"
     assert data["version"] == "1.5.0"
     assert response.headers["X-Request-ID"]
+    assert "hostname" in data
+    assert "uptime" in data
+    assert "uptime_seconds" in data
+    assert "cpu_percent" in data
+    assert "memory" in data
+    assert "rss_mb" in data["memory"]
+    assert "vms_mb" in data["memory"]
