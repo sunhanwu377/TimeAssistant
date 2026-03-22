@@ -1448,13 +1448,19 @@ onBeforeUnmount(() => {
 
         <div class="detail-block">
           <span class="detail-label">任务状态</span>
-          <div class="status-strip">
+          <div class="detail-status-display">
             <span
-              class="status-chip active"
+              class="status-pill"
               :class="`status-${getTaskStatusMeta(selectedTask.status).tone}`"
             >
               {{ getTaskStatusMeta(selectedTask.status).icon }} {{ getTaskStatusMeta(selectedTask.status).label }}
             </span>
+          </div>
+        </div>
+
+        <div class="detail-block">
+          <span class="detail-label">任务操作</span>
+          <div class="status-strip">
             <button
               type="button"
               class="status-chip"

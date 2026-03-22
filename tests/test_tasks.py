@@ -296,6 +296,10 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
         "2026-04-01T18:00:00")
     assert postpone_response.get_json()["status"] == "in_progress"
 
+    task_list_response = client.get("/api/tasks", headers=auth_headers)
+    task_titles = [item["title"] for item in task_list_response.get_json()]
+    assert task_titles.count("Prepare slides") == 1
+
 
 def test_task_status_derives_from_schedule_fields(client, auth_headers,
                                                   default_list):
