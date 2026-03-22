@@ -11,9 +11,10 @@ from app.services.tasks.recurrence import (
     normalize_recurrence_rule,
     parse_recurrence_days,
 )
+from app.services.tasks.statuses import TASK_STATUSES, derive_task_status
 
 
-VALID_STATUSES = ("pending", "completed")
+VALID_STATUSES = TASK_STATUSES
 VALID_PRIORITIES = (
     "q1",
     "q2",
@@ -206,7 +207,10 @@ def apply_task_payload(user_id, task, payload, partial=True):
         return "Title cannot be empty"
 
     if "status" in payload and payload["status"] not in VALID_STATUSES:
-        return "Status must be one of: pending, completed"
+        return (
+            "Status must be one of: pending, not_started, "
+            "in_progress, overdue, completed"
+        )
 
     normalized_priority = None
     if "priority" in payload:
@@ -348,10 +352,12 @@ def apply_task_payload(user_id, task, payload, partial=True):
             except ValueError:
                 return "Invalid recurrence_end_at format, use ISO 8601"
     if "status" in payload:
-        task.status = payload["status"]
-        task.completed_at = (
-            datetime.utcnow() if task.status == "completed" else None
-        )
+        if payload["status"] == "completed":
+            task.status = "completed"
+            task.completed_at = datetime.utcnow()
+        else:
+            task.completed_at = None
+            task.status = derive_task_status(task)
     if "is_pinned" in payload:
         task.is_pinned = payload["is_pinned"]
     if "notify_enabled" in payload:
@@ -403,6 +409,10 @@ def apply_task_payload(user_id, task, payload, partial=True):
             anchor = task.start_at or task.due_date or task.reminder_at
             if anchor and task.recurrence_end_at < anchor:
                 return "recurrence_end_at must be later than the task schedule"
+
+    if task.status != "completed":
+        task.completed_at = None
+        task.status = derive_task_status(task)
 
     next_notify_state = (
         task.start_at,

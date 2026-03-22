@@ -13,6 +13,14 @@ from app.services.tasks.subtasks import (
     next_subtask_sort_order,
     resequence_subtasks,
 )
+from app.services.tasks.statuses import (
+    ACTIVE_TASK_STATUSES,
+    TASK_STATUSES,
+    derive_task_status,
+    refresh_all_task_statuses,
+    refresh_task_status,
+    refresh_user_task_statuses,
+)
 from app.services.tasks.service import (
     build_priority_ordering,
     extract_inline_tags,
@@ -30,6 +38,8 @@ from app.services.tasks.service import (
 )
 
 __all__ = [
+    "ACTIVE_TASK_STATUSES",
+    "TASK_STATUSES",
     "VALID_PRIORITIES",
     "VALID_RECURRENCE_RULES",
     "VALID_STATUSES",
@@ -42,6 +52,7 @@ __all__ = [
     "build_priority_ordering",
     "build_task_calendar_view",
     "build_task_search_query",
+    "derive_task_status",
     "ensure_user_tags",
     "extract_inline_tags",
     "get_user_list",
@@ -54,6 +65,9 @@ __all__ = [
     "next_subtask_sort_order",
     "next_sort_order",
     "normalize_priority",
+    "refresh_all_task_statuses",
+    "refresh_task_status",
+    "refresh_user_task_statuses",
     "resequence_subtasks",
     "resequence_list",
 ]

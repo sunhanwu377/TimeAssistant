@@ -17,7 +17,7 @@ def test_create_task(client, auth_headers, default_list):
     assert response.status_code == 201
     data = response.get_json()
     assert data["title"] == "Finish report"
-    assert data["status"] == "pending"
+    assert data["status"] == "in_progress"
     assert data["is_pinned"] is True
     assert data["tags"] == ["work", "important"]
     assert data["reminder_at"].startswith("2026-03-29T20:00:00")
@@ -294,6 +294,42 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
     assert postpone_response.status_code == 200
     assert postpone_response.get_json()["due_date"].startswith(
         "2026-04-01T18:00:00")
+    assert postpone_response.get_json()["status"] == "in_progress"
+
+
+def test_task_status_derives_from_schedule_fields(client, auth_headers,
+                                                  default_list):
+    pending_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Inbox item",
+            "list_id": default_list,
+        },
+        headers=auth_headers,
+    )
+    not_started_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Future start",
+            "list_id": default_list,
+            "start_at": "2099-04-01T09:00:00",
+        },
+        headers=auth_headers,
+    )
+    overdue_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Past due",
+            "list_id": default_list,
+            "due_date": "2000-04-01T09:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    assert pending_response.status_code == 201
+    assert pending_response.get_json()["status"] == "pending"
+    assert not_started_response.get_json()["status"] == "not_started"
+    assert overdue_response.get_json()["status"] == "overdue"
 
 
 def test_complete_recurring_daily_task_creates_next_instance(

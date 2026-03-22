@@ -3,7 +3,7 @@ from flask import Blueprint, g, jsonify, request
 from app.common.auth import jwt_required
 from app.extensions import db
 from app.models import TaskList
-from app.services.tasks import get_user_list
+from app.services.tasks import get_user_list, refresh_user_task_statuses
 
 
 task_lists_bp = Blueprint("task_lists", __name__)
@@ -20,6 +20,7 @@ def get_list_or_404(list_id):
 @task_lists_bp.route("/lists", methods=["GET"])
 @jwt_required
 def list_lists():
+    refresh_user_task_statuses(g.current_user.id)
     task_lists = (
         TaskList.query.filter_by(user_id=g.current_user.id)
         .order_by(TaskList.created_at.asc(), TaskList.id.asc())
@@ -51,6 +52,7 @@ def create_list():
 @task_lists_bp.route("/lists/<int:list_id>", methods=["GET"])
 @jwt_required
 def get_list(list_id):
+    refresh_user_task_statuses(g.current_user.id)
     task_list, error = get_list_or_404(list_id)
     if error:
         return error

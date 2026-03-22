@@ -174,13 +174,13 @@ def generate_three_day_schedule(user, push_notify=False):
     three_day_end = now + timedelta(days=3)
 
     timed_tasks = (
-        Task.query.filter_by(user_id=user.id, status="pending")
+        Task.query.filter(Task.user_id == user.id, Task.status != "completed")
         .filter((Task.start_at.isnot(None)) | (Task.due_date.isnot(None)))
         .order_by(Task.start_at.asc(), Task.due_date.asc(), Task.id.asc())
         .all()
     )
     candidate_tasks = (
-        Task.query.filter_by(user_id=user.id, status="pending")
+        Task.query.filter(Task.user_id == user.id, Task.status != "completed")
         .filter(Task.start_at.is_(None))
         .order_by(
             build_priority_ordering(Task.priority).desc(),

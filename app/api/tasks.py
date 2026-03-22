@@ -12,12 +12,14 @@ from app.services.tasks import (
     build_next_recurring_task,
     build_task_search_query,
     apply_task_payload,
+    derive_task_status,
     extract_inline_tags,
     get_user_list,
     get_user_task,
     merge_tag_lists,
     move_task_within_list,
     next_sort_order,
+    refresh_user_task_statuses,
     resequence_list,
 )
 
@@ -36,6 +38,7 @@ def get_task_or_404(task_id):
 @jwt_required
 def list_tasks():
     """Return the current user's tasks with a unified search surface."""
+    refresh_user_task_statuses(g.current_user.id)
     try:
         query = build_task_search_query(
             g.current_user.id,
@@ -73,6 +76,7 @@ def list_tasks():
 @jwt_required
 def get_calendar_view():
     """Return a week or month oriented task calendar view."""
+    refresh_user_task_statuses(g.current_user.id)
     try:
         payload = build_task_calendar_view(
             g.current_user.id,
@@ -185,6 +189,7 @@ def create_task_from_natural_language():
 @tasks_bp.route("/tasks/<int:task_id>", methods=["GET"])
 @jwt_required
 def get_task(task_id):
+    refresh_user_task_statuses(g.current_user.id)
     task, error = get_task_or_404(task_id)
     if error:
         return error
@@ -258,8 +263,9 @@ def reopen_task(task_id):
     if error:
         return error
 
-    task.status = "pending"
     task.completed_at = None
+    task.status = "pending"
+    task.status = derive_task_status(task)
     task.notified_at = None
     db.session.commit()
     return jsonify(task.to_dict())
@@ -283,6 +289,9 @@ def postpone_task(task_id):
         return jsonify({"message":
                         "Invalid due_date format, use ISO 8601"}), 400
 
+    if task.status != "completed":
+        task.status = derive_task_status(task)
+        task.completed_at = None
     task.notified_at = None
     db.session.commit()
     return jsonify(task.to_dict())

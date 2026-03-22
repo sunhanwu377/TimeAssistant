@@ -485,6 +485,25 @@ async function updateTask(taskId, payload) {
   }
 }
 
+async function postponeTask(taskId, dueDate) {
+  ui.loading = true
+  try {
+    await request(`/api/tasks/${taskId}/postpone`, {
+      method: 'POST',
+      body: JSON.stringify({ due_date: dueDate }),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('任务已延期')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
 async function deleteTask(taskId) {
   ui.loading = true
   try {
@@ -632,6 +651,7 @@ onMounted(async () => {
     @toggle-pin-task="togglePinTask"
     @delete-task="deleteTask"
     @update-task="updateTask"
+    @postpone-task="postponeTask"
     @close-task-detail="ui.selectedTaskId = null"
     @open-settings="ui.page = 'settings'"
     @logout="logout"

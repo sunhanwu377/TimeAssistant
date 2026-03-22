@@ -2,6 +2,20 @@ from flask import current_app
 
 from app.extensions import scheduler
 from app.services.notifications import send_due_notifications_for_all_users
+from app.services.tasks import refresh_all_task_statuses
+
+
+def run_task_status_refresh_job():
+    if scheduler.app is None:
+        return
+
+    with scheduler.app.app_context():
+        changed_task_ids = refresh_all_task_statuses()
+        current_app.logger.info(
+            "task_status_refresh completed: changed_tasks=%s",
+            len(changed_task_ids),
+            extra={"request_id": "-"},
+        )
 
 
 def run_notification_scan_job():
@@ -19,6 +33,17 @@ def run_notification_scan_job():
 
 def register_scheduler_jobs(app):
     scheduler.add_job(
+        id=app.config["SCHEDULER_TASK_STATUS_JOB_ID"],
+        func="app.services.scheduler:run_task_status_refresh_job",
+        trigger="interval",
+        seconds=app.config["SCHEDULER_TASK_STATUS_INTERVAL_SECONDS"],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=app.config["SCHEDULER_MISFIRE_GRACE_TIME"],
+        jobstore="default",
+    )
+    scheduler.add_job(
         id=app.config["SCHEDULER_NOTIFICATION_JOB_ID"],
         func="app.services.scheduler:run_notification_scan_job",
         trigger="interval",
@@ -30,7 +55,12 @@ def register_scheduler_jobs(app):
         jobstore="default",
     )
     app.logger.info(
-        "Scheduler job registered id=%s interval_seconds=%s",
+        (
+            "Scheduler jobs registered status_job_id=%s status_interval=%s "
+            "notification_job_id=%s notification_interval=%s"
+        ),
+        app.config["SCHEDULER_TASK_STATUS_JOB_ID"],
+        app.config["SCHEDULER_TASK_STATUS_INTERVAL_SECONDS"],
         app.config["SCHEDULER_NOTIFICATION_JOB_ID"],
         app.config["SCHEDULER_NOTIFICATION_INTERVAL_SECONDS"],
         extra={"request_id": "-"},

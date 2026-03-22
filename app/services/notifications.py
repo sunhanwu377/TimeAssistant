@@ -394,8 +394,8 @@ def send_due_notifications_for_user(user, now=None):
     }
 
     due_tasks = (Task.query.filter_by(user_id=user.id,
-                                      status="pending",
                                       notify_enabled=True).filter(
+                                          Task.status != "completed",
                                           Task.notified_at.is_(None)).all())
 
     processed = []

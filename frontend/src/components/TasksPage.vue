@@ -70,6 +70,7 @@ const emit = defineEmits([
   'toggle-pin-task',
   'delete-task',
   'update-task',
+  'postpone-task',
   'close-task-detail',
   'open-settings',
   'logout',
@@ -87,6 +88,9 @@ const openListMenuId = ref(null)
 const openTaskMenuId = ref(null)
 const dragOverQuadrant = ref('')
 const completingTaskIds = ref([])
+const postponeModalOpen = ref(false)
+const postponeTaskId = ref(null)
+const postponeDueDate = ref('')
 const quickTagInput = ref('')
 const detailTagInput = ref('')
 const advancedForm = reactive({
@@ -162,6 +166,14 @@ const calendarModeOptions = [
   { value: 'day', label: '日' },
 ]
 
+const taskStatusMeta = {
+  pending: { label: '待办', icon: '○', tone: 'pending' },
+  not_started: { label: '未开始', icon: '◔', tone: 'not-started' },
+  in_progress: { label: '进行中', icon: '◑', tone: 'in-progress' },
+  overdue: { label: '已过期', icon: '⚠', tone: 'overdue' },
+  completed: { label: '已完成', icon: '✓', tone: 'completed' },
+}
+
 function normalizeQuadrant(priority) {
   if (priority === 'q1' || priority === 'q2' || priority === 'q3' || priority === 'q4') {
     return priority
@@ -198,6 +210,10 @@ function getPrioritySelectClass(priority) {
 
 function getRecurrenceLabel(rule) {
   return recurrenceOptions.find((item) => item.value === rule)?.label || '不重复'
+}
+
+function getTaskStatusMeta(status) {
+  return taskStatusMeta[status] || taskStatusMeta.pending
 }
 
 function normalizeTagName(value) {
@@ -736,6 +752,30 @@ function removeTask(task) {
   }
 }
 
+function promptPostponeTask(task) {
+  openTaskMenuId.value = null
+  if (!task) {
+    return
+  }
+  postponeTaskId.value = task.id
+  postponeDueDate.value = toDateTimeLocal(task.due_date || task.start_at || '')
+  postponeModalOpen.value = true
+}
+
+function closePostponeModal() {
+  postponeModalOpen.value = false
+  postponeTaskId.value = null
+  postponeDueDate.value = ''
+}
+
+function submitPostponeTask() {
+  if (!postponeTaskId.value || !postponeDueDate.value) {
+    return
+  }
+  emit('postpone-task', postponeTaskId.value, postponeDueDate.value)
+  closePostponeModal()
+}
+
 function isCompletingTask(taskId) {
   return completingTaskIds.value.includes(String(taskId))
 }
@@ -1195,6 +1235,9 @@ onBeforeUnmount(() => {
                 <span v-if="!showCompleted" class="meta-badge">
                   {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
                 </span>
+                <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
+                  {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
+                </span>
                 <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
                   🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
                 </span>
@@ -1211,6 +1254,9 @@ onBeforeUnmount(() => {
                   <button type="button" @click="openTask(task.id)">查看详情</button>
                   <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
                     {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
+                  </button>
+                  <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
+                    延期任务
                   </button>
                   <button type="button" @click="handleToggleTask(task)">
                     {{ showCompleted ? '重新打开' : '标记完成' }}
@@ -1403,14 +1449,12 @@ onBeforeUnmount(() => {
         <div class="detail-block">
           <span class="detail-label">任务状态</span>
           <div class="status-strip">
-            <button
-              type="button"
-              class="status-chip"
-              :class="{ active: selectedTask.status !== 'completed' }"
-              @click="selectedTask.status === 'completed' && handleToggleTask(selectedTask)"
+            <span
+              class="status-chip active"
+              :class="`status-${getTaskStatusMeta(selectedTask.status).tone}`"
             >
-              ○ 待办
-            </button>
+              {{ getTaskStatusMeta(selectedTask.status).icon }} {{ getTaskStatusMeta(selectedTask.status).label }}
+            </span>
             <button
               type="button"
               class="status-chip"
@@ -1418,6 +1462,14 @@ onBeforeUnmount(() => {
               @click="selectedTask.status !== 'completed' && handleToggleTask(selectedTask)"
             >
               ✓ 已完成
+            </button>
+            <button
+              v-if="selectedTask.status !== 'completed'"
+              type="button"
+              class="status-chip"
+              @click="promptPostponeTask(selectedTask)"
+            >
+              ↗ 延期
             </button>
           </div>
         </div>
@@ -1666,6 +1718,25 @@ onBeforeUnmount(() => {
         <div class="modal-actions">
           <button type="button" class="ghost-button" @click="closeAdvancedModal">取消</button>
           <button type="button" class="primary-button" :disabled="!advancedForm.title" @click="submitAdvancedTask">创建</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="postponeModalOpen" class="modal-mask" @click.self="closePostponeModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>延期任务</h2>
+          <button type="button" class="ghost-button compact" @click="closePostponeModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>新的截止时间</span>
+            <input v-model="postponeDueDate" type="datetime-local" step="60" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closePostponeModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!postponeDueDate" @click="submitPostponeTask">确认延期</button>
         </div>
       </div>
     </div>
