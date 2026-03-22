@@ -89,6 +89,7 @@
 
 ```bash
 pip install -r requirements.txt
+export SECRET_KEY=\"please-set-a-strong-random-secret\"  # 必填，JWT 签名
 python run.py
 ```
 

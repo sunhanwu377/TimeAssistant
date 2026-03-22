@@ -1,8 +1,8 @@
 import os
 import time
 import uuid
-import psutil
 import socket
+import psutil
 from datetime import timedelta
 
 from flask import Flask, g, jsonify, request
@@ -37,6 +37,12 @@ def create_app(config_object=None):
     else:
         app.config.from_object(config_object)
 
+    # Enforce a non-default secret key for JWT integrity.
+    if not app.config.get("SECRET_KEY"):
+        raise RuntimeError(
+            "SECRET_KEY is required and must be set via environment for security"
+        )
+
     os.makedirs(app.instance_path, exist_ok=True)
     configure_logging(app)
 
@@ -53,67 +59,42 @@ def create_app(config_object=None):
 
     @app.route("/health", methods=["GET"])
     def health():
-        """Return a comprehensive health status with system metrics."""
-        process = psutil.Process(os.getpid())
-        
-        # CPU metrics
-        process_cpu_percent = process.cpu_percent(interval=0.1)
-        system_cpu_percent = psutil.cpu_percent(interval=0.1)
-        cpu_count = psutil.cpu_count()
-        cpu_freq = psutil.cpu_freq()
-        
-        # Memory metrics
-        process_memory_info = process.memory_info()
-        system_memory = psutil.virtual_memory()
-        
-        # Disk metrics
-        disk_usage = psutil.disk_usage("/")
-        
-        # System uptime
-        system_boot_time = psutil.boot_time()
-        uptime_seconds = time.time() - system_boot_time
-        
-        # Process info
-        process_num_threads = process.num_threads()
-        process_open_files = len(process.open_files())
-        
-        return jsonify({
-            "status": "ok",
-            "version": app.config["APP_VERSION"],
-            "hostname": socket.gethostname(),
-            "uptime": str(timedelta(seconds=int(uptime_seconds))),
-            "uptime_seconds": int(uptime_seconds),
-            "boot_time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(system_boot_time)),
-            "cpu": {
-                "process_percent": process_cpu_percent,
-                "system_percent": system_cpu_percent,
-                "core_count": cpu_count,
-                "frequency_mhz": round(cpu_freq.current, 2) if cpu_freq else None
-            },
-            "memory": {
-                "process": {
+        """Return health status. Detailed metrics can be disabled via config."""
+        if not app.config.get("HEALTH_EXPOSE_DETAIL", True):
+            return jsonify({
+                "status": "ok",
+                "version": app.config["APP_VERSION"],
+            })
+
+        try:
+            process = psutil.Process(os.getpid())
+            process_memory_info = process.memory_info()
+            boot_time = psutil.boot_time()
+            uptime_seconds = int(time.time() - boot_time)
+
+            return jsonify({
+                "status": "ok",
+                "version": app.config["APP_VERSION"],
+                "hostname": socket.gethostname(),
+                "uptime": str(timedelta(seconds=uptime_seconds)),
+                "uptime_seconds": uptime_seconds,
+                "cpu_percent": process.cpu_percent(interval=0.1),
+                "memory": {
                     "rss_mb": round(process_memory_info.rss / 1024 / 1024, 2),
                     "vms_mb": round(process_memory_info.vms / 1024 / 1024, 2)
                 },
-                "system": {
-                    "total_mb": round(system_memory.total / 1024 / 1024, 2),
-                    "available_mb": round(system_memory.available / 1024 / 1024, 2),
-                    "used_mb": round(system_memory.used / 1024 / 1024, 2),
-                    "percent_used": round(system_memory.percent, 2)
-                }
-            },
-            "disk": {
-                "total_gb": round(disk_usage.total / 1024 / 1024 / 1024, 2),
-                "used_gb": round(disk_usage.used / 1024 / 1024 / 1024, 2),
-                "free_gb": round(disk_usage.free / 1024 / 1024 / 1024, 2),
-                "percent_used": round(disk_usage.percent, 2)
-            },
-            "process": {
-                "pid": process.pid,
-                "num_threads": process_num_threads,
-                "open_files_count": process_open_files
-            }
-        })
+            })
+        except (psutil.Error, PermissionError):
+            # Fall back to placeholders if host metrics are not accessible.
+            return jsonify({
+                "status": "ok",
+                "version": app.config["APP_VERSION"],
+                "hostname": socket.gethostname(),
+                "uptime": "-",
+                "uptime_seconds": 0,
+                "cpu_percent": 0,
+                "memory": {"rss_mb": 0, "vms_mb": 0},
+            })
 
     @app.before_request
     def log_request_started():

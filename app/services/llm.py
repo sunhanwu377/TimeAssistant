@@ -1,6 +1,9 @@
+import ipaddress
 import json
+import socket
 from datetime import datetime, timedelta
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from app.extensions import db
@@ -10,6 +13,33 @@ from app.services.tasks import build_priority_ordering
 
 
 SUPPORTED_LLM_PROVIDERS = ("openai_compatible",)
+
+
+def _is_private_ip(hostname):
+    try:
+        ip = ipaddress.ip_address(hostname)
+        return ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_link_local
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        return False
+    for family, _, _, _, sockaddr in infos:
+        ip_str = sockaddr[0]
+        ip = ipaddress.ip_address(ip_str)
+        if ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_link_local:
+            return True
+    return False
+
+
+def _validate_api_base(api_base):
+    parsed = urlparse(api_base or "")
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("api_base must be http/https URL")
+    if _is_private_ip(parsed.hostname):
+        raise ValueError("api_base host is not allowed")
+    return parsed
 
 
 def get_llm_config_for_user(user_id):
@@ -32,6 +62,7 @@ def _build_task_snapshot(task):
 
 
 def _call_openai_compatible(config, messages, response_format=None):
+    parsed_base = _validate_api_base(config.api_base)
     payload = {
         "model": config.model_name,
         "messages": messages,
@@ -42,7 +73,7 @@ def _call_openai_compatible(config, messages, response_format=None):
 
     body = json.dumps(payload).encode("utf-8")
     request = Request(
-        config.api_base.rstrip("/") + "/chat/completions",
+        parsed_base.geturl().rstrip("/") + "/chat/completions",
         data=body,
         headers={
             "Content-Type": "application/json",

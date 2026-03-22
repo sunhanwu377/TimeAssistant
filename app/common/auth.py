@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta
+import time
+from collections import defaultdict
 from functools import wraps
 
 import jwt
@@ -21,6 +23,30 @@ def generate_token(user):
     return jwt.encode(payload,
                       current_app.config["SECRET_KEY"],
                       algorithm="HS256")
+
+
+# Simple in-memory rate limiter (per-process) to slow brute force attempts.
+_RATE_LIMIT_WINDOW_SECONDS = 300  # 5 minutes
+_RATE_LIMIT_MAX_ATTEMPTS = 20
+_rate_limit_buckets = defaultdict(list)
+
+
+def check_rate_limit():
+    """Raise ValueError if caller exceeded attempts from same IP."""
+    if current_app and current_app.config.get("TESTING"):
+        return
+    ip = request.remote_addr or "unknown"
+    now = time.time()
+    bucket = _rate_limit_buckets[ip]
+
+    # Drop stale entries
+    cutoff = now - _RATE_LIMIT_WINDOW_SECONDS
+    while bucket and bucket[0] < cutoff:
+        bucket.pop(0)
+
+    bucket.append(now)
+    if len(bucket) > _RATE_LIMIT_MAX_ATTEMPTS:
+        raise ValueError("Too many requests, slow down")
 
 
 def jwt_required(fn):

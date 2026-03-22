@@ -31,11 +31,22 @@ class NotificationConfig(TimestampMixin, db.Model):
         self.config_raw = json.dumps(config or {}, ensure_ascii=True)
 
     def to_dict(self):
+        def _mask_value(key, value):
+            if value is None:
+                return value
+            if key in {"password", "token", "webhook_url", "device_key", "api_key"}:
+                return "***" + str(value)[-4:]
+            return value
+
+        masked_config = {}
+        for key, value in (self.config or {}).items():
+            masked_config[key] = _mask_value(key, value)
+
         return {
             "id": self.id,
             "provider": self.provider,
             "enabled": self.enabled,
-            "config": self.config,
+            "config": masked_config,
             "user_id": self.user_id,
             "created_at": self.created_at.isoformat() + "Z",
             "updated_at": self.updated_at.isoformat() + "Z",

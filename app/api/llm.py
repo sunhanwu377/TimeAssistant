@@ -11,6 +11,7 @@ from app.services.llm import (
     generate_weekly_summary,
     get_llm_config_for_user,
     reject_schedule_suggestion,
+    _validate_api_base,
 )
 
 
@@ -59,6 +60,11 @@ def upsert_llm_config():
     if config is None:
         config = LLMConfig(user_id=g.current_user.id)
         db.session.add(config)
+
+    try:
+        _validate_api_base(payload["api_base"])
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
 
     config.provider = provider
     config.model_name = payload["model_name"]

@@ -1,10 +1,12 @@
+import ipaddress
 import json
 import logging
 import smtplib
+import socket
 from datetime import datetime
 from email.mime.text import MIMEText
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 from app.extensions import db
@@ -20,6 +22,45 @@ SUPPORTED_NOTIFY_PROVIDERS = (
     "gotify",
     "bark",
 )
+
+
+def _is_private_ip(hostname):
+    try:
+        ip = ipaddress.ip_address(hostname)
+        return ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_link_local
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        # If DNS fails, do not treat as private automatically to avoid false positives in tests.
+        return False
+    for family, _, _, _, sockaddr in infos:
+        if family == socket.AF_INET:
+            ip_str = sockaddr[0]
+        elif family == socket.AF_INET6:
+            ip_str = sockaddr[0]
+        else:
+            continue
+        ip = ipaddress.ip_address(ip_str)
+        if ip.is_private or ip.is_loopback or ip.is_reserved or ip.is_link_local:
+            return True
+    return False
+
+
+def _validate_outbound_host(hostname):
+    if not hostname:
+        raise ValueError("Missing host")
+    if _is_private_ip(hostname):
+        raise ValueError("Outbound host is not allowed")
+
+
+def _validate_outbound_url(raw_url):
+    parsed = urlparse(raw_url or "")
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("Only http/https webhook URLs are allowed")
+    _validate_outbound_host(parsed.hostname)
+    return parsed
 
 
 def _build_task_message(task, notify_at):
@@ -46,11 +87,12 @@ def _build_task_message(task, notify_at):
 
 def _json_post(url, payload, headers=None):
     """Send a simple JSON POST request for webhook-style providers."""
+    parsed = _validate_outbound_url(url)
     body = json.dumps(payload).encode("utf-8")
     request_headers = {"Content-Type": "application/json"}
     if headers:
         request_headers.update(headers)
-    req = Request(url, data=body, headers=request_headers)
+    req = Request(parsed.geturl(), data=body, headers=request_headers)
     urlopen(req, timeout=10).read()
 
 
@@ -71,6 +113,7 @@ def _send_email(task, config, message):
     msg["From"] = sender
     msg["To"] = ", ".join(recipients)
 
+    _validate_outbound_host(host)
     server = smtplib.SMTP(host, int(port), timeout=10)
     try:
         if use_tls:
@@ -99,6 +142,7 @@ def _send_email_message(config, title, message):
     msg["From"] = sender
     msg["To"] = ", ".join(recipients)
 
+    _validate_outbound_host(host)
     server = smtplib.SMTP(host, int(port), timeout=10)
     try:
         if use_tls:
@@ -139,8 +183,9 @@ def _send_gotify(task, config, message):
     token = config.get("token")
     if not base_url or not token:
         raise ValueError("Gotify config requires base_url and token")
+    full_url = base_url + "/message?token=" + token
     _json_post(
-        base_url + "/message?token=" + token,
+        full_url,
         {
             "title": "Task reminder: {0}".format(task.title),
             "message": message,
@@ -155,7 +200,9 @@ def _send_bark(task, config, message):
     if not device_key:
         raise ValueError("Bark config requires device_key")
     query = urlencode({"title": "Task reminder", "body": message})
-    urlopen(base_url + "/" + device_key + "/?" + query, timeout=10).read()
+    full_url = base_url + "/" + device_key + "/?" + query
+    _validate_outbound_url(full_url)
+    urlopen(full_url, timeout=10).read()
 
 
 def send_notification(provider, task, config, notify_at):

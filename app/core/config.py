@@ -10,7 +10,7 @@ BASE_DIR = os.path.dirname(
 
 class Config(object):
     APP_VERSION = os.getenv("APP_VERSION", VERSION)
-    SECRET_KEY = os.getenv("SECRET_KEY", "change-me-in-production")
+    SECRET_KEY = os.getenv("SECRET_KEY")
     JWT_EXPIRES_IN = int(os.getenv("JWT_EXPIRES_IN", "86400"))
     SQLALCHEMY_DATABASE_URI = os.getenv(
         "DATABASE_URL",
@@ -42,10 +42,13 @@ class Config(object):
         "max_instances": 1,
         "misfire_grace_time": SCHEDULER_MISFIRE_GRACE_TIME,
     }
+    HEALTH_EXPOSE_DETAIL = os.getenv("HEALTH_EXPOSE_DETAIL",
+                                     "true").lower() == "true"
 
 
 class TestConfig(Config):
     TESTING = True
+    SECRET_KEY = "test-secret"
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     ENABLE_SCHEDULER = False
     LOG_DIR = os.path.join(BASE_DIR, "instance", "test_logs")

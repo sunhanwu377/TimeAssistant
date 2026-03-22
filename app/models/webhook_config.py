@@ -42,13 +42,22 @@ class WebhookConfig(TimestampMixin, db.Model):
         self.config_raw = json.dumps(config or {}, ensure_ascii=True)
 
     def to_dict(self, webhook_url=None):
+        masked_config = {}
+        for key, value in (self.config or {}).items():
+            if key in {"token", "secret", "api_key"} and value:
+                masked_config[key] = "***" + str(value)[-4:]
+            else:
+                masked_config[key] = value
+
+        masked_token = "***" + self.endpoint_token[-6:] if self.endpoint_token else None
         payload = {
             "id": self.id,
             "provider": self.provider,
             "enabled": self.enabled,
             "endpoint_token": self.endpoint_token,
+            "endpoint_token_masked": masked_token,
             "list_id": self.list_id,
-            "config": self.config,
+            "config": masked_config,
             "user_id": self.user_id,
             "created_at": self.created_at.isoformat() + "Z",
             "updated_at": self.updated_at.isoformat() + "Z",
