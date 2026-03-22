@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import BrandLogo from './BrandLogo.vue'
 
 const props = defineProps({
   user: {
@@ -936,7 +937,9 @@ onBeforeUnmount(() => {
   >
     <aside class="task-rail">
       <div class="rail-top">
-        <div class="rail-avatar">{{ user?.username?.slice(0, 1) || 'T' }}</div>
+        <div class="rail-avatar">
+          <BrandLogo :size="24" />
+        </div>
         <button type="button" class="rail-icon active">✓</button>
         <button type="button" class="rail-icon" @click="emit('open-settings')">⚙</button>
       </div>

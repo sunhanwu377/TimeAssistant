@@ -12,8 +12,8 @@ const auth = reactive({
 })
 
 const loginForm = reactive({
-  email: 'alice@example.com',
-  password: 'secret123',
+  email: '',
+  password: '',
 })
 
 const registerForm = reactive({

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import BrandLogo from './BrandLogo.vue'
 
 const props = defineProps({
   user: {
@@ -320,8 +321,7 @@ onMounted(() => {
   <main class="settings-shell settings-shell-triple">
     <aside class="settings-side settings-sidebar">
       <div class="settings-brand">
-        <span class="brand-mark small">✓</span>
-        <span>TimeAssistant</span>
+        <BrandLogo label="TimeAssistant" :size="28" />
       </div>
 
       <div class="settings-sidebar-group">

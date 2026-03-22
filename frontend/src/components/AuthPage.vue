@@ -1,4 +1,6 @@
 <script setup>
+import BrandLogo from './BrandLogo.vue'
+
 defineProps({
   authMode: {
     type: String,
@@ -33,15 +35,7 @@ const emit = defineEmits(['switch-mode', 'login', 'register'])
   <div class="auth-page">
     <header class="auth-topbar">
       <div class="brand">
-        <span class="brand-mark">✓</span>
-        <span class="brand-text">TimeAssistant</span>
-      </div>
-
-      <div class="auth-topbar-action">
-        <span>{{ authMode === 'login' ? '还没有账号？' : '已有账号？' }}</span>
-        <button class="topbar-button" @click="emit('switch-mode', authMode === 'login' ? 'register' : 'login')">
-          {{ authMode === 'login' ? '注册' : '登录' }}
-        </button>
+        <BrandLogo label="TimeAssistant" :size="30" />
       </div>
     </header>
 
@@ -53,9 +47,13 @@ const emit = defineEmits(['switch-mode', 'login', 'register'])
         </div>
 
         <form v-if="authMode === 'login'" class="stack" @submit.prevent="emit('login')">
-          <input v-model="loginForm.email" type="email" placeholder="邮箱" />
-          <input v-model="loginForm.password" type="password" placeholder="密码" />
+          <input v-model="loginForm.email" type="email" placeholder="请输入邮箱" />
+          <input v-model="loginForm.password" type="password" placeholder="请输入密码" />
           <button class="primary-button auth-submit" :disabled="loading">登录</button>
+          <div class="auth-inline-switch">
+            <span>还没有账号？</span>
+            <button type="button" class="inline-link-button" @click="emit('switch-mode', 'register')">立即注册</button>
+          </div>
         </form>
 
         <form v-else class="stack" @submit.prevent="emit('register')">
@@ -63,6 +61,10 @@ const emit = defineEmits(['switch-mode', 'login', 'register'])
           <input v-model="registerForm.email" type="email" placeholder="邮箱" />
           <input v-model="registerForm.password" type="password" placeholder="至少 8 位密码" />
           <button class="primary-button auth-submit" :disabled="loading">注册</button>
+          <div class="auth-inline-switch">
+            <span>已有账号？</span>
+            <button type="button" class="inline-link-button" @click="emit('switch-mode', 'login')">返回登录</button>
+          </div>
         </form>
 
         <p v-if="message" class="feedback success">{{ message }}</p>

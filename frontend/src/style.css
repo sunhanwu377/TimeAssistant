@@ -66,7 +66,6 @@ button {
 
 .auth-topbar {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   gap: 16px;
 }
@@ -75,37 +74,37 @@ button {
 .settings-brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
   font-size: 18px;
   font-weight: 700;
   color: var(--brand);
 }
 
-.brand-mark {
-  width: 28px;
-  height: 28px;
+.brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
+}
+
+.brand-logo-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  border: 2px solid var(--brand);
-  color: #ffb23b;
+  flex: 0 0 auto;
+  filter: drop-shadow(0 10px 18px rgba(48, 79, 216, 0.18));
+}
+
+.brand-logo-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.brand-logo-text {
   font-size: 18px;
-  line-height: 1;
-}
-
-.brand-mark.small {
-  width: 24px;
-  height: 24px;
-  font-size: 14px;
-}
-
-.auth-topbar-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  color: var(--text-soft);
-  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #102047;
 }
 
 .topbar-button,
@@ -146,7 +145,7 @@ button {
   width: min(100%, 390px);
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(231, 235, 243, 0.96);
-  border-radius: 24px;
+  border-radius: 0;
   box-shadow: var(--shadow-soft);
   padding: 34px 30px 28px;
 }
@@ -217,6 +216,23 @@ select:focus {
 .auth-submit {
   width: 100%;
   margin-top: 2px;
+}
+
+.auth-inline-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.inline-link-button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--brand);
+  font-weight: 600;
 }
 
 .feedback {
@@ -291,9 +307,8 @@ select:focus {
 }
 
 .rail-avatar {
-  background: linear-gradient(180deg, #6e84ff 0%, #4668f1 100%);
-  color: #fff;
-  font-weight: 700;
+  background: rgba(75, 107, 251, 0.08);
+  border: 1px solid rgba(75, 107, 251, 0.16);
 }
 
 .rail-icon {
@@ -1463,6 +1478,7 @@ select:focus {
   padding: 16px 18px;
   overflow: auto;
   border-left: 1px solid var(--border);
+  border-radius: 0;
 }
 
 .task-shell.detail-collapsed .task-detail {
