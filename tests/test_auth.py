@@ -67,5 +67,5 @@ def test_health_returns_version(client):
     assert response.status_code == 200
     data = response.get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "1.4.0"
+    assert data["version"] == "1.5.0"
     assert response.headers["X-Request-ID"]

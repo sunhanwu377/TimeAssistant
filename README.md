@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，聚焦任务管理、提醒通知、Webhook 接入与 LLM 辅助排期，提供完整 RESTful API，并支持 Docker 一键部署。
 
-当前版本：`1.4.0`
+当前版本：`1.5.0`
 
 ## 项目概览
 
@@ -29,6 +29,7 @@
 - [x] 面向周/月的时间视图
 - [x] 四象限与兼容旧三档的任务优先级策略
 - [x] 重复任务：支持每天、每周、工作日、每月 recurrence 规则
+- [x] 子任务：支持 task 下挂可独立完成和排序的子任务
 - [x] 基于 Flask-APScheduler 的持久化定时提醒任务
 - [x] 自然语言创建定时任务
 - [x] 控制台与文件日志、请求 ID、异常日志
@@ -44,7 +45,6 @@
 
 下面这些建议是参考滴答清单、Todoist、Google Calendar 这类任务管理产品后，更适合本项目下一阶段演进的能力：
 
-- `子任务 / Checklist`：支持 task 下挂子任务，而不是只靠标签和描述文本表达拆分项
 - `拖拽式时间块`：像日历一样直接调整任务时间段，提升排期体验
 - `专注番茄钟`：记录专注时段和任务实际耗时，便于后续周报和复盘
 - `任务依赖关系`：支持“先完成 A 才能开始 B”的依赖建模
@@ -99,7 +99,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.4.0"
+  "version": "1.5.0"
 }
 ```
 
@@ -113,7 +113,7 @@ docker compose up --build
 
 ## 版本规则
 
-项目版本格式采用 `major.minor.patch`，当前版本为 `1.4.0`。
+项目版本格式采用 `major.minor.patch`，当前版本为 `1.5.0`。
 
 - 每次提交代码前，先更新版本号
 - 变更较大时，版本号增加 `0.1.0`
@@ -194,6 +194,12 @@ Authorization: Bearer <token>
 - `POST /api/tasks/{task_id}/complete`
 - `POST /api/tasks/{task_id}/reopen`
 - `POST /api/tasks/{task_id}/postpone`
+- `GET /api/tasks/{task_id}/subtasks`
+- `POST /api/tasks/{task_id}/subtasks`
+- `PATCH /api/subtasks/{subtask_id}`
+- `DELETE /api/subtasks/{subtask_id}`
+- `POST /api/subtasks/{subtask_id}/complete`
+- `POST /api/subtasks/{subtask_id}/reopen`
 - `GET /api/tags`
 - `POST /api/tags`
 
@@ -215,6 +221,12 @@ Authorization: Bearer <token>
 - `recurrence_end_at`：重复结束时间
 
 重复任务在调用 `POST /api/tasks/{task_id}/complete` 时，会保留当前任务的完成记录，并自动生成下一次待办任务。
+
+任务详情接口会直接返回：
+
+- `subtask_count`
+- `completed_subtask_count`
+- `subtasks`
 
 自然语言建任务示例：
 

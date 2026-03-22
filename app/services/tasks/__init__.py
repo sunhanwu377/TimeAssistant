@@ -5,6 +5,14 @@ from app.services.tasks.recurrence import (
     VALID_RECURRENCE_RULES,
     build_next_recurring_task,
 )
+from app.services.tasks.subtasks import (
+    VALID_SUBTASK_STATUSES,
+    apply_subtask_payload,
+    get_user_subtask,
+    list_task_subtasks,
+    next_subtask_sort_order,
+    resequence_subtasks,
+)
 from app.services.tasks.service import (
     build_priority_ordering,
     get_priority_error_message,
@@ -23,8 +31,10 @@ __all__ = [
     "VALID_PRIORITIES",
     "VALID_RECURRENCE_RULES",
     "VALID_STATUSES",
+    "VALID_SUBTASK_STATUSES",
     "PRIORITY_LABELS",
     "VALID_TIME_FIELDS",
+    "apply_subtask_payload",
     "apply_task_payload",
     "build_next_recurring_task",
     "build_priority_ordering",
@@ -32,10 +42,14 @@ __all__ = [
     "build_task_search_query",
     "ensure_user_tags",
     "get_user_list",
+    "get_user_subtask",
     "get_user_task",
     "get_priority_error_message",
+    "list_task_subtasks",
     "move_task_within_list",
+    "next_subtask_sort_order",
     "next_sort_order",
     "normalize_priority",
+    "resequence_subtasks",
     "resequence_list",
 ]

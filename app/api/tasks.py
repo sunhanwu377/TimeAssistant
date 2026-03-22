@@ -176,7 +176,7 @@ def get_task(task_id):
     task, error = get_task_or_404(task_id)
     if error:
         return error
-    return jsonify(task.to_dict())
+    return jsonify(task.to_dict(include_subtasks=True))
 
 
 @tasks_bp.route("/tasks/<int:task_id>", methods=["PATCH"])

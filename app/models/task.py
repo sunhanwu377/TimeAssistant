@@ -49,6 +49,13 @@ class Task(TimestampMixin, db.Model):
                         db.ForeignKey("task_lists.id"),
                         nullable=False,
                         index=True)
+    subtasks = db.relationship(
+        "SubTask",
+        back_populates="parent_task",
+        cascade="all, delete-orphan",
+        order_by="SubTask.sort_order.asc(), SubTask.id.asc()",
+        lazy="select",
+    )
 
     @property
     def tags(self):
@@ -94,9 +101,12 @@ class Task(TimestampMixin, db.Model):
 
         return reference_time - timedelta(minutes=self.notify_offset_minutes)
 
-    def to_dict(self):
+    def to_dict(self, include_subtasks=False):
         notify_at = self.get_notify_at()
-        return {
+        completed_subtask_count = len(
+            [item for item in self.subtasks if item.status == "completed"]
+        )
+        payload = {
             "id":
             self.id,
             "title":
@@ -144,8 +154,15 @@ class Task(TimestampMixin, db.Model):
             self.user_id,
             "list_id":
             self.list_id,
+            "subtask_count":
+            len(self.subtasks),
+            "completed_subtask_count":
+            completed_subtask_count,
             "created_at":
             self.created_at.isoformat() + "Z",
             "updated_at":
             self.updated_at.isoformat() + "Z",
         }
+        if include_subtasks:
+            payload["subtasks"] = [item.to_dict() for item in self.subtasks]
+        return payload

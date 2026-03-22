@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7d3f7d57-6f3f-4f45-b352-91dcff0f8f01",
     "name": "TimeAssistant API",
-    "description": "Postman collection for TimeAssistant backend v1.4.0",
+    "description": "Postman collection for TimeAssistant backend v1.5.0",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -420,6 +420,76 @@
           }
         },
         {
+          "name": "Get Subtasks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{taskId}}/subtasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks",
+                "{{taskId}}",
+                "subtasks"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Subtask",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var data = pm.response.json();",
+                  "if (data.id) {",
+                  "  pm.environment.set('subtaskId', data.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Write release notes\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/tasks/{{taskId}}/subtasks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "tasks",
+                "{{taskId}}",
+                "subtasks"
+              ]
+            }
+          }
+        },
+        {
           "name": "Update Task",
           "request": {
             "method": "PATCH",
@@ -446,6 +516,37 @@
                 "api",
                 "tasks",
                 "{{taskId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Update Subtask",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Write polished release notes\",\n  \"sort_order\": 0\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/subtasks/{{subtaskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "subtasks",
+                "{{subtaskId}}"
               ]
             }
           }
@@ -483,6 +584,30 @@
           }
         },
         {
+          "name": "Complete Subtask",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/subtasks/{{subtaskId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "subtasks",
+                "{{subtaskId}}",
+                "complete"
+              ]
+            }
+          }
+        },
+        {
           "name": "Complete Task",
           "request": {
             "method": "POST",
@@ -502,6 +627,30 @@
                 "tasks",
                 "{{taskId}}",
                 "complete"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reopen Subtask",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/subtasks/{{subtaskId}}/reopen",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "subtasks",
+                "{{subtaskId}}",
+                "reopen"
               ]
             }
           }
@@ -558,6 +707,29 @@
                 "tasks",
                 "{{taskId}}",
                 "postpone"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Subtask",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/subtasks/{{subtaskId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "subtasks",
+                "{{subtaskId}}"
               ]
             }
           }
