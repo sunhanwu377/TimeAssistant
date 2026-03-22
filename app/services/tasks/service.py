@@ -1,0 +1,239 @@
+from datetime import datetime
+
+from app.common.time import parse_iso_datetime
+from app.models import Task, TaskList
+from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
+from app.services.tasks.helpers import ensure_user_tags, next_sort_order
+
+
+VALID_STATUSES = ("pending", "completed")
+VALID_PRIORITIES = ("low", "medium", "high")
+
+
+def get_user_list(user_id, list_id):
+    """Load one task list scoped to a user."""
+    return TaskList.query.filter_by(id=list_id, user_id=user_id).first()
+
+
+def get_user_task(user_id, task_id):
+    """Load one task scoped to a user."""
+    return Task.query.filter_by(id=task_id, user_id=user_id).first()
+
+
+def parse_tags(value):
+    """Validate and normalize incoming tag names."""
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list):
+        raise ValueError("Tags must be an array of strings")
+
+    normalized = []
+    seen = set()
+    for tag in value:
+        if not isinstance(tag, str):
+            raise ValueError("Tags must be an array of strings")
+        cleaned = tag.strip().lower()
+        if not cleaned:
+            continue
+        if cleaned not in seen:
+            normalized.append(cleaned)
+            seen.add(cleaned)
+    return normalized
+
+
+def parse_notify_channels(value):
+    """Validate notification channels against the supported provider set."""
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list):
+        raise ValueError("notify_channels must be an array of provider names")
+
+    normalized = []
+    seen = set()
+    for channel in value:
+        if not isinstance(channel, str):
+            raise ValueError(
+                "notify_channels must be an array of provider names"
+            )
+        cleaned = channel.strip().lower()
+        if cleaned not in SUPPORTED_NOTIFY_PROVIDERS:
+            raise ValueError("Unsupported notify channel: " + cleaned)
+        if cleaned not in seen:
+            normalized.append(cleaned)
+            seen.add(cleaned)
+    return normalized
+
+
+def resequence_list(user_id, list_id):
+    """Normalize in-list ordering after move, pin or delete operations."""
+    tasks = (
+        Task.query.filter_by(user_id=user_id, list_id=list_id)
+        .order_by(Task.is_pinned.desc(), Task.sort_order.asc(), Task.id.asc())
+        .all()
+    )
+    for index, item in enumerate(tasks):
+        item.sort_order = index
+
+
+def move_task_within_list(user_id, task, target_list_id, target_sort_order):
+    """Move a task while preserving list-local ordering."""
+    tasks = (
+        Task.query.filter_by(user_id=user_id, list_id=target_list_id)
+        .order_by(Task.is_pinned.desc(), Task.sort_order.asc(), Task.id.asc())
+        .all()
+    )
+
+    tasks = [item for item in tasks if item.id != task.id]
+    if target_sort_order > len(tasks):
+        target_sort_order = len(tasks)
+
+    task.list_id = target_list_id
+    tasks.insert(target_sort_order, task)
+
+    for index, item in enumerate(tasks):
+        item.sort_order = index
+
+
+def apply_task_payload(user_id, task, payload, partial=True):
+    """Validate and apply a task payload to a Task model instance."""
+    required_fields = ("title", "list_id")
+    if not partial:
+        missing = [
+            field for field in required_fields if not payload.get(field)
+        ]
+        if missing:
+            return "Missing required fields: " + ", ".join(missing)
+
+    if "title" in payload and not payload.get("title"):
+        return "Title cannot be empty"
+
+    if "status" in payload and payload["status"] not in VALID_STATUSES:
+        return "Status must be one of: pending, completed"
+
+    if "priority" in payload and payload["priority"] not in VALID_PRIORITIES:
+        return "Priority must be one of: low, medium, high"
+
+    if "sort_order" in payload:
+        try:
+            sort_order = int(payload["sort_order"])
+        except (TypeError, ValueError):
+            return "sort_order must be an integer"
+        if sort_order < 0:
+            return "sort_order must be greater than or equal to 0"
+    else:
+        sort_order = None
+
+    if "is_pinned" in payload and not isinstance(payload["is_pinned"], bool):
+        return "is_pinned must be a boolean"
+
+    if "notify_enabled" in payload and not isinstance(
+        payload["notify_enabled"], bool
+    ):
+        return "notify_enabled must be a boolean"
+
+    if "notify_offset_minutes" in payload:
+        try:
+            notify_offset_minutes = int(payload["notify_offset_minutes"])
+        except (TypeError, ValueError):
+            return "notify_offset_minutes must be an integer"
+        if notify_offset_minutes < 0:
+            return "notify_offset_minutes must be greater than or equal to 0"
+    else:
+        notify_offset_minutes = None
+
+    if "tags" in payload:
+        try:
+            tags = parse_tags(payload["tags"])
+        except ValueError as exc:
+            return str(exc)
+    else:
+        tags = None
+
+    if "notify_channels" in payload:
+        try:
+            notify_channels = parse_notify_channels(payload["notify_channels"])
+        except ValueError as exc:
+            return str(exc)
+    else:
+        notify_channels = None
+
+    if "list_id" in payload:
+        task_list = get_user_list(user_id, payload["list_id"])
+        if task_list is None:
+            return "List not found"
+        task.list_id = task_list.id
+
+    if "title" in payload:
+        task.title = payload["title"]
+    if "description" in payload:
+        task.description = payload["description"]
+    if "priority" in payload:
+        task.priority = payload["priority"]
+    if "start_at" in payload:
+        if payload["start_at"] in (None, ""):
+            task.start_at = None
+        else:
+            try:
+                task.start_at = parse_iso_datetime(payload["start_at"])
+            except ValueError:
+                return "Invalid start_at format, use ISO 8601"
+    if "due_date" in payload:
+        if payload["due_date"] in (None, ""):
+            task.due_date = None
+        else:
+            try:
+                task.due_date = parse_iso_datetime(payload["due_date"])
+            except ValueError:
+                return "Invalid due_date format, use ISO 8601"
+    if "reminder_at" in payload:
+        if payload["reminder_at"] in (None, ""):
+            task.reminder_at = None
+        else:
+            try:
+                task.reminder_at = parse_iso_datetime(payload["reminder_at"])
+            except ValueError:
+                return "Invalid reminder_at format, use ISO 8601"
+    if "status" in payload:
+        task.status = payload["status"]
+        task.completed_at = (
+            datetime.utcnow() if task.status == "completed" else None
+        )
+    if "is_pinned" in payload:
+        task.is_pinned = payload["is_pinned"]
+    if "notify_enabled" in payload:
+        task.notify_enabled = payload["notify_enabled"]
+    if notify_offset_minutes is not None:
+        task.notify_offset_minutes = notify_offset_minutes
+    if sort_order is not None:
+        task.sort_order = sort_order
+    elif not partial and task.list_id is not None and not task.sort_order:
+        task.sort_order = next_sort_order(user_id, task.list_id)
+    if tags is not None:
+        task.set_tags(tags)
+        ensure_user_tags(user_id, tags)
+    if notify_channels is not None:
+        task.set_notify_channels(notify_channels)
+
+    if (
+        "start_at" in payload
+        or "due_date" in payload
+        or "reminder_at" in payload
+        or "notify_enabled" in payload
+        or "notify_offset_minutes" in payload
+        or "notify_channels" in payload
+        or "status" in payload
+    ):
+        task.notified_at = None
+
+    if task.notify_enabled and not task.notify_channels:
+        return "notify_channels is required when notify_enabled is true"
+
+    if task.notify_enabled and not (
+        task.reminder_at or task.start_at or task.due_date
+    ):
+        return (
+            "start_at, due_date or reminder_at is required "
+            "when notify_enabled is true"
+        )
+
+    return None
