@@ -87,11 +87,9 @@
 
 ## 本地启动
 
-```bash
-pip install -r requirements.txt
-export SECRET_KEY=\"please-set-a-strong-random-secret\"  # 必填，JWT 签名
-python run.py
-```
+1. 安装依赖：`pip install -r requirements.txt`
+2. 设置环境变量：`SECRET_KEY`（生产必填，测试会自动使用内置值）
+3. 启动服务：`python run.py`
 
 服务启动后默认监听 `http://127.0.0.1:5001`。
 
@@ -111,6 +109,29 @@ docker compose up --build
 ```
 
 服务启动后默认监听 `http://127.0.0.1:5001`，SQLite 数据文件会持久化到本地 `instance/` 目录。
+
+## 运行测试
+
+```bash
+PYTHONPATH=. pytest -q
+```
+测试环境会自动使用内置 `test-secret`，无需手动设置 `SECRET_KEY`。
+
+## 环境变量速查
+
+- `SECRET_KEY`：生产必填，用于 JWT 签名。
+- `JWT_EXPIRES_IN`：JWT 过期秒数，默认 86400。
+- `LOG_LEVEL`：日志级别，默认 INFO。
+- `ENABLE_SCHEDULER`：是否启用定时任务，默认 true。
+- `SCHEDULER_TIMEZONE`：定时任务时区，默认 UTC。
+- `DATABASE_URL`：数据库连接串，未设置时使用内置 SQLite。
+- `HEALTH_EXPOSE_DETAIL`：是否在 `/health` 输出主机指标，默认 true。
+
+## 生产部署提示
+
+- 启动前务必提供强度足够的 `SECRET_KEY`。
+- 可直接使用 `ProductionConfig` 作为配置入口。
+- 如果对外暴露 `/health`，建议设置 `HEALTH_EXPOSE_DETAIL=false` 以减少主机信息暴露。
 
 ## 版本规则
 
