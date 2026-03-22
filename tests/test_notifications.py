@@ -314,3 +314,134 @@ def test_process_due_notifications_uses_local_now_when_now_is_omitted(
     assert data["sent_count"] == 1
     assert len(sent) == 1
     assert sent[0]["provider"] == "bark"
+
+
+def test_updating_non_notification_fields_does_not_resend_due_notification(
+        client, auth_headers, default_list, monkeypatch):
+    sent = []
+
+    def fake_send_notification(provider, task, config, notify_at):
+        sent.append({
+            "provider": provider,
+            "task_id": task.id,
+            "notify_at": notify_at.isoformat() + "Z",
+        })
+
+    monkeypatch.setattr(notifications_module, "send_notification",
+                        fake_send_notification)
+
+    client.put(
+        "/api/notify-configs/bark",
+        json={
+            "enabled": True,
+            "config": {
+                "base_url": "https://api.day.app",
+                "device_key": "abc123"
+            },
+        },
+        headers=auth_headers,
+    )
+
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Do not repeat",
+            "list_id": default_list,
+            "due_date": "2026-03-30T09:00:00",
+            "notify_enabled": True,
+            "notify_offset_minutes": 5,
+            "notify_channels": ["bark"],
+        },
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+    task_id = create_response.get_json()["id"]
+
+    first_process_response = client.post(
+        "/api/notifications/process-due",
+        json={"now": "2026-03-30T08:56:00"},
+        headers=auth_headers,
+    )
+    assert first_process_response.status_code == 200
+    assert first_process_response.get_json()["sent_count"] == 1
+
+    patch_response = client.patch(
+        "/api/tasks/{0}".format(task_id),
+        json={
+            "description": "just editing description"
+        },
+        headers=auth_headers,
+    )
+    assert patch_response.status_code == 200
+    assert patch_response.get_json()["notified_at"].startswith(
+        "2026-03-30T08:56:00"
+    )
+
+    second_process_response = client.post(
+        "/api/notifications/process-due",
+        json={"now": "2026-03-30T08:57:00"},
+        headers=auth_headers,
+    )
+    assert second_process_response.status_code == 200
+    assert second_process_response.get_json()["sent_count"] == 0
+    assert len(sent) == 1
+
+
+def test_process_due_notifications_skips_overdue_tasks(
+        client, auth_headers, default_list, monkeypatch):
+    sent = []
+
+    def fake_send_notification(provider, task, config, notify_at):
+        sent.append({
+            "provider": provider,
+            "task_id": task.id,
+            "notify_at": notify_at.isoformat() + "Z",
+        })
+
+    monkeypatch.setattr(notifications_module, "send_notification",
+                        fake_send_notification)
+
+    client.put(
+        "/api/notify-configs/bark",
+        json={
+            "enabled": True,
+            "config": {
+                "base_url": "https://api.day.app",
+                "device_key": "abc123"
+            },
+        },
+        headers=auth_headers,
+    )
+
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Overdue task",
+            "list_id": default_list,
+            "due_date": "2026-03-30T09:00:00",
+            "notify_enabled": True,
+            "notify_offset_minutes": 10,
+            "notify_channels": ["bark"],
+        },
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+    task_id = create_response.get_json()["id"]
+
+    process_response = client.post(
+        "/api/notifications/process-due",
+        json={"now": "2026-03-30T09:05:00"},
+        headers=auth_headers,
+    )
+    assert process_response.status_code == 200
+    assert process_response.get_json()["sent_count"] == 0
+    assert sent == []
+
+    task_response = client.get(
+        "/api/tasks/{0}".format(task_id),
+        headers=auth_headers,
+    )
+    assert task_response.status_code == 200
+    assert task_response.get_json()["notified_at"].startswith(
+        "2026-03-30T09:05:00"
+    )

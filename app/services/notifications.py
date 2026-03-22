@@ -373,6 +373,11 @@ def get_task_notify_at(task):
     return task.get_notify_at()
 
 
+def get_task_expiry_at(task):
+    """Return the task's actual schedule boundary for overdue protection."""
+    return task.due_date or task.start_at or task.reminder_at
+
+
 def send_due_notifications_for_user(user, now=None):
     """Process all due reminders for a single user.
 
@@ -399,6 +404,18 @@ def send_due_notifications_for_user(user, now=None):
     for task in due_tasks:
         notify_at = get_task_notify_at(task)
         if notify_at is None or notify_at > now:
+            continue
+
+        expiry_at = get_task_expiry_at(task)
+        if expiry_at is not None and expiry_at < now:
+            task.notified_at = now
+            logger.info(
+                "Skipping overdue notification task_id=%s notify_at=%s expiry_at=%s",
+                task.id,
+                notify_at.isoformat() + "Z",
+                expiry_at.isoformat() + "Z",
+                extra={"request_id": "-"},
+            )
             continue
 
         task_result = {

@@ -22,7 +22,7 @@ def get_list_or_404(list_id):
 def list_lists():
     task_lists = (
         TaskList.query.filter_by(user_id=g.current_user.id)
-        .order_by(TaskList.created_at.desc())
+        .order_by(TaskList.created_at.asc(), TaskList.id.asc())
         .all()
     )
     return jsonify(

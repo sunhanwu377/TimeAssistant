@@ -157,6 +157,16 @@ def move_task_within_list(user_id, task, target_list_id, target_sort_order):
 
 def apply_task_payload(user_id, task, payload, partial=True):
     """Validate and apply a task payload to a Task model instance."""
+    original_notify_state = (
+        task.start_at,
+        task.due_date,
+        task.reminder_at,
+        task.notify_enabled,
+        task.notify_offset_minutes,
+        tuple(task.notify_channels),
+        task.status,
+    )
+
     required_fields = ("title", "list_id")
     if not partial:
         missing = [
@@ -367,19 +377,17 @@ def apply_task_payload(user_id, task, payload, partial=True):
             if anchor and task.recurrence_end_at < anchor:
                 return "recurrence_end_at must be later than the task schedule"
 
-    if (
-        "start_at" in payload
-        or "due_date" in payload
-        or "reminder_at" in payload
-        or "recurrence_rule" in payload
-        or "recurrence_interval" in payload
-        or "recurrence_days" in payload
-        or "recurrence_end_at" in payload
-        or "notify_enabled" in payload
-        or "notify_offset_minutes" in payload
-        or "notify_channels" in payload
-        or "status" in payload
-    ):
+    next_notify_state = (
+        task.start_at,
+        task.due_date,
+        task.reminder_at,
+        task.notify_enabled,
+        task.notify_offset_minutes,
+        tuple(task.notify_channels),
+        task.status,
+    )
+
+    if next_notify_state != original_notify_state:
         task.notified_at = None
 
     if task.notify_enabled and not task.notify_channels:

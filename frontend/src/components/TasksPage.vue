@@ -82,6 +82,7 @@ const openQuickPanel = ref('')
 const openListMenuId = ref(null)
 const openTaskMenuId = ref(null)
 const dragOverQuadrant = ref('')
+const completingTaskIds = ref([])
 const advancedForm = reactive({
   title: '',
   description: '',
@@ -106,6 +107,13 @@ const detailForm = reactive({
   notify_enabled: false,
   notify_offset_minutes: 15,
   tags_text: '',
+})
+const detailAutoSave = reactive({
+  isSyncing: false,
+  lastSnapshot: '',
+  timer: null,
+  feedbackVisible: false,
+  feedbackTimer: null,
 })
 
 const quadrantMeta = {
@@ -172,6 +180,10 @@ function toDisplayPriority(priority) {
 
 function getPriorityMeta(priority) {
   return priorityOptions.find((item) => item.value === toDisplayPriority(priority)) || priorityOptions[1]
+}
+
+function getPrioritySelectClass(priority) {
+  return `priority-${toDisplayPriority(priority)}`
 }
 
 function getRecurrenceLabel(rule) {
@@ -368,6 +380,7 @@ function submitAdvancedTask() {
 }
 
 function syncDetailForm(task) {
+  detailAutoSave.isSyncing = true
   detailForm.title = task?.title || ''
   detailForm.description = task?.description || ''
   detailForm.priority = toDisplayPriority(task?.priority || 'medium')
@@ -376,6 +389,10 @@ function syncDetailForm(task) {
   detailForm.notify_enabled = Boolean(task?.notify_enabled)
   detailForm.notify_offset_minutes = Number(task?.notify_offset_minutes ?? 15)
   detailForm.tags_text = Array.isArray(task?.tags) ? task.tags.join(', ') : ''
+  detailAutoSave.lastSnapshot = task ? buildDetailSnapshot() : ''
+  window.setTimeout(() => {
+    detailAutoSave.isSyncing = false
+  }, 0)
 }
 
 function formatReminderSummary(task) {
@@ -533,8 +550,36 @@ const logGroups = computed(() => {
 })
 
 watch(selectedTask, (task) => {
+  if (detailAutoSave.timer) {
+    window.clearTimeout(detailAutoSave.timer)
+    detailAutoSave.timer = null
+  }
   syncDetailForm(task)
 }, { immediate: true })
+
+watch(
+  () => [
+    detailForm.title,
+    detailForm.description,
+    detailForm.priority,
+    detailForm.start_at,
+    detailForm.due_date,
+    detailForm.notify_enabled,
+    detailForm.notify_offset_minutes,
+    detailForm.tags_text,
+  ],
+  () => {
+    if (!selectedTask.value || detailAutoSave.isSyncing) {
+      return
+    }
+    if (detailAutoSave.timer) {
+      window.clearTimeout(detailAutoSave.timer)
+    }
+    detailAutoSave.timer = window.setTimeout(() => {
+      submitDetailUpdate({ silent: true })
+    }, 450)
+  },
+)
 
 function startResize(target, event) {
   activeResize.value = {
@@ -603,17 +648,36 @@ function removeTask(task) {
   }
 }
 
-function submitDetailUpdate() {
-  if (!selectedTask.value) {
+function isCompletingTask(taskId) {
+  return completingTaskIds.value.includes(String(taskId))
+}
+
+function handleToggleTask(task) {
+  openTaskMenuId.value = null
+  if (!task || task.status === 'completed') {
+    emit('toggle-task', task)
     return
   }
 
+  const taskId = String(task.id)
+  if (isCompletingTask(taskId)) {
+    return
+  }
+
+  completingTaskIds.value = [...completingTaskIds.value, taskId]
+  window.setTimeout(() => {
+    emit('toggle-task', task)
+    completingTaskIds.value = completingTaskIds.value.filter((item) => item !== taskId)
+  }, 420)
+}
+
+function buildDetailPayload() {
   const tags = detailForm.tags_text
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
 
-  emit('update-task', selectedTask.value.id, {
+  return {
     title: detailForm.title,
     description: detailForm.description || null,
     priority: detailForm.priority,
@@ -623,7 +687,33 @@ function submitDetailUpdate() {
     notify_enabled: detailForm.notify_enabled,
     notify_offset_minutes: Math.max(0, Math.min(30, Number(detailForm.notify_offset_minutes || 0))),
     tags,
-  })
+  }
+}
+
+function buildDetailSnapshot() {
+  return JSON.stringify(buildDetailPayload())
+}
+
+function submitDetailUpdate(options = {}) {
+  if (!selectedTask.value) {
+    return
+  }
+
+  const snapshot = buildDetailSnapshot()
+  if (snapshot === detailAutoSave.lastSnapshot) {
+    return
+  }
+
+  detailAutoSave.lastSnapshot = snapshot
+  emit('update-task', selectedTask.value.id, buildDetailPayload())
+  if (detailAutoSave.feedbackTimer) {
+    window.clearTimeout(detailAutoSave.feedbackTimer)
+  }
+  detailAutoSave.feedbackVisible = true
+  detailAutoSave.feedbackTimer = window.setTimeout(() => {
+    detailAutoSave.feedbackVisible = false
+    detailAutoSave.feedbackTimer = null
+  }, options.silent ? 900 : 1200)
 }
 
 function onQuadrantDragStart(task, event) {
@@ -661,6 +751,12 @@ function resetCalendarToToday() {
 }
 
 onBeforeUnmount(() => {
+  if (detailAutoSave.timer) {
+    window.clearTimeout(detailAutoSave.timer)
+  }
+  if (detailAutoSave.feedbackTimer) {
+    window.clearTimeout(detailAutoSave.feedbackTimer)
+  }
   stopResize()
 })
 </script>
@@ -829,20 +925,18 @@ onBeforeUnmount(() => {
           >
             <span>🔁</span> 重复
           </button>
-          <div class="priority-inline">
-            <button
-              v-for="option in priorityOptions"
-              :key="option.value"
-              type="button"
-              class="icon-choice compact-choice"
-              :class="{ active: taskForm.priority === option.value }"
-              :title="option.label"
-              @click="setQuickPriority(option.value)"
+          <label class="priority-select-wrap">
+            <span class="priority-select-label">优先级</span>
+            <select
+              v-model="taskForm.priority"
+              class="priority-select compact-select"
+              :class="getPrioritySelectClass(taskForm.priority)"
             >
-              <span class="icon-mark">{{ option.icon }}</span>
-              <span>{{ option.label }}</span>
-            </button>
-          </div>
+              <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+          </label>
         </div>
 
         <div v-if="openQuickPanel" class="composer-panel">
@@ -860,28 +954,22 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-else-if="openQuickPanel === 'reminder'">
-            <div class="pill-group">
-              <button
-                v-for="preset in reminderPresets"
-                :key="preset.minutes"
-                type="button"
-                class="pill-button"
-                :class="{ active: taskForm.notify_enabled && Number(taskForm.notify_offset_minutes) === preset.minutes }"
-                @click="applyReminderPreset(taskForm, preset.minutes)"
-              >
-                {{ preset.label }}
-              </button>
-              <button type="button" class="pill-button" @click="clearReminder(taskForm)">关闭提醒</button>
-            </div>
-            <div class="mini-grid">
-              <label class="mini-field">
-                <span>提醒时间</span>
-                <input v-model="taskForm.reminder_at" type="datetime-local" />
+            <div class="quick-reminder-panel">
+              <label class="inline-check">
+                <input v-model="taskForm.notify_enabled" type="checkbox" />
+                <span>{{ taskForm.notify_enabled ? '已开启提醒' : '不提醒' }}</span>
               </label>
-              <label class="mini-field">
-                <span>提前分钟</span>
-                <input v-model="taskForm.notify_offset_minutes" type="number" min="0" />
-              </label>
+              <template v-if="taskForm.notify_enabled">
+                <input
+                  v-model="taskForm.notify_offset_minutes"
+                  class="inline-offset-input"
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="1"
+                />
+                <span class="time-value">分钟前</span>
+              </template>
             </div>
           </template>
 
@@ -927,14 +1015,18 @@ onBeforeUnmount(() => {
               v-for="task in (showCompleted ? completedTasks : pendingTasks)"
               :key="task.id"
               class="tick-row"
-              :class="{ done: showCompleted, selected: String(task.id) === String(selectedTask?.id || '') }"
+              :class="{
+                done: showCompleted,
+                selected: String(task.id) === String(selectedTask?.id || ''),
+                completing: isCompletingTask(task.id),
+              }"
               @click="emit('select-task', task.id)"
             >
               <button
                 type="button"
                 class="check-circle"
                 :class="{ checked: showCompleted }"
-                @click.stop="emit('toggle-task', task)"
+                @click.stop="handleToggleTask(task)"
               >
                 {{ showCompleted ? '✓' : '' }}
               </button>
@@ -953,12 +1045,17 @@ onBeforeUnmount(() => {
                   📅 {{ formatDate(task.due_date) }}
                 </span>
                 <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
-                <div v-if="openTaskMenuId === task.id" class="task-menu" @click.stop>
+                <div
+                  v-if="openTaskMenuId === task.id"
+                  class="task-menu"
+                  :class="{ 'task-menu-up': showCompleted }"
+                  @click.stop
+                >
                   <button type="button" @click="openTask(task.id)">查看详情</button>
                   <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
                     {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
                   </button>
-                  <button type="button" @click="emit('toggle-task', task); openTaskMenuId = null">
+                  <button type="button" @click="handleToggleTask(task)">
                     {{ showCompleted ? '重新打开' : '标记完成' }}
                   </button>
                   <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
@@ -993,7 +1090,10 @@ onBeforeUnmount(() => {
               v-for="task in quadrantGroups[quadrantKey]"
               :key="task.id"
               class="quadrant-item"
-              :class="{ selected: String(task.id) === String(selectedTask?.id || '') }"
+              :class="{
+                selected: String(task.id) === String(selectedTask?.id || ''),
+                completing: isCompletingTask(task.id),
+              }"
               draggable="true"
               @dragstart="onQuadrantDragStart(task, $event)"
               @click="emit('select-task', task.id)"
@@ -1002,7 +1102,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="check-circle"
-                  @click.stop="emit('toggle-task', task)"
+                  @click.stop="handleToggleTask(task)"
                 ></button>
                 <strong>{{ task.title }}</strong>
               </div>
@@ -1132,12 +1232,13 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="check-circle"
-              :class="{ checked: selectedTask.status === 'completed' }"
-              @click="emit('toggle-task', selectedTask)"
+              :class="{ checked: selectedTask.status === 'completed', completing: isCompletingTask(selectedTask.id) }"
+              @click="handleToggleTask(selectedTask)"
             >
               {{ selectedTask.status === 'completed' ? '✓' : '' }}
             </button>
             <h2>{{ selectedTask.title }}</h2>
+            <span v-if="detailAutoSave.feedbackVisible" class="detail-update-badge" aria-label="已同步">↻</span>
           </div>
           <button type="button" class="ghost-button compact" @click="emit('close-task-detail')">收起</button>
         </div>
@@ -1149,7 +1250,7 @@ onBeforeUnmount(() => {
               type="button"
               class="status-chip"
               :class="{ active: selectedTask.status !== 'completed' }"
-              @click="selectedTask.status === 'completed' && emit('toggle-task', selectedTask)"
+              @click="selectedTask.status === 'completed' && handleToggleTask(selectedTask)"
             >
               ○ 待办
             </button>
@@ -1157,7 +1258,7 @@ onBeforeUnmount(() => {
               type="button"
               class="status-chip"
               :class="{ active: selectedTask.status === 'completed' }"
-              @click="selectedTask.status !== 'completed' && emit('toggle-task', selectedTask)"
+              @click="selectedTask.status !== 'completed' && handleToggleTask(selectedTask)"
             >
               ✓ 已完成
             </button>
@@ -1176,19 +1277,15 @@ onBeforeUnmount(() => {
 
         <div class="detail-block">
           <span class="detail-label">优先级</span>
-          <div class="priority-grid">
-            <button
-              v-for="option in priorityOptions"
-              :key="option.value"
-              type="button"
-              class="icon-choice"
-              :class="{ active: detailForm.priority === option.value }"
-              @click="setDetailPriority(option.value)"
-            >
-              <span class="icon-mark">{{ option.icon }}</span>
-              <span>{{ option.label }}</span>
-            </button>
-          </div>
+          <select
+            v-model="detailForm.priority"
+            class="priority-select"
+            :class="getPrioritySelectClass(detailForm.priority)"
+          >
+            <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
         </div>
 
         <div class="detail-time-list">
@@ -1233,11 +1330,6 @@ onBeforeUnmount(() => {
         <div class="detail-block">
           <span class="detail-label">标签</span>
           <input v-model="detailForm.tags_text" type="text" placeholder="多个标签用逗号分隔" />
-        </div>
-
-        <div class="detail-actions">
-          <button type="button" class="ghost-button compact micro-button" @click="syncDetailForm(selectedTask)">重置</button>
-          <button type="button" class="primary-button compact micro-button" @click="submitDetailUpdate">保存修改</button>
         </div>
       </template>
 

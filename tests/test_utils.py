@@ -29,3 +29,19 @@ def test_parse_natural_language_supports_weekly_phrase():
     assert result["recurrence_rule"] == "weekly"
     assert result["recurrence_interval"] == 1
     assert result["recurrence_days"] == [0]
+
+
+def test_parse_natural_language_supports_spaced_minute_phrase():
+    result = parse_natural_language_task("今天上午两点 15分提醒测试",
+                                         now=datetime(2026, 3, 22, 10, 0, 0))
+
+    assert result["title"] == "测试"
+    assert result["scheduled_at"] == datetime(2026, 3, 22, 2, 15, 0)
+
+
+def test_parse_natural_language_supports_fully_spaced_time_phrase():
+    result = parse_natural_language_task("今天上午 2 点 15 分提醒测试",
+                                         now=datetime(2026, 3, 22, 10, 0, 0))
+
+    assert result["title"] == "测试"
+    assert result["scheduled_at"] == datetime(2026, 3, 22, 2, 15, 0)

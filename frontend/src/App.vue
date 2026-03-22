@@ -124,7 +124,8 @@ async function loadLists() {
   const data = await request('/api/lists')
   lists.value = data
   if (!ui.selectedListId && !ui.selectedTag && !ui.showCompleted && data.length) {
-    ui.selectedListId = String(data[0].id)
+    const inbox = data.find((item) => String(item.name || '').trim().toLowerCase() === 'inbox')
+    ui.selectedListId = String((inbox || data[0]).id)
   }
 }
 
@@ -161,7 +162,7 @@ async function ensureStarterList() {
   await request('/api/lists', {
     method: 'POST',
     body: JSON.stringify({
-      name: '默认清单',
+      name: 'Inbox',
       description: '前端首次登录自动创建',
     }),
   })
