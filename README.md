@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，提供用户认证、任务列表管理、任务管理、搜索、截止日期、任务完成/重开/延期等完整 RESTful 接口，并支持 Docker 一键部署。
 
-当前版本：`1.2.2`
+当前版本：`1.3.0`
 
 ## 功能清单
 
@@ -14,6 +14,7 @@
 - 多通知渠道提醒：邮件、飞书、钉钉、QQ 机器人、Gotify、Bark
 - 用户级通知参数配置与任务级提醒方式选择
 - 可扩展 Webhook 模块，支持对外接收第三方事件并转换为任务
+- LLM 模块：每周任务总结、未来三日任务安排建议
 - 基于 Flask-APScheduler 的持久化定时提醒任务
 - 自然语言创建定时任务
 - 控制台与文件日志、请求 ID、异常日志
@@ -59,7 +60,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.2.2"
+  "version": "1.3.0"
 }
 ```
 
@@ -249,6 +250,24 @@ Authorization: Bearer <token>
 - `data.id`：作为外部资源唯一标识，绑定到内部 task
 - `data.content`：作为 task 标题和描述的主要来源
 - `data.visibility`、`creator`、`createdTs`、`updatedTs`：保留在原始 webhook 载荷映射中，便于后续扩展
+
+### LLM
+
+- `GET /api/llm-config`
+- `PUT /api/llm-config`
+- `DELETE /api/llm-config`
+- `POST /api/llm/weekly-summary`
+- `POST /api/llm/schedule-suggestions/generate`
+- `GET /api/llm/schedule-suggestions`
+- `POST /api/llm/schedule-suggestions/{id}/accept`
+- `POST /api/llm/schedule-suggestions/{id}/reject`
+
+当前 LLM 模块支持两类能力：
+
+- 每周任务总结：根据近一周任务生成总结，并可复用现有通知渠道推送给用户
+- 三日任务安排：对未来三天的待办生成建议排期，尤其针对没有明确时间的 task 给出建议开始/截止时间
+
+排期建议默认不会直接生效，只有用户调用 `accept` 接口后，建议中的 `start_at` / `due_date` 才会写回 task。
 
 ### 定时提醒
 

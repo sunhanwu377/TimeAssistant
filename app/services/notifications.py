@@ -82,6 +82,34 @@ def _send_email(task, config, message):
         server.quit()
 
 
+def _send_email_message(config, title, message):
+    host = config.get("host")
+    port = config.get("port", 587)
+    username = config.get("username")
+    password = config.get("password")
+    sender = config.get("sender") or username
+    recipients = config.get("recipients") or []
+    use_tls = config.get("use_tls", True)
+
+    if not host or not sender or not recipients:
+        raise ValueError("Email config requires host, sender and recipients")
+
+    msg = MIMEText(message, "plain", "utf-8")
+    msg["Subject"] = title
+    msg["From"] = sender
+    msg["To"] = ", ".join(recipients)
+
+    server = smtplib.SMTP(host, int(port), timeout=10)
+    try:
+        if use_tls:
+            server.starttls()
+        if username and password:
+            server.login(username, password)
+        server.sendmail(sender, recipients, msg.as_string())
+    finally:
+        server.quit()
+
+
 def _send_feishu(config, message):
     webhook_url = config.get("webhook_url")
     if not webhook_url:
@@ -151,6 +179,25 @@ def send_notification(provider, task, config, notify_at):
         _send_gotify(task, config, message)
     elif provider == "bark":
         _send_bark(task, config, message)
+    else:
+        raise ValueError("Unsupported provider: {0}".format(provider))
+
+
+def send_user_message(provider, config, title, message):
+    """Dispatch a general-purpose message through a notify provider."""
+    message_task = type("MessageTask", (), {"title": title})()
+    if provider == "email":
+        _send_email_message(config, title, message)
+    elif provider == "feishu":
+        _send_feishu(config, message)
+    elif provider == "dingtalk":
+        _send_dingtalk(config, message)
+    elif provider == "qq":
+        _send_qq(config, message)
+    elif provider == "gotify":
+        _send_gotify(message_task, config, message)
+    elif provider == "bark":
+        _send_bark(message_task, config, message)
     else:
         raise ValueError("Unsupported provider: {0}".format(provider))
 
@@ -264,3 +311,36 @@ def send_due_notifications_for_all_users(now=None):
         processed.extend(result["processed"])
 
     return {"processed": processed, "sent_count": sent_count}
+
+
+def push_message_for_user(user, title, message, providers=None):
+    """Send a generic message to the user's enabled notify channels."""
+    provider_configs = {
+        item.provider: item
+        for item in NotificationConfig.query.filter_by(
+            user_id=user.id,
+            enabled=True,
+        ).all()
+    }
+
+    requested_providers = providers or sorted(provider_configs.keys())
+    result = {
+        "sent_count": 0,
+        "sent_channels": [],
+        "failed_channels": [],
+    }
+
+    for provider in requested_providers:
+        config = provider_configs.get(provider)
+        if config is None:
+            continue
+        try:
+            send_user_message(provider, config.config, title, message)
+            result["sent_channels"].append(provider)
+            result["sent_count"] += 1
+        except (HTTPError, URLError, ValueError, smtplib.SMTPException) as exc:
+            result["failed_channels"].append(
+                {"provider": provider, "error": str(exc)}
+            )
+
+    return result

@@ -27,6 +27,11 @@ class User(TimestampMixin, db.Model):
                                            backref="user",
                                            lazy=True,
                                            cascade="all, delete-orphan")
+    llm_config = db.relationship("LLMConfig",
+                                 backref="user",
+                                 lazy=True,
+                                 uselist=False,
+                                 cascade="all, delete-orphan")
     webhook_configs = db.relationship("WebhookConfig",
                                       backref="user",
                                       lazy=True,
