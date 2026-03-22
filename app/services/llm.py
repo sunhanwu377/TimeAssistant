@@ -6,6 +6,7 @@ from urllib.request import Request, urlopen
 from app.extensions import db
 from app.models import LLMConfig, Task, TaskScheduleSuggestion
 from app.services.notifications import push_message_for_user
+from app.services.tasks import build_priority_ordering
 
 
 SUPPORTED_LLM_PROVIDERS = ("openai_compatible",)
@@ -150,7 +151,10 @@ def generate_three_day_schedule(user, push_notify=False):
     candidate_tasks = (
         Task.query.filter_by(user_id=user.id, status="pending")
         .filter(Task.start_at.is_(None))
-        .order_by(Task.priority.desc(), Task.created_at.asc())
+        .order_by(
+            build_priority_ordering(Task.priority).desc(),
+            Task.created_at.asc(),
+        )
         .all()
     )
 

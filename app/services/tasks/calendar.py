@@ -2,7 +2,7 @@ from datetime import datetime, time, timedelta
 
 from app.models import Task
 from app.services.tasks.query import build_task_search_query
-from app.services.tasks.service import VALID_PRIORITIES
+from app.services.tasks.service import normalize_priority
 
 
 VALID_CALENDAR_VIEWS = ("week", "month")
@@ -114,11 +114,10 @@ def build_task_calendar_view(user_id, filters, parse_iso_datetime):
         "priority": filters.get("priority"),
         "tag": filters.get("tag"),
     }
-    if (
-        search_filters["priority"]
-        and search_filters["priority"] not in VALID_PRIORITIES
-    ):
-        raise ValueError("priority must be one of: low, medium, high")
+    if search_filters["priority"]:
+        search_filters["priority"] = normalize_priority(
+            search_filters["priority"]
+        )
 
     query = build_task_search_query(user_id, search_filters)
     tasks = query.order_by(

@@ -2,7 +2,7 @@ from sqlalchemy import or_
 
 from app.common.time import parse_iso_datetime
 from app.models import Task
-from app.services.tasks.service import VALID_PRIORITIES
+from app.services.tasks.service import normalize_priority
 
 
 VALID_TIME_FIELDS = (
@@ -38,9 +38,7 @@ def build_task_search_query(user_id, filters):
     if status:
         query = query.filter_by(status=status)
     if priority:
-        if priority not in VALID_PRIORITIES:
-            raise ValueError("priority must be one of: low, medium, high")
-        query = query.filter_by(priority=priority)
+        query = query.filter_by(priority=normalize_priority(priority))
     if keyword:
         like_pattern = "%" + keyword.strip() + "%"
         query = query.filter(

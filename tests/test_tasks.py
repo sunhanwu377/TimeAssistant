@@ -99,6 +99,32 @@ def test_task_search_supports_status_priority_and_time_range(
     assert tasks[0]["title"] == "In range"
 
 
+def test_task_supports_quadrant_priority_strategy(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Quarter planning",
+            "list_id": default_list,
+            "priority": "q2",
+        },
+        headers=auth_headers,
+    )
+
+    assert create_response.status_code == 201
+    assert create_response.get_json()["priority"] == "q2"
+
+    search_response = client.get(
+        "/api/tasks?priority=q2",
+        headers=auth_headers,
+    )
+
+    assert search_response.status_code == 200
+    tasks = search_response.get_json()
+    assert len(tasks) == 1
+    assert tasks[0]["title"] == "Quarter planning"
+
+
 def test_calendar_view_groups_tasks_by_week_and_unscheduled(
         client, auth_headers, default_list):
     client.post(

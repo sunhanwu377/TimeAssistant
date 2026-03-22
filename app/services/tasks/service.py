@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from sqlalchemy import case
+
 from app.common.time import parse_iso_datetime
 from app.models import Task, TaskList
 from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
@@ -7,7 +9,62 @@ from app.services.tasks.helpers import ensure_user_tags, next_sort_order
 
 
 VALID_STATUSES = ("pending", "completed")
-VALID_PRIORITIES = ("low", "medium", "high")
+VALID_PRIORITIES = (
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "high",
+    "medium",
+    "low",
+)
+PRIORITY_LABELS = {
+    "q1": "important_urgent",
+    "q2": "important_not_urgent",
+    "q3": "not_important_urgent",
+    "q4": "not_important_not_urgent",
+    "high": "legacy_high",
+    "medium": "legacy_medium",
+    "low": "legacy_low",
+}
+PRIORITY_SORT_WEIGHTS = {
+    "q1": 7,
+    "high": 6,
+    "q2": 5,
+    "medium": 4,
+    "q3": 3,
+    "low": 2,
+    "q4": 1,
+}
+
+
+def get_priority_error_message():
+    """Return one shared validation message for supported priorities."""
+    return (
+        "Priority must be one of: q1, q2, q3, q4, high, medium, low"
+    )
+
+
+def normalize_priority(value):
+    """Normalize priority text while keeping legacy values compatible."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(get_priority_error_message())
+
+    normalized = value.strip().lower()
+    if normalized not in VALID_PRIORITIES:
+        raise ValueError(get_priority_error_message())
+    return normalized
+
+
+def build_priority_ordering(column):
+    """Build a consistent SQL ordering expression for mixed priorities."""
+    return case(
+        PRIORITY_SORT_WEIGHTS,
+        value=column,
+        else_=0,
+    )
 
 
 def get_user_list(user_id, list_id):
@@ -110,8 +167,12 @@ def apply_task_payload(user_id, task, payload, partial=True):
     if "status" in payload and payload["status"] not in VALID_STATUSES:
         return "Status must be one of: pending, completed"
 
-    if "priority" in payload and payload["priority"] not in VALID_PRIORITIES:
-        return "Priority must be one of: low, medium, high"
+    normalized_priority = None
+    if "priority" in payload:
+        try:
+            normalized_priority = normalize_priority(payload["priority"])
+        except ValueError as exc:
+            return str(exc)
 
     if "sort_order" in payload:
         try:
@@ -168,7 +229,7 @@ def apply_task_payload(user_id, task, payload, partial=True):
     if "description" in payload:
         task.description = payload["description"]
     if "priority" in payload:
-        task.priority = payload["priority"]
+        task.priority = normalized_priority
     if "start_at" in payload:
         if payload["start_at"] in (None, ""):
             task.start_at = None

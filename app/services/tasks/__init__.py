@@ -2,6 +2,10 @@ from app.services.tasks.calendar import build_task_calendar_view
 from app.services.tasks.helpers import ensure_user_tags, next_sort_order
 from app.services.tasks.query import VALID_TIME_FIELDS, build_task_search_query
 from app.services.tasks.service import (
+    build_priority_ordering,
+    get_priority_error_message,
+    normalize_priority,
+    PRIORITY_LABELS,
     VALID_PRIORITIES,
     VALID_STATUSES,
     apply_task_payload,
@@ -14,14 +18,18 @@ from app.services.tasks.service import (
 __all__ = [
     "VALID_PRIORITIES",
     "VALID_STATUSES",
+    "PRIORITY_LABELS",
     "VALID_TIME_FIELDS",
     "apply_task_payload",
+    "build_priority_ordering",
     "build_task_calendar_view",
     "build_task_search_query",
     "ensure_user_tags",
     "get_user_list",
     "get_user_task",
+    "get_priority_error_message",
     "move_task_within_list",
     "next_sort_order",
+    "normalize_priority",
     "resequence_list",
 ]

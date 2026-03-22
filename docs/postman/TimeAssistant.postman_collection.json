@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7d3f7d57-6f3f-4f45-b352-91dcff0f8f01",
     "name": "TimeAssistant API",
-    "description": "Postman collection for TimeAssistant backend v1.3.0",
+    "description": "Postman collection for TimeAssistant backend v1.3.1",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -262,7 +262,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/tasks?list_id={{listId}}&status=pending&priority=high&tag=work&notify_enabled=true&time_field=start_at&time_from=2026-03-24T00:00:00&time_to=2026-03-30T23:59:59",
+              "raw": "{{baseUrl}}/api/tasks?list_id={{listId}}&status=pending&priority=q1&tag=work&notify_enabled=true&time_field=start_at&time_from=2026-03-24T00:00:00&time_to=2026-03-30T23:59:59",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -281,7 +281,7 @@
                 },
                 {
                   "key": "priority",
-                  "value": "high"
+                  "value": "q1"
                 },
                 {
                   "key": "tag",
@@ -337,7 +337,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Finish report\",\n  \"description\": \"Before Monday\",\n  \"list_id\": {{listId}},\n  \"priority\": \"high\",\n  \"start_at\": \"2026-03-30T09:00:00\",\n  \"due_date\": \"2026-03-30T18:00:00\",\n  \"reminder_at\": \"2026-03-30T08:30:00\",\n  \"is_pinned\": true,\n  \"sort_order\": 0,\n  \"tags\": [\"work\", \"important\"],\n  \"notify_enabled\": true,\n  \"notify_offset_minutes\": 30,\n  \"notify_channels\": [\"feishu\", \"gotify\"]\n}"
+              "raw": "{\n  \"title\": \"Finish report\",\n  \"description\": \"Before Monday\",\n  \"list_id\": {{listId}},\n  \"priority\": \"q1\",\n  \"start_at\": \"2026-03-30T09:00:00\",\n  \"due_date\": \"2026-03-30T18:00:00\",\n  \"reminder_at\": \"2026-03-30T08:30:00\",\n  \"is_pinned\": true,\n  \"sort_order\": 0,\n  \"tags\": [\"work\", \"important\"],\n  \"notify_enabled\": true,\n  \"notify_offset_minutes\": 30,\n  \"notify_channels\": [\"feishu\", \"gotify\"]\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/tasks",

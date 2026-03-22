@@ -2,7 +2,7 @@
 
 一个基于 Flask + SQLite 的轻量级时间管理后端，聚焦任务管理、提醒通知、Webhook 接入与 LLM 辅助排期，提供完整 RESTful API，并支持 Docker 一键部署。
 
-当前版本：`1.3.0`
+当前版本：`1.3.1`
 
 ## 项目概览
 
@@ -27,6 +27,7 @@
 - [x] LLM 模块：每周任务总结、未来三日任务安排建议
 - [x] 用户确认后应用 LLM 排期建议
 - [x] 面向周/月的时间视图
+- [x] 四象限与兼容旧三档的任务优先级策略
 - [x] 基于 Flask-APScheduler 的持久化定时提醒任务
 - [x] 自然语言创建定时任务
 - [x] 控制台与文件日志、请求 ID、异常日志
@@ -45,7 +46,6 @@
 - `子任务 / Checklist`：支持 task 下挂子任务，而不是只靠标签和描述文本表达拆分项
 - `重复任务`：支持每天、每周、工作日、每月等 recurrence 规则
 - `拖拽式时间块`：像日历一样直接调整任务时间段，提升排期体验
-- `任务优先级矩阵`：支持四象限或更细粒度优先级策略，而不是只保留 `low/medium/high`
 - `专注番茄钟`：记录专注时段和任务实际耗时，便于后续周报和复盘
 - `任务依赖关系`：支持“先完成 A 才能开始 B”的依赖建模
 - `共享列表 / 团队协作`：支持列表共享、指派责任人、评论和操作记录
@@ -99,7 +99,7 @@ python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.3.0"
+  "version": "1.3.1"
 }
 ```
 
@@ -113,7 +113,7 @@ docker compose up --build
 
 ## 版本规则
 
-项目版本格式采用 `major.minor.patch`，当前版本为 `1.3.0`。
+项目版本格式采用 `major.minor.patch`，当前版本为 `1.3.1`。
 
 - 每次提交代码前，先更新版本号
 - 变更较大时，版本号增加 `0.1.0`
@@ -355,6 +355,7 @@ Authorization: Bearer <token>
 - `list_id`
 - `status`
 - `priority`
+  支持 `q1/q2/q3/q4` 四象限，兼容旧值 `high/medium/low`
 - `q`
 - `tag`
 - `pinned`
@@ -370,7 +371,7 @@ Authorization: Bearer <token>
 统一任务搜索示例：
 
 ```text
-GET /api/tasks?status=pending&priority=high&tag=work&time_field=start_at&time_from=2026-03-24T00:00:00&time_to=2026-03-30T23:59:59
+GET /api/tasks?status=pending&priority=q1&tag=work&time_field=start_at&time_from=2026-03-24T00:00:00&time_to=2026-03-30T23:59:59
 ```
 
 时间视图示例：
