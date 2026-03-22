@@ -30,11 +30,11 @@ const props = defineProps({
     type: String,
     default: '',
   },
-  taskForm: {
-    type: Object,
-    required: true,
+  showCompleted: {
+    type: Boolean,
+    default: false,
   },
-  naturalLanguageForm: {
+  taskForm: {
     type: Object,
     required: true,
   },
@@ -55,13 +55,13 @@ const props = defineProps({
 const emit = defineEmits([
   'select-list',
   'select-tag',
+  'select-completed',
   'select-task',
   'create-list',
   'update-list',
   'delete-list',
   'create-task',
   'create-advanced-task',
-  'create-natural-language-task',
   'toggle-task',
   'toggle-pin-task',
   'delete-task',
@@ -419,9 +419,11 @@ const allTags = computed(() => {
 
 const pendingTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
 const completedTasks = computed(() => props.tasks.filter((item) => item.status === 'completed'))
+const completedTaskCount = computed(() => props.allTasks.filter((item) => item.status === 'completed').length)
 const selectedTask = computed(() => {
   return props.tasks.find((item) => String(item.id) === String(props.selectedTaskId)) || null
 })
+const activeTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
 const quadrantGroups = computed(() => {
   const groups = {
     q1: [],
@@ -430,7 +432,7 @@ const quadrantGroups = computed(() => {
     q4: [],
   }
 
-  for (const task of props.tasks) {
+  for (const task of activeTasks.value) {
     groups[normalizeQuadrant(task.priority)].push(task)
   }
 
@@ -438,6 +440,9 @@ const quadrantGroups = computed(() => {
 })
 
 const boardTitle = computed(() => {
+  if (props.showCompleted) {
+    return '已完成'
+  }
   if (props.selectedTag) {
     return `#${props.selectedTag}`
   }
@@ -451,7 +456,7 @@ const boardTitle = computed(() => {
 })
 
 const scheduledTasks = computed(() => {
-  return props.tasks
+  return activeTasks.value
     .filter((task) => Boolean(getTaskCalendarSource(task)))
     .map((task) => ({
       ...task,
@@ -460,7 +465,7 @@ const scheduledTasks = computed(() => {
     .sort((a, b) => String(getTaskCalendarSource(a)).localeCompare(String(getTaskCalendarSource(b))))
 })
 
-const unscheduledTasks = computed(() => props.tasks.filter((task) => !getTaskCalendarSource(task)))
+const unscheduledTasks = computed(() => activeTasks.value.filter((task) => !getTaskCalendarSource(task)))
 
 const calendarHeaderLabel = computed(() => {
   if (calendarMode.value === 'month') {
@@ -691,11 +696,11 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="smart-item"
-          :class="{ active: !selectedListId && !selectedTag && currentView === 'list' }"
+          :class="{ active: !selectedListId && !selectedTag && !showCompleted && currentView === 'list' }"
           @click="currentView = 'list'; emit('select-list', '')"
         >
           <span>所有任务</span>
-          <strong>{{ allTasks.length }}</strong>
+          <strong>{{ pendingTasks.length }}</strong>
         </button>
         <button
           type="button"
@@ -704,7 +709,7 @@ onBeforeUnmount(() => {
           @click="currentView = 'quadrant'; emit('select-tag', '')"
         >
           <span>四象限</span>
-          <strong>{{ tasks.length }}</strong>
+          <strong>{{ activeTasks.length }}</strong>
         </button>
         <button
           type="button"
@@ -761,6 +766,18 @@ onBeforeUnmount(() => {
           <p v-if="!allTags.length" class="sidebar-empty-tip">暂无标签</p>
         </div>
       </div>
+
+      <div class="sidebar-section">
+        <button
+          type="button"
+          class="smart-item"
+          :class="{ active: showCompleted && currentView === 'list' }"
+          @click="currentView = 'list'; emit('select-completed')"
+        >
+          <span>已完成</span>
+          <strong>{{ completedTaskCount }}</strong>
+        </button>
+      </div>
     </aside>
 
     <button type="button" class="resize-handle resize-left" @pointerdown.prevent="startResize('sidebar', $event)"></button>
@@ -772,7 +789,7 @@ onBeforeUnmount(() => {
           <h1>{{ boardTitle }}</h1>
         </div>
         <div class="board-actions">
-          <div class="view-switch">
+          <div v-if="!showCompleted" class="view-switch">
             <button type="button" :class="{ active: currentView === 'list' }" @click="currentView = 'list'">列表</button>
             <button type="button" :class="{ active: currentView === 'quadrant' }" @click="currentView = 'quadrant'">四象限</button>
             <button type="button" :class="{ active: currentView === 'calendar' }" @click="currentView = 'calendar'">日历</button>
@@ -896,44 +913,40 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="quick-entry soft">
-        <form class="quick-form natural" @submit.prevent="emit('create-natural-language-task')">
-          <input
-            v-model="naturalLanguageForm.text"
-            type="text"
-            placeholder="直接输入：下周一上午九点每周例会"
-          />
-          <button class="ghost-button compact" :disabled="loading || !naturalLanguageForm.text">自然语言创建</button>
-        </form>
-      </div>
-
       <p v-if="message" class="feedback success slim">{{ message }}</p>
       <p v-if="error" class="feedback error slim">{{ error }}</p>
 
       <template v-if="currentView === 'list'">
         <div class="task-group">
           <div class="group-head">
-            <h3>待办</h3>
-            <span>{{ pendingTasks.length }}</span>
+            <h3>{{ showCompleted ? '已完成' : '待办' }}</h3>
+            <span>{{ showCompleted ? completedTasks.length : pendingTasks.length }}</span>
           </div>
-          <div v-if="pendingTasks.length" class="tick-list">
+          <div v-if="showCompleted ? completedTasks.length : pendingTasks.length" class="tick-list">
             <article
-              v-for="task in pendingTasks"
+              v-for="task in (showCompleted ? completedTasks : pendingTasks)"
               :key="task.id"
               class="tick-row"
-              :class="{ selected: String(task.id) === String(selectedTask?.id || '') }"
+              :class="{ done: showCompleted, selected: String(task.id) === String(selectedTask?.id || '') }"
               @click="emit('select-task', task.id)"
             >
-              <button type="button" class="check-circle" @click.stop="emit('toggle-task', task)"></button>
+              <button
+                type="button"
+                class="check-circle"
+                :class="{ checked: showCompleted }"
+                @click.stop="emit('toggle-task', task)"
+              >
+                {{ showCompleted ? '✓' : '' }}
+              </button>
               <div class="tick-main">
                 <strong>{{ task.title }}</strong>
-                <p>{{ task.description || '未填写描述' }}</p>
+                <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
               </div>
               <div class="tick-meta">
-                <span class="meta-badge">
+                <span v-if="!showCompleted" class="meta-badge">
                   {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
                 </span>
-                <span v-if="task.recurrence_rule" class="meta-badge">
+                <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
                   🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
                 </span>
                 <span v-if="task.due_date" class="meta-badge">
@@ -942,46 +955,18 @@ onBeforeUnmount(() => {
                 <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                 <div v-if="openTaskMenuId === task.id" class="task-menu" @click.stop>
                   <button type="button" @click="openTask(task.id)">查看详情</button>
-                  <button type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
+                  <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
                     {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
                   </button>
-                  <button type="button" @click="emit('toggle-task', task); openTaskMenuId = null">标记完成</button>
+                  <button type="button" @click="emit('toggle-task', task); openTaskMenuId = null">
+                    {{ showCompleted ? '重新打开' : '标记完成' }}
+                  </button>
                   <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
                 </div>
               </div>
             </article>
           </div>
-          <p v-else class="empty-text">当前没有待办任务。</p>
-        </div>
-
-        <div class="task-group">
-          <div class="group-head">
-            <h3>已完成</h3>
-            <span>{{ completedTasks.length }}</span>
-          </div>
-          <div v-if="completedTasks.length" class="tick-list compact-list">
-            <article
-              v-for="task in completedTasks"
-              :key="task.id"
-              class="tick-row done"
-              :class="{ selected: String(task.id) === String(selectedTask?.id || '') }"
-              @click="emit('select-task', task.id)"
-            >
-              <button type="button" class="check-circle checked" @click.stop="emit('toggle-task', task)">✓</button>
-              <div class="tick-main">
-                <strong>{{ task.title }}</strong>
-                <p>{{ formatDate(task.completed_at) }}</p>
-              </div>
-              <div class="tick-meta">
-                <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
-                <div v-if="openTaskMenuId === task.id" class="task-menu" @click.stop>
-                  <button type="button" @click="openTask(task.id)">查看详情</button>
-                  <button type="button" @click="emit('toggle-task', task); openTaskMenuId = null">重新打开</button>
-                  <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
-                </div>
-              </div>
-            </article>
-          </div>
+          <p v-else class="empty-text">{{ showCompleted ? '当前没有已完成任务。' : '当前没有待办任务。' }}</p>
         </div>
       </template>
 
@@ -1017,16 +1002,12 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="check-circle"
-                  :class="{ checked: task.status === 'completed' }"
                   @click.stop="emit('toggle-task', task)"
-                >
-                  {{ task.status === 'completed' ? '✓' : '' }}
-                </button>
+                ></button>
                 <strong>{{ task.title }}</strong>
               </div>
               <p>{{ task.description || '未填写描述' }}</p>
               <div class="quadrant-item-meta">
-                <span>{{ task.status === 'completed' ? '✓ 已完成' : '○ 待办' }}</span>
                 <span v-if="task.due_date">📅 {{ formatDate(task.due_date) }}</span>
               </div>
             </article>

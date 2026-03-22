@@ -101,8 +101,25 @@ def _build_task_message(task, notify_at):
                 due_date=task.due_date.isoformat() +
                 "Z" if task.due_date else "-",
                 notify_at=notify_at.isoformat() + "Z",
-                description=task.description or "-",
+            description=task.description or "-",
             )
+
+
+def _is_bark_critical_priority(task):
+    return getattr(task, "priority", None) in ("high", "q1")
+
+
+def _build_bark_params(task):
+    params = {
+        "title": task.title,
+        "body": getattr(task, "description", None) or "",
+        "group": "TimeAssistant",
+    }
+    if _is_bark_critical_priority(task):
+        params["level"] = "critical"
+        params["volume"] = 5
+        params["volumn"] = 5
+    return params
 
 
 def _json_post(url, payload, headers=None):
@@ -221,7 +238,8 @@ def _send_bark(task, config, message):
     password = config.get("password")
     if not device_key:
         raise ValueError("Bark config requires device_key")
-    query = urlencode({"title": "Task reminder", "body": message})
+    bark_params = _build_bark_params(task)
+    query = urlencode(bark_params)
     full_url = base_url + "/" + device_key + "/?" + query
     _validate_outbound_url(full_url)
     headers = {
@@ -268,8 +286,8 @@ def _send_bark(task, config, message):
         # non-browser clients but accept POST with the same payload.
         post_url = base_url + "/" + device_key + "/"
         body = urlencode({
-            "title": "Task reminder",
-            "body": message,
+            key: value for key, value in bark_params.items()
+            if value is not None
         }).encode("utf-8")
         post_headers = dict(headers)
         post_headers["Content-Type"] = "application/x-www-form-urlencoded"

@@ -1,4 +1,5 @@
 from datetime import datetime as real_datetime
+from urllib.parse import parse_qs, urlparse
 
 import app.services.notifications as notifications_module
 
@@ -30,9 +31,14 @@ def test_send_bark_supports_basic_auth(monkeypatch):
         "hello",
     )
 
+    parsed = urlparse(captured["url"])
+    query = parse_qs(parsed.query, keep_blank_values=True)
     assert captured["url"].startswith("https://bark.example.com/device123/?")
     assert captured["auth"] == "Basic ZGVtbzpzZWNyZXQ="
     assert captured["timeout"] == 10
+    assert query["title"] == ["Bark auth task"]
+    assert query["body"] == [""]
+    assert query["group"] == ["TimeAssistant"]
 
 
 def test_send_bark_falls_back_to_post_after_403(monkeypatch):
@@ -60,7 +66,11 @@ def test_send_bark_falls_back_to_post_after_403(monkeypatch):
 
     monkeypatch.setattr(notifications_module, "urlopen", fake_urlopen)
 
-    task = type("Task", (), {"title": "Bark fallback"})()
+    task = type("Task", (), {
+        "title": "Bark fallback",
+        "description": "desc",
+        "priority": "high",
+    })()
     notifications_module._send_bark(
         task,
         {
@@ -72,13 +82,30 @@ def test_send_bark_falls_back_to_post_after_403(monkeypatch):
 
     assert len(requests) == 2
     assert requests[0]["method"] == "GET"
+    first_query = parse_qs(
+        urlparse(requests[0]["url"]).query, keep_blank_values=True
+    )
     assert requests[0]["url"].startswith("https://bark.example.com/device123/?")
     assert requests[0]["user_agent"] == "TimeAssistant/1.0 (+https://timeassistant.local)"
     assert requests[0]["accept"] == "application/json, text/plain, */*"
+    assert first_query["title"] == ["Bark fallback"]
+    assert first_query["body"] == ["desc"]
+    assert first_query["group"] == ["TimeAssistant"]
+    assert first_query["level"] == ["critical"]
+    assert first_query["volume"] == ["5"]
+    assert first_query["volumn"] == ["5"]
     assert requests[1]["method"] == "POST"
     assert requests[1]["url"] == "https://bark.example.com/device123/"
     assert requests[1]["content_type"] == "application/x-www-form-urlencoded"
-    assert requests[1]["data"] == b"title=Task+reminder&body=hello+bark"
+    second_query = parse_qs(
+        requests[1]["data"].decode("utf-8"), keep_blank_values=True
+    )
+    assert second_query["title"] == ["Bark fallback"]
+    assert second_query["body"] == ["desc"]
+    assert second_query["group"] == ["TimeAssistant"]
+    assert second_query["level"] == ["critical"]
+    assert second_query["volume"] == ["5"]
+    assert second_query["volumn"] == ["5"]
     assert requests[1]["timeout"] == 10
 
 

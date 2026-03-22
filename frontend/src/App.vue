@@ -36,10 +36,6 @@ const taskForm = reactive({
   recurrence_end_at: '',
 })
 
-const naturalLanguageForm = reactive({
-  text: '下周一上午九点每周例会',
-})
-
 const ui = reactive({
   loading: false,
   authMode: 'login',
@@ -49,6 +45,7 @@ const ui = reactive({
   selectedTag: '',
   selectedTaskId: null,
   page: 'tasks',
+  showCompleted: false,
 })
 
 const lists = ref([])
@@ -97,6 +94,7 @@ function clearAuth() {
   ui.selectedListId = ''
   ui.selectedTag = ''
   ui.selectedTaskId = null
+  ui.showCompleted = false
   ui.page = 'tasks'
   localStorage.removeItem('time_assistant_token')
   localStorage.removeItem('time_assistant_user')
@@ -125,7 +123,7 @@ async function request(path, options = {}) {
 async function loadLists() {
   const data = await request('/api/lists')
   lists.value = data
-  if (!ui.selectedListId && !ui.selectedTag && data.length) {
+  if (!ui.selectedListId && !ui.selectedTag && !ui.showCompleted && data.length) {
     ui.selectedListId = String(data[0].id)
   }
 }
@@ -140,7 +138,9 @@ async function loadNotifyConfigs() {
 
 async function loadTasks() {
   const params = new URLSearchParams()
-  if (ui.selectedTag) {
+  if (ui.showCompleted) {
+    params.set('status', 'completed')
+  } else if (ui.selectedTag) {
     params.set('tag', ui.selectedTag)
   } else if (ui.selectedListId) {
     params.set('list_id', ui.selectedListId)
@@ -269,10 +269,34 @@ async function createTask() {
       recurrence_end_at: taskForm.recurrence_end_at || null,
       list_id: Number(ui.selectedListId),
     })
-    await request('/api/tasks', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    })
+    try {
+      await request('/api/tasks/natural-language', {
+        method: 'POST',
+        body: JSON.stringify({
+          text: taskForm.title,
+          list_id: Number(ui.selectedListId),
+          description: payload.description,
+          priority: payload.priority,
+          reminder_at: payload.reminder_at,
+          notify_enabled: payload.notify_enabled,
+          notify_offset_minutes: payload.notify_offset_minutes,
+          notify_channels: payload.notify_channels,
+          recurrence_rule: payload.recurrence_rule,
+          recurrence_interval: payload.recurrence_interval,
+          recurrence_end_at: payload.recurrence_end_at,
+        }),
+      })
+      setMessage('任务已通过自然语言创建')
+    } catch (error) {
+      if (!String(error.message).includes('Unable to parse time from text')) {
+        throw error
+      }
+      await request('/api/tasks', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      setMessage('任务已创建')
+    }
     taskForm.title = ''
     taskForm.description = ''
     taskForm.priority = 'medium'
@@ -287,7 +311,6 @@ async function createTask() {
     await loadLists()
     await loadAllTasks()
     await loadTasks()
-    setMessage('任务已创建')
   } catch (error) {
     setError(error.message)
   } finally {
@@ -314,34 +337,6 @@ async function createAdvancedTask(payload) {
     await loadAllTasks()
     await loadTasks()
     setMessage('完整任务已创建')
-  } catch (error) {
-    setError(error.message)
-  } finally {
-    ui.loading = false
-  }
-}
-
-async function createNaturalLanguageTask() {
-  if (!ui.selectedListId) {
-    setError('请先创建或选择清单')
-    return
-  }
-  ui.loading = true
-  try {
-    const data = await request('/api/tasks/natural-language', {
-      method: 'POST',
-      body: JSON.stringify({
-        text: naturalLanguageForm.text,
-        list_id: Number(ui.selectedListId),
-      }),
-    })
-    await loadLists()
-    await loadAllTasks()
-    await loadTasks()
-    const recurrenceText = data.parsed.recurrence_rule
-      ? `，重复规则：${data.parsed.recurrence_rule}`
-      : ''
-    setMessage(`自然语言解析成功：${data.parsed.title}${recurrenceText}`)
   } catch (error) {
     setError(error.message)
   } finally {
@@ -523,12 +518,21 @@ async function togglePinTask(task) {
 function selectList(listId) {
   ui.selectedListId = listId
   ui.selectedTag = ''
+  ui.showCompleted = false
   loadTasks().catch((error) => setError(error.message))
 }
 
 function selectTag(tag) {
   ui.selectedTag = tag
   ui.selectedListId = ''
+  ui.showCompleted = false
+  loadTasks().catch((error) => setError(error.message))
+}
+
+function selectCompleted() {
+  ui.selectedTag = ''
+  ui.selectedListId = ''
+  ui.showCompleted = true
   loadTasks().catch((error) => setError(error.message))
 }
 
@@ -586,20 +590,20 @@ onMounted(async () => {
     :selected-list-id="ui.selectedListId"
     :selected-task-id="ui.selectedTaskId"
     :selected-tag="ui.selectedTag"
+    :show-completed="ui.showCompleted"
     :task-form="taskForm"
-    :natural-language-form="naturalLanguageForm"
     :loading="ui.loading"
     :message="ui.message"
     :error="ui.error"
     @select-list="selectList"
     @select-tag="selectTag"
+    @select-completed="selectCompleted"
     @select-task="selectTask"
     @create-list="createList"
     @update-list="updateList"
     @delete-list="deleteList"
     @create-task="createTask"
     @create-advanced-task="createAdvancedTask"
-    @create-natural-language-task="createNaturalLanguageTask"
     @toggle-task="toggleTask"
     @toggle-pin-task="togglePinTask"
     @delete-task="deleteTask"

@@ -685,13 +685,13 @@ select:focus {
 }
 
 .task-group {
-  margin-top: 16px;
+  margin-top: 14px;
 }
 
 .quadrant-board {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
   margin-top: 12px;
 }
 
@@ -700,7 +700,7 @@ select:focus {
   border: 1px solid var(--border);
   border-radius: 20px;
   background: #fff;
-  padding: 14px;
+  padding: 12px;
 }
 
 .quadrant-card.drag-over {
@@ -728,7 +728,7 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .quadrant-head h3 {
@@ -743,14 +743,14 @@ select:focus {
 
 .quadrant-list {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .quadrant-item {
   border: 1px solid #e4e9f3;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.88);
-  padding: 10px;
+  padding: 8px 9px;
   box-shadow: 0 4px 14px rgba(33, 52, 90, 0.05);
 }
 
@@ -762,30 +762,32 @@ select:focus {
 .quadrant-item-top {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .quadrant-item-top strong {
   display: block;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.35;
 }
 
 .quadrant-item p {
-  margin: 10px 0 0;
+  margin: 6px 0 0;
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .quadrant-item-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .quadrant-item-meta span {
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .quadrant-empty {
@@ -795,7 +797,7 @@ select:focus {
 .calendar-board {
   margin-top: 12px;
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .calendar-toolbar {
@@ -841,7 +843,7 @@ select:focus {
 
 .calendar-grid {
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
 .calendar-grid.month,
@@ -861,7 +863,7 @@ select:focus {
   min-height: 180px;
   border: 1px solid var(--border);
   border-radius: 18px;
-  padding: 12px;
+  padding: 10px;
   background: #fff;
 }
 
@@ -881,7 +883,7 @@ select:focus {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .calendar-day-head strong,
@@ -899,7 +901,7 @@ select:focus {
 .calendar-day-list,
 .calendar-log {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .calendar-task,
@@ -908,19 +910,20 @@ select:focus {
   border: 1px solid #e7ebf3;
   border-radius: 12px;
   background: #fbfcff;
-  padding: 9px 10px;
+  padding: 7px 9px;
   text-align: left;
 }
 
 .calendar-task {
   display: grid;
-  gap: 4px;
+  gap: 2px;
 }
 
 .calendar-task span,
 .log-item strong {
-  font-size: 12px;
+  font-size: 11px;
   color: #1f2329;
+  line-height: 1.35;
 }
 
 .calendar-task small,
@@ -928,7 +931,7 @@ select:focus {
 .log-item p,
 .calendar-empty {
   color: var(--text-soft);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .calendar-empty {
@@ -936,7 +939,7 @@ select:focus {
 }
 
 .log-group {
-  padding: 12px;
+  padding: 10px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: #fff;
@@ -946,15 +949,16 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
 
 .log-item p {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
+  line-height: 1.4;
 }
 
 .unscheduled-panel {
-  padding: 12px;
+  padding: 10px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: #fff;
@@ -963,15 +967,15 @@ select:focus {
 .unscheduled-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .unscheduled-chip {
   border: 1px solid var(--border);
   border-radius: 999px;
   background: #f3f6fc;
-  padding: 7px 10px;
-  font-size: 12px;
+  padding: 6px 9px;
+  font-size: 11px;
   color: #44506a;
 }
 
@@ -979,7 +983,7 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .group-head h3 {
@@ -994,16 +998,16 @@ select:focus {
 
 .tick-list {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .tick-row {
   display: grid;
-  grid-template-columns: 28px 1fr auto;
-  gap: 12px;
+  grid-template-columns: 24px 1fr auto;
+  gap: 10px;
   align-items: center;
-  padding: 10px;
-  border-radius: 14px;
+  padding: 8px 9px;
+  border-radius: 12px;
   border: 1px solid transparent;
   background: #fff;
 }
@@ -1018,8 +1022,8 @@ select:focus {
 }
 
 .check-circle {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   border: 1.5px solid #c8d0dc;
   background: #fff;
@@ -1042,19 +1046,21 @@ select:focus {
 
 .tick-main strong {
   display: block;
-  margin-bottom: 4px;
-  font-size: 14px;
+  margin-bottom: 2px;
+  font-size: 13px;
+  line-height: 1.35;
 }
 
 .tick-main p {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--text-soft);
 }
 
 .tick-meta {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
   justify-content: flex-end;
   position: relative;
@@ -1062,10 +1068,10 @@ select:focus {
 
 .tick-meta span,
 .detail-tags span {
-  padding: 4px 8px;
+  padding: 3px 7px;
   border-radius: 999px;
   background: #f2f5fb;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--text-soft);
 }
 
@@ -1076,8 +1082,8 @@ select:focus {
 }
 
 .row-menu-trigger {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border: 0;
   border-radius: 8px;
   background: transparent;
