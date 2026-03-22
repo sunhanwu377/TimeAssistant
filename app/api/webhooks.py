@@ -93,10 +93,17 @@ def upsert_webhook_config(provider):
             endpoint_token=secrets.token_urlsafe(24),
         )
         db.session.add(config)
+        merged_config = {}
+    else:
+        merged_config = dict(config.config)
 
     config.enabled = enabled
     config.list_id = list_id
-    config.set_config(config_payload)
+    for key, value in config_payload.items():
+        if value in (None, ""):
+            continue
+        merged_config[key] = value
+    config.set_config(merged_config)
     db.session.commit()
     return jsonify(config.to_dict(webhook_url=build_webhook_url(config)))
 

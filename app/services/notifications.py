@@ -3,6 +3,7 @@ import json
 import logging
 import smtplib
 import socket
+from base64 import b64encode
 from datetime import datetime
 from email.mime.text import MIMEText
 from urllib.error import HTTPError, URLError
@@ -22,6 +23,25 @@ SUPPORTED_NOTIFY_PROVIDERS = (
     "gotify",
     "bark",
 )
+
+
+def _read_response_body(response):
+    if response is None:
+        return ""
+    try:
+        body = response.read()
+    except Exception:
+        return ""
+    if isinstance(body, bytes):
+        return body.decode("utf-8", errors="replace")
+    return str(body)
+
+
+def _truncate_log_text(value, limit=500):
+    text = value or ""
+    if len(text) <= limit:
+        return text
+    return text[:limit] + "...<truncated>"
 
 
 def _is_private_ip(hostname):
@@ -197,12 +217,93 @@ def _send_gotify(task, config, message):
 def _send_bark(task, config, message):
     base_url = (config.get("base_url") or "https://api.day.app").rstrip("/")
     device_key = config.get("device_key")
+    username = config.get("username")
+    password = config.get("password")
     if not device_key:
         raise ValueError("Bark config requires device_key")
     query = urlencode({"title": "Task reminder", "body": message})
     full_url = base_url + "/" + device_key + "/?" + query
     _validate_outbound_url(full_url)
-    urlopen(full_url, timeout=10).read()
+    headers = {
+        "User-Agent": "TimeAssistant/1.0 (+https://timeassistant.local)",
+        "Accept": "application/json, text/plain, */*",
+    }
+    if username and password:
+        token = b64encode("{0}:{1}".format(username, password).encode("utf-8"))
+        headers["Authorization"] = "Basic {0}".format(
+            token.decode("ascii")
+        )
+    req = Request(full_url, headers=headers)
+    logger.debug(
+        "Bark request prepared method=%s url=%s task_id=%s",
+        req.get_method(),
+        req.full_url,
+        getattr(task, "id", "-"),
+        extra={"request_id": "-"},
+    )
+    try:
+        response = urlopen(req, timeout=10)
+        response_body = _truncate_log_text(_read_response_body(response))
+        logger.debug(
+            "Bark response method=%s url=%s status=%s body=%s",
+            req.get_method(),
+            req.full_url,
+            getattr(response, "status", getattr(response, "code", "unknown")),
+            response_body,
+            extra={"request_id": "-"},
+        )
+    except HTTPError as exc:
+        error_body = _truncate_log_text(_read_response_body(exc))
+        logger.debug(
+            "Bark response method=%s url=%s status=%s body=%s",
+            req.get_method(),
+            req.full_url,
+            exc.code,
+            error_body,
+            extra={"request_id": "-"},
+        )
+        if exc.code != 403:
+            raise
+        # Some self-hosted Bark deployments reject GET requests from
+        # non-browser clients but accept POST with the same payload.
+        post_url = base_url + "/" + device_key + "/"
+        body = urlencode({
+            "title": "Task reminder",
+            "body": message,
+        }).encode("utf-8")
+        post_headers = dict(headers)
+        post_headers["Content-Type"] = "application/x-www-form-urlencoded"
+        post_req = Request(post_url, data=body, headers=post_headers)
+        logger.debug(
+            "Bark request retry method=%s url=%s task_id=%s",
+            post_req.get_method(),
+            post_req.full_url,
+            getattr(task, "id", "-"),
+            extra={"request_id": "-"},
+        )
+        try:
+            post_response = urlopen(post_req, timeout=10)
+            post_body = _truncate_log_text(_read_response_body(post_response))
+            logger.debug(
+                "Bark response method=%s url=%s status=%s body=%s",
+                post_req.get_method(),
+                post_req.full_url,
+                getattr(post_response, "status",
+                        getattr(post_response, "code", "unknown")),
+                post_body,
+                extra={"request_id": "-"},
+            )
+        except HTTPError as post_exc:
+            post_error_body = _truncate_log_text(_read_response_body(post_exc))
+            logger.debug(
+                "Bark response method=%s url=%s status=%s body=%s",
+                post_req.get_method(),
+                post_req.full_url,
+                post_exc.code,
+                post_error_body,
+                extra={"request_id": "-"},
+            )
+            raise
 
 
 def send_notification(provider, task, config, notify_at):
@@ -261,7 +362,7 @@ def send_due_notifications_for_user(user, now=None):
     configs once, finds due tasks, then records sent/failed/skipped channels in
     a normalized result structure for API responses and scheduler logs.
     """
-    now = now or datetime.utcnow()
+    now = now or datetime.now()
 
     provider_configs = {
         item.provider: item
@@ -347,7 +448,7 @@ def send_due_notifications_for_user(user, now=None):
 
 def send_due_notifications_for_all_users(now=None):
     """Run due-notification processing for every user in the system."""
-    now = now or datetime.utcnow()
+    now = now or datetime.now()
     users = User.query.all()
 
     sent_count = 0

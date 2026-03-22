@@ -51,6 +51,7 @@ class Config(object):
 
 class TestConfig(Config):
     TESTING = True
+    LOG_LEVEL = "DEBUG"
     SECRET_KEY = "test-secret"
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
     ENABLE_SCHEDULER = False

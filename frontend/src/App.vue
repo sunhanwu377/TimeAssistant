@@ -54,6 +54,7 @@ const ui = reactive({
 const lists = ref([])
 const tasks = ref([])
 const allTasks = ref([])
+const notifyConfigs = ref([])
 const isAuthenticated = computed(() => Boolean(auth.token))
 
 function mergeTaskIntoCollection(collection, taskId, updater) {
@@ -92,6 +93,7 @@ function clearAuth() {
   lists.value = []
   tasks.value = []
   allTasks.value = []
+  notifyConfigs.value = []
   ui.selectedListId = ''
   ui.selectedTag = ''
   ui.selectedTaskId = null
@@ -132,6 +134,10 @@ async function loadAllTasks() {
   allTasks.value = await request('/api/tasks')
 }
 
+async function loadNotifyConfigs() {
+  notifyConfigs.value = await request('/api/notify-configs')
+}
+
 async function loadTasks() {
   const params = new URLSearchParams()
   if (ui.selectedTag) {
@@ -162,9 +168,47 @@ async function ensureStarterList() {
 }
 
 async function hydrateApp() {
-  await loadLists()
+  await Promise.all([loadLists(), loadNotifyConfigs()])
   await loadAllTasks()
   await loadTasks()
+}
+
+function getEnabledNotifyChannels() {
+  return notifyConfigs.value
+    .filter((item) => item?.enabled)
+    .map((item) => item.provider)
+    .filter(Boolean)
+}
+
+function prepareTaskPayload(payload, currentTask = null) {
+  const nextPayload = { ...payload }
+  const finalNotifyEnabled = typeof nextPayload.notify_enabled === 'boolean'
+    ? nextPayload.notify_enabled
+    : Boolean(currentTask?.notify_enabled)
+
+  if (!finalNotifyEnabled) {
+    if ('notify_enabled' in nextPayload) {
+      nextPayload.notify_channels = []
+    }
+    return nextPayload
+  }
+
+  const currentChannels = Array.isArray(currentTask?.notify_channels)
+    ? currentTask.notify_channels
+    : []
+  const requestedChannels = Array.isArray(nextPayload.notify_channels)
+    ? nextPayload.notify_channels
+    : currentChannels
+  const resolvedChannels = requestedChannels.length
+    ? requestedChannels
+    : getEnabledNotifyChannels()
+
+  if (!resolvedChannels.length) {
+    throw new Error('已开启提醒，但还没有可用的通知通道。请先在设置页启用 Bark。')
+  }
+
+  nextPayload.notify_channels = resolvedChannels
+  return nextPayload
 }
 
 async function handleLogin() {
@@ -211,22 +255,23 @@ async function createTask() {
   }
   ui.loading = true
   try {
+    const payload = prepareTaskPayload({
+      title: taskForm.title,
+      description: taskForm.description,
+      priority: taskForm.priority,
+      start_at: taskForm.start_at || null,
+      due_date: taskForm.due_date || null,
+      reminder_at: taskForm.reminder_at || null,
+      notify_enabled: taskForm.notify_enabled,
+      notify_offset_minutes: Number(taskForm.notify_offset_minutes || 30),
+      recurrence_rule: taskForm.recurrence_rule || null,
+      recurrence_interval: Number(taskForm.recurrence_interval || 1),
+      recurrence_end_at: taskForm.recurrence_end_at || null,
+      list_id: Number(ui.selectedListId),
+    })
     await request('/api/tasks', {
       method: 'POST',
-      body: JSON.stringify({
-        title: taskForm.title,
-        description: taskForm.description,
-        priority: taskForm.priority,
-        start_at: taskForm.start_at || null,
-        due_date: taskForm.due_date || null,
-        reminder_at: taskForm.reminder_at || null,
-        notify_enabled: taskForm.notify_enabled,
-        notify_offset_minutes: Number(taskForm.notify_offset_minutes || 30),
-        recurrence_rule: taskForm.recurrence_rule || null,
-        recurrence_interval: Number(taskForm.recurrence_interval || 1),
-        recurrence_end_at: taskForm.recurrence_end_at || null,
-        list_id: Number(ui.selectedListId),
-      }),
+      body: JSON.stringify(payload),
     })
     taskForm.title = ''
     taskForm.description = ''
@@ -257,12 +302,13 @@ async function createAdvancedTask(payload) {
   }
   ui.loading = true
   try {
+    const requestPayload = prepareTaskPayload({
+      ...payload,
+      list_id: Number(ui.selectedListId),
+    })
     await request('/api/tasks', {
       method: 'POST',
-      body: JSON.stringify({
-        ...payload,
-        list_id: Number(ui.selectedListId),
-      }),
+      body: JSON.stringify(requestPayload),
     })
     await loadLists()
     await loadAllTasks()
@@ -398,17 +444,19 @@ async function toggleTask(task) {
 async function updateTask(taskId, payload) {
   ui.loading = true
   try {
+    const currentTask = allTasks.value.find((item) => String(item.id) === String(taskId))
+    const requestPayload = prepareTaskPayload(payload, currentTask)
     tasks.value = mergeTaskIntoCollection(tasks.value, taskId, (item) => ({
       ...item,
-      ...payload,
+      ...requestPayload,
     }))
     allTasks.value = mergeTaskIntoCollection(allTasks.value, taskId, (item) => ({
       ...item,
-      ...payload,
+      ...requestPayload,
     }))
     await request(`/api/tasks/${taskId}`, {
       method: 'PATCH',
-      body: JSON.stringify(payload),
+      body: JSON.stringify(requestPayload),
     })
     await loadLists()
     await loadAllTasks()
@@ -522,7 +570,10 @@ onMounted(async () => {
   <SettingsPage
     v-else-if="ui.page === 'settings'"
     :user="auth.user"
+    :token="auth.token"
+    :lists="lists"
     @back="ui.page = 'tasks'"
+    @configs-updated="loadNotifyConfigs().catch((error) => setError(error.message))"
     @logout="logout"
   />
 

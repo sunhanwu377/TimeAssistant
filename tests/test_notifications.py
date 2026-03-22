@@ -1,4 +1,85 @@
+from datetime import datetime as real_datetime
+
 import app.services.notifications as notifications_module
+
+
+def test_send_bark_supports_basic_auth(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def read(self):
+            return b"ok"
+
+    def fake_urlopen(req, timeout=10):
+        captured["url"] = req.full_url
+        captured["auth"] = req.get_header("Authorization")
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(notifications_module, "urlopen", fake_urlopen)
+
+    task = type("Task", (), {"title": "Bark auth task"})()
+    notifications_module._send_bark(
+        task,
+        {
+            "base_url": "https://bark.example.com",
+            "device_key": "device123",
+            "username": "demo",
+            "password": "secret",
+        },
+        "hello",
+    )
+
+    assert captured["url"].startswith("https://bark.example.com/device123/?")
+    assert captured["auth"] == "Basic ZGVtbzpzZWNyZXQ="
+    assert captured["timeout"] == 10
+
+
+def test_send_bark_falls_back_to_post_after_403(monkeypatch):
+    requests = []
+
+    class FakeResponse:
+        def read(self):
+            return b"ok"
+
+    def fake_urlopen(req, timeout=10):
+        requests.append({
+            "url": req.full_url,
+            "method": req.get_method(),
+            "data": req.data,
+            "user_agent": req.get_header("User-agent"),
+            "accept": req.get_header("Accept"),
+            "content_type": req.get_header("Content-type"),
+            "timeout": timeout,
+        })
+        if len(requests) == 1:
+            raise notifications_module.HTTPError(
+                req.full_url, 403, "Forbidden", {}, None
+            )
+        return FakeResponse()
+
+    monkeypatch.setattr(notifications_module, "urlopen", fake_urlopen)
+
+    task = type("Task", (), {"title": "Bark fallback"})()
+    notifications_module._send_bark(
+        task,
+        {
+            "base_url": "https://bark.example.com",
+            "device_key": "device123",
+        },
+        "hello bark",
+    )
+
+    assert len(requests) == 2
+    assert requests[0]["method"] == "GET"
+    assert requests[0]["url"].startswith("https://bark.example.com/device123/?")
+    assert requests[0]["user_agent"] == "TimeAssistant/1.0 (+https://timeassistant.local)"
+    assert requests[0]["accept"] == "application/json, text/plain, */*"
+    assert requests[1]["method"] == "POST"
+    assert requests[1]["url"] == "https://bark.example.com/device123/"
+    assert requests[1]["content_type"] == "application/x-www-form-urlencoded"
+    assert requests[1]["data"] == b"title=Task+reminder&body=hello+bark"
+    assert requests[1]["timeout"] == 10
 
 
 def test_upsert_and_get_notify_config(client, auth_headers):
@@ -135,3 +216,74 @@ def test_task_with_notify_enabled_requires_channels_and_schedule(
         headers=auth_headers,
     )
     assert no_schedule_response.status_code == 400
+
+
+def test_process_due_notifications_uses_local_now_when_now_is_omitted(
+        client, auth_headers, default_list, monkeypatch):
+    sent = []
+
+    class FakeDateTime:
+        @staticmethod
+        def now():
+            return real_datetime.strptime(
+                "2026-03-30T08:58:00", "%Y-%m-%dT%H:%M:%S"
+            )
+
+        @staticmethod
+        def utcnow():
+            return real_datetime.strptime(
+                "2026-03-30T00:58:00", "%Y-%m-%dT%H:%M:%S"
+            )
+
+        @staticmethod
+        def strptime(*args, **kwargs):
+            return real_datetime.strptime(*args, **kwargs)
+
+    def fake_send_notification(provider, task, config, notify_at):
+        sent.append({
+            "provider": provider,
+            "task_id": task.id,
+            "notify_at": notify_at.isoformat() + "Z",
+        })
+
+    monkeypatch.setattr(notifications_module, "datetime", FakeDateTime)
+    monkeypatch.setattr(notifications_module, "send_notification",
+                        fake_send_notification)
+
+    client.put(
+        "/api/notify-configs/bark",
+        json={
+            "enabled": True,
+            "config": {
+                "base_url": "https://api.day.app",
+                "device_key": "abc123"
+            },
+        },
+        headers=auth_headers,
+    )
+
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Local notify",
+            "list_id": default_list,
+            "due_date": "2026-03-30T09:00:00",
+            "notify_enabled": True,
+            "notify_offset_minutes": 2,
+            "notify_channels": ["bark"],
+        },
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+
+    process_response = client.post(
+        "/api/notifications/process-due",
+        json={},
+        headers=auth_headers,
+    )
+
+    assert process_response.status_code == 200
+    data = process_response.get_json()
+    assert data["sent_count"] == 1
+    assert len(sent) == 1
+    assert sent[0]["provider"] == "bark"

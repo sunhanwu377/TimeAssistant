@@ -103,6 +103,8 @@ const detailForm = reactive({
   priority: 'medium',
   start_at: '',
   due_date: '',
+  notify_enabled: false,
+  notify_offset_minutes: 15,
   tags_text: '',
 })
 
@@ -371,6 +373,8 @@ function syncDetailForm(task) {
   detailForm.priority = toDisplayPriority(task?.priority || 'medium')
   detailForm.start_at = toDateTimeLocal(task?.start_at)
   detailForm.due_date = toDateTimeLocal(task?.due_date)
+  detailForm.notify_enabled = Boolean(task?.notify_enabled)
+  detailForm.notify_offset_minutes = Number(task?.notify_offset_minutes ?? 15)
   detailForm.tags_text = Array.isArray(task?.tags) ? task.tags.join(', ') : ''
 }
 
@@ -610,6 +614,9 @@ function submitDetailUpdate() {
     priority: detailForm.priority,
     start_at: detailForm.start_at || null,
     due_date: detailForm.due_date || null,
+    reminder_at: null,
+    notify_enabled: detailForm.notify_enabled,
+    notify_offset_minutes: Math.max(0, Math.min(30, Number(detailForm.notify_offset_minutes || 0))),
     tags,
   })
 }
@@ -1214,10 +1221,26 @@ onBeforeUnmount(() => {
             <span class="time-label">截止</span>
             <input v-model="detailForm.due_date" class="inline-time-input" type="datetime-local" step="60" />
           </label>
-          <div class="detail-time-row static">
+          <div class="detail-time-row">
             <span class="time-icon">⏰</span>
             <span class="time-label">提醒</span>
-            <span class="time-value">{{ formatReminderSummary(selectedTask) }}</span>
+            <div class="inline-reminder-editor">
+              <label class="inline-check">
+                <input v-model="detailForm.notify_enabled" type="checkbox" />
+                <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
+              </label>
+              <template v-if="detailForm.notify_enabled">
+                <input
+                  v-model="detailForm.notify_offset_minutes"
+                  class="inline-offset-input"
+                  type="number"
+                  min="0"
+                  max="30"
+                  step="1"
+                />
+                <span class="time-value">分钟前</span>
+              </template>
+            </div>
           </div>
           <div class="detail-time-row static">
             <span class="time-icon">🔁</span>

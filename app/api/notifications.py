@@ -58,9 +58,16 @@ def upsert_notify_config(provider):
         config = NotificationConfig(provider=provider,
                                     user_id=g.current_user.id)
         db.session.add(config)
+        merged_config = {}
+    else:
+        merged_config = dict(config.config)
 
     config.enabled = enabled
-    config.set_config(config_payload)
+    for key, value in config_payload.items():
+        if value in (None, ""):
+            continue
+        merged_config[key] = value
+    config.set_config(merged_config)
     db.session.commit()
     return jsonify(config.to_dict())
 

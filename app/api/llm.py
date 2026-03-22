@@ -44,7 +44,7 @@ def upsert_llm_config():
     if provider not in SUPPORTED_LLM_PROVIDERS:
         return jsonify({"message": "Unsupported LLM provider"}), 400
 
-    for field in ("model_name", "api_base", "api_key"):
+    for field in ("model_name", "api_base"):
         if not payload.get(field):
             return jsonify({"message": field + " is required"}), 400
 
@@ -60,6 +60,14 @@ def upsert_llm_config():
     if config is None:
         config = LLMConfig(user_id=g.current_user.id)
         db.session.add(config)
+        api_key = payload.get("api_key")
+        merged_config = {}
+    else:
+        api_key = payload.get("api_key") or config.api_key
+        merged_config = dict(config.config)
+
+    if not api_key:
+        return jsonify({"message": "api_key is required"}), 400
 
     try:
         _validate_api_base(payload["api_base"])
@@ -69,9 +77,13 @@ def upsert_llm_config():
     config.provider = provider
     config.model_name = payload["model_name"]
     config.api_base = payload["api_base"]
-    config.api_key = payload["api_key"]
+    config.api_key = api_key
     config.enabled = enabled
-    config.set_config(config_payload)
+    for key, value in config_payload.items():
+        if value in (None, ""):
+            continue
+        merged_config[key] = value
+    config.set_config(merged_config)
     db.session.commit()
     return jsonify(config.to_dict())
 
