@@ -18,6 +18,10 @@ const props = defineProps({
     type: Array,
     required: true,
   },
+  tags: {
+    type: Array,
+    default: () => [],
+  },
   selectedListId: {
     type: String,
     default: '',
@@ -83,6 +87,8 @@ const openListMenuId = ref(null)
 const openTaskMenuId = ref(null)
 const dragOverQuadrant = ref('')
 const completingTaskIds = ref([])
+const quickTagInput = ref('')
+const detailTagInput = ref('')
 const advancedForm = reactive({
   title: '',
   description: '',
@@ -102,11 +108,15 @@ const detailForm = reactive({
   title: '',
   description: '',
   priority: 'medium',
+  tags: [],
   start_at: '',
   due_date: '',
   notify_enabled: false,
   notify_offset_minutes: 15,
-  tags_text: '',
+  recurrence_rule: '',
+  recurrence_interval: 1,
+  recurrence_end_at: '',
+  recurrence_days_text: '',
 })
 const detailAutoSave = reactive({
   isSyncing: false,
@@ -188,6 +198,74 @@ function getPrioritySelectClass(priority) {
 
 function getRecurrenceLabel(rule) {
   return recurrenceOptions.find((item) => item.value === rule)?.label || '不重复'
+}
+
+function normalizeTagName(value) {
+  return String(value || '').trim().replace(/^#+/, '').toLowerCase()
+}
+
+function uniqueTags(tags) {
+  const seen = new Set()
+  const result = []
+  for (const item of Array.isArray(tags) ? tags : []) {
+    const cleaned = normalizeTagName(item)
+    if (!cleaned || seen.has(cleaned)) {
+      continue
+    }
+    seen.add(cleaned)
+    result.push(cleaned)
+  }
+  return result
+}
+
+function addTag(target, rawValue) {
+  const nextTag = normalizeTagName(rawValue)
+  if (!nextTag) {
+    return
+  }
+  target.splice(0, target.length, ...uniqueTags([...target, nextTag]))
+}
+
+function removeTag(target, tag) {
+  const normalized = normalizeTagName(tag)
+  target.splice(0, target.length, ...target.filter((item) => item !== normalized))
+}
+
+function getTagSuggestions(inputValue, selectedTags) {
+  const keyword = normalizeTagName(inputValue)
+  if (!keyword) {
+    return []
+  }
+  const selected = new Set(uniqueTags(selectedTags))
+  return props.tags
+    .filter((item) => item.name.includes(keyword) && !selected.has(item.name))
+    .slice(0, 6)
+}
+
+function getTagMeta(tagName) {
+  return props.tags.find((item) => item.name === normalizeTagName(tagName)) || null
+}
+
+function getTagStyle(tagName) {
+  const color = getTagMeta(tagName)?.color
+  if (!color) {
+    return {}
+  }
+  return {
+    '--tag-accent': color,
+    '--tag-bg': `${color}18`,
+    '--tag-border': `${color}55`,
+  }
+}
+
+function commitQuickTag() {
+  addTag(props.taskForm.tags, quickTagInput.value)
+  quickTagInput.value = ''
+}
+
+function commitDetailTag() {
+  addTag(detailForm.tags, detailTagInput.value)
+  detailTagInput.value = ''
 }
 
 function formatDate(dateText) {
@@ -384,11 +462,16 @@ function syncDetailForm(task) {
   detailForm.title = task?.title || ''
   detailForm.description = task?.description || ''
   detailForm.priority = toDisplayPriority(task?.priority || 'medium')
+  detailForm.tags = Array.isArray(task?.tags) ? [...task.tags] : []
   detailForm.start_at = toDateTimeLocal(task?.start_at)
   detailForm.due_date = toDateTimeLocal(task?.due_date)
   detailForm.notify_enabled = Boolean(task?.notify_enabled)
   detailForm.notify_offset_minutes = Number(task?.notify_offset_minutes ?? 15)
-  detailForm.tags_text = Array.isArray(task?.tags) ? task.tags.join(', ') : ''
+  detailForm.recurrence_rule = task?.recurrence_rule || ''
+  detailForm.recurrence_interval = Number(task?.recurrence_interval || 1)
+  detailForm.recurrence_end_at = toDateTimeLocal(task?.recurrence_end_at)
+  detailForm.recurrence_days_text = Array.isArray(task?.recurrence_days) ? task.recurrence_days.join(', ') : ''
+  detailTagInput.value = ''
   detailAutoSave.lastSnapshot = task ? buildDetailSnapshot() : ''
   window.setTimeout(() => {
     detailAutoSave.isSyncing = false
@@ -422,16 +505,17 @@ const allTags = computed(() => {
   const counts = new Map()
   for (const task of props.allTasks) {
     for (const tag of Array.isArray(task.tags) ? task.tags : []) {
-      const key = String(tag).trim()
+      const key = normalizeTagName(tag)
       if (!key) {
         continue
       }
       counts.set(key, (counts.get(key) || 0) + 1)
     }
   }
-  return Array.from(counts.entries())
-    .sort((a, b) => a[0].localeCompare(b[0], 'zh-Hans-CN'))
-    .map(([name, count]) => ({ name, count }))
+  return props.tags.map((tag) => ({
+    ...tag,
+    count: counts.get(tag.name) || 0,
+  }))
 })
 
 const pendingTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
@@ -566,7 +650,11 @@ watch(
     detailForm.due_date,
     detailForm.notify_enabled,
     detailForm.notify_offset_minutes,
-    detailForm.tags_text,
+    detailForm.recurrence_rule,
+    detailForm.recurrence_interval,
+    detailForm.recurrence_end_at,
+    detailForm.recurrence_days_text,
+    JSON.stringify(detailForm.tags),
   ],
   () => {
     if (!selectedTask.value || detailAutoSave.isSyncing) {
@@ -672,12 +760,16 @@ function handleToggleTask(task) {
 }
 
 function buildDetailPayload() {
-  const tags = detailForm.tags_text
+  const tags = uniqueTags(detailForm.tags)
+
+  const recurrenceDays = detailForm.recurrence_days_text
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
+    .map((item) => Number(item))
+    .filter((item) => Number.isInteger(item) && item >= 0 && item <= 6)
 
-  return {
+  const payload = {
     title: detailForm.title,
     description: detailForm.description || null,
     priority: detailForm.priority,
@@ -688,6 +780,21 @@ function buildDetailPayload() {
     notify_offset_minutes: Math.max(0, Math.min(30, Number(detailForm.notify_offset_minutes || 0))),
     tags,
   }
+
+  if (detailForm.recurrence_rule) {
+    payload.recurrence_rule = detailForm.recurrence_rule
+    payload.recurrence_interval = Math.max(1, Number(detailForm.recurrence_interval || 1))
+    if (detailForm.recurrence_end_at) {
+      payload.recurrence_end_at = detailForm.recurrence_end_at
+    }
+    if (detailForm.recurrence_rule === 'weekly' && recurrenceDays.length) {
+      payload.recurrence_days = recurrenceDays
+    }
+  } else {
+    payload.recurrence_rule = null
+  }
+
+  return payload
 }
 
 function buildDetailSnapshot() {
@@ -853,6 +960,7 @@ onBeforeUnmount(() => {
             :key="tag.name"
             type="button"
             class="tag-filter"
+            :style="getTagStyle(tag.name)"
             :class="{ active: selectedTag === tag.name }"
             @click="currentView = 'list'; emit('select-tag', tag.name)"
           >
@@ -925,15 +1033,22 @@ onBeforeUnmount(() => {
           >
             <span>🔁</span> 重复
           </button>
+          <button
+            type="button"
+            class="tool-chip"
+            :class="{ active: openQuickPanel === 'tags' || (taskForm.tags && taskForm.tags.length) }"
+            @click="toggleQuickPanel('tags')"
+          >
+            <span>#</span> 标签
+          </button>
           <label class="priority-select-wrap">
-            <span class="priority-select-label">优先级</span>
             <select
               v-model="taskForm.priority"
               class="priority-select compact-select"
               :class="getPrioritySelectClass(taskForm.priority)"
             >
               <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
-                {{ option.label }}
+                {{ option.label }}优先级
               </option>
             </select>
           </label>
@@ -941,13 +1056,13 @@ onBeforeUnmount(() => {
 
         <div v-if="openQuickPanel" class="composer-panel">
           <template v-if="openQuickPanel === 'schedule'">
-            <div class="mini-grid">
-              <label class="mini-field">
-                <span>开始时间</span>
+            <div class="schedule-row">
+              <label class="mini-field schedule-mini-field">
+                <span>开始</span>
                 <input v-model="taskForm.start_at" type="datetime-local" />
               </label>
-              <label class="mini-field">
-                <span>截止时间</span>
+              <label class="mini-field schedule-mini-field">
+                <span>截止</span>
                 <input v-model="taskForm.due_date" type="datetime-local" />
               </label>
             </div>
@@ -974,28 +1089,70 @@ onBeforeUnmount(() => {
           </template>
 
           <template v-else-if="openQuickPanel === 'repeat'">
-            <div class="pill-group">
-              <button
-                v-for="option in recurrenceOptions"
-                :key="option.value || 'none'"
-                type="button"
-                class="pill-button"
-                :class="{ active: taskForm.recurrence_rule === option.value }"
-                @click="taskForm.recurrence_rule = option.value"
-              >
-                <span>{{ option.icon }}</span>
-                <span>{{ option.label }}</span>
-              </button>
+            <div class="quick-repeat-panel">
+              <div class="repeat-row">
+                <div class="repeat-strip">
+                  <button
+                    v-for="option in recurrenceOptions"
+                    :key="option.value || 'none'"
+                    type="button"
+                    class="repeat-chip"
+                    :class="{ active: taskForm.recurrence_rule === option.value }"
+                    @click="taskForm.recurrence_rule = option.value"
+                  >
+                    <span>{{ option.label }}</span>
+                  </button>
+                </div>
+                <div v-if="taskForm.recurrence_rule" class="repeat-advanced-inline">
+                  <label class="mini-field repeat-mini-field">
+                    <span>间隔</span>
+                    <input v-model="taskForm.recurrence_interval" type="number" min="1" step="1" />
+                  </label>
+                  <label class="mini-field repeat-mini-field">
+                    <span>截止</span>
+                    <input v-model="taskForm.recurrence_end_at" type="datetime-local" />
+                  </label>
+                </div>
+              </div>
             </div>
-            <div class="mini-grid">
-              <label class="mini-field">
-                <span>重复间隔</span>
-                <input v-model="taskForm.recurrence_interval" type="number" min="1" />
-              </label>
-              <label class="mini-field">
-                <span>截止重复</span>
-                <input v-model="taskForm.recurrence_end_at" type="datetime-local" />
-              </label>
+          </template>
+
+          <template v-else-if="openQuickPanel === 'tags'">
+            <div class="tag-editor">
+              <div v-if="taskForm.tags && taskForm.tags.length" class="tag-chip-list">
+                <button
+                  v-for="tag in taskForm.tags"
+                  :key="`quick-${tag}`"
+                  type="button"
+                  class="tag-chip editable"
+                  :style="getTagStyle(tag)"
+                  @click="removeTag(taskForm.tags, tag)"
+                >
+                  <span>#{{ tag }}</span>
+                  <strong>×</strong>
+                </button>
+              </div>
+              <div class="tag-input-wrap">
+                <input
+                  v-model="quickTagInput"
+                  class="tag-input"
+                  type="text"
+                  placeholder="输入标签后回车，例如 work"
+                  @keydown.enter.prevent="commitQuickTag"
+                />
+                <div v-if="getTagSuggestions(quickTagInput, taskForm.tags).length" class="tag-suggestion-menu">
+                  <button
+                    v-for="tag in getTagSuggestions(quickTagInput, taskForm.tags)"
+                    :key="`quick-suggest-${tag.name}`"
+                    type="button"
+                    class="tag-suggestion-item"
+                    :style="getTagStyle(tag.name)"
+                    @click="addTag(taskForm.tags, tag.name); quickTagInput = ''"
+                  >
+                    #{{ tag.name }}
+                  </button>
+                </div>
+              </div>
             </div>
           </template>
         </div>
@@ -1276,14 +1433,13 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="detail-block">
-          <span class="detail-label">优先级</span>
           <select
             v-model="detailForm.priority"
             class="priority-select"
             :class="getPrioritySelectClass(detailForm.priority)"
           >
             <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
-              {{ option.label }}
+              {{ option.label }}优先级
             </option>
           </select>
         </div>
@@ -1320,16 +1476,80 @@ onBeforeUnmount(() => {
               </template>
             </div>
           </div>
-          <div class="detail-time-row static">
+          <div class="detail-time-row static detail-repeat-row">
             <span class="time-icon">🔁</span>
             <span class="time-label">重复</span>
-            <span class="time-value">{{ getRecurrenceLabel(selectedTask.recurrence_rule) }}</span>
+            <div class="detail-repeat-stack">
+              <div class="detail-repeat-topline">
+                <select v-model="detailForm.recurrence_rule" class="repeat-select">
+                  <option v-for="option in recurrenceOptions" :key="option.value || 'none'" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </select>
+              </div>
+              <template v-if="detailForm.recurrence_rule">
+                <div class="detail-repeat-editor">
+                  <label class="repeat-inline-field">
+                    <span>间隔</span>
+                    <input v-model="detailForm.recurrence_interval" type="number" min="1" step="1" />
+                  </label>
+                  <label class="repeat-inline-field repeat-end-field">
+                    <span>截止时间</span>
+                    <input v-model="detailForm.recurrence_end_at" type="datetime-local" />
+                  </label>
+                  <label v-if="detailForm.recurrence_rule === 'weekly'" class="repeat-inline-field repeat-days-field">
+                    <span>重复日</span>
+                    <input
+                      v-model="detailForm.recurrence_days_text"
+                      class="repeat-days-input"
+                      type="text"
+                      placeholder="输入 1,3,5 表示周一/三/五"
+                    />
+                  </label>
+                </div>
+              </template>
+            </div>
           </div>
         </div>
 
         <div class="detail-block">
           <span class="detail-label">标签</span>
-          <input v-model="detailForm.tags_text" type="text" placeholder="多个标签用逗号分隔" />
+          <div class="tag-editor detail-tag-editor">
+            <div v-if="detailForm.tags.length" class="tag-chip-list">
+                <button
+                  v-for="tag in detailForm.tags"
+                  :key="`detail-${tag}`"
+                  type="button"
+                  class="tag-chip editable"
+                  :style="getTagStyle(tag)"
+                  @click="removeTag(detailForm.tags, tag)"
+                >
+                <span>#{{ tag }}</span>
+                <strong>×</strong>
+              </button>
+            </div>
+            <div class="tag-input-wrap">
+              <input
+                v-model="detailTagInput"
+                class="tag-input"
+                type="text"
+                placeholder="输入标签后回车"
+                @keydown.enter.prevent="commitDetailTag"
+              />
+              <div v-if="getTagSuggestions(detailTagInput, detailForm.tags).length" class="tag-suggestion-menu">
+                <button
+                  v-for="tag in getTagSuggestions(detailTagInput, detailForm.tags)"
+                  :key="`detail-suggest-${tag.name}`"
+                  type="button"
+                  class="tag-suggestion-item"
+                  :style="getTagStyle(tag.name)"
+                  @click="addTag(detailForm.tags, tag.name); detailTagInput = ''"
+                >
+                  #{{ tag.name }}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </template>
 

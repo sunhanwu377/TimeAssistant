@@ -28,6 +28,32 @@ def test_create_task(client, auth_headers, default_list):
     assert sorted(tag_names) == ["important", "work"]
 
 
+def test_create_task_extracts_inline_tags_from_title(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Finish report #work #urgent",
+            "list_id": default_list,
+            "tags": ["manual"],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["title"] == "Finish report"
+    assert sorted(data["tags"]) == ["manual", "urgent", "work"]
+
+    tag_response = client.get("/api/tags", headers=auth_headers)
+    tag_colors = {
+        item["name"]: item["color"]
+        for item in tag_response.get_json()
+    }
+    assert tag_colors["work"]
+    assert tag_colors["urgent"]
+
+
 def test_create_task_supports_recurrence_fields(
         client, auth_headers, default_list):
     response = client.post(
@@ -479,6 +505,36 @@ def test_create_task_from_natural_language(client, auth_headers, default_list,
     assert data["task"]["start_at"].startswith("2026-03-22T15:00:00")
     assert data["task"]["due_date"].startswith("2026-03-22T15:00:00")
     assert data["task"]["notify_at"].startswith("2026-03-22T14:30:00")
+
+
+def test_create_task_from_natural_language_extracts_inline_tags(
+        client, auth_headers, default_list, monkeypatch):
+    from datetime import datetime
+
+    monkeypatch.setattr(
+        "app.api.tasks.parse_natural_language_task",
+        lambda text: {
+            "title": "代码开发 #work #backend",
+            "scheduled_at": datetime(2026, 3, 22, 15, 0, 0),
+            "source_text": text,
+            "tags": ["parsed"],
+        },
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language",
+        json={
+            "text": "今天下午三点完成代码开发 #work #backend",
+            "list_id": default_list,
+            "tags": ["manual"],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["task"]["title"] == "代码开发"
+    assert sorted(data["task"]["tags"]) == ["backend", "manual", "parsed", "work"]
 
 
 def test_natural_language_requires_parseable_time(client, auth_headers,

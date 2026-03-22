@@ -26,6 +26,7 @@ const taskForm = reactive({
   title: '',
   description: '',
   priority: 'medium',
+  tags: [],
   start_at: '',
   due_date: '',
   reminder_at: '',
@@ -51,6 +52,7 @@ const ui = reactive({
 const lists = ref([])
 const tasks = ref([])
 const allTasks = ref([])
+const tagCatalog = ref([])
 const notifyConfigs = ref([])
 const isAuthenticated = computed(() => Boolean(auth.token))
 
@@ -91,6 +93,7 @@ function clearAuth() {
   tasks.value = []
   allTasks.value = []
   notifyConfigs.value = []
+  tagCatalog.value = []
   ui.selectedListId = ''
   ui.selectedTag = ''
   ui.selectedTaskId = null
@@ -133,6 +136,10 @@ async function loadAllTasks() {
   allTasks.value = await request('/api/tasks')
 }
 
+async function loadTagCatalog() {
+  tagCatalog.value = await request('/api/tags')
+}
+
 async function loadNotifyConfigs() {
   notifyConfigs.value = await request('/api/notify-configs')
 }
@@ -169,7 +176,7 @@ async function ensureStarterList() {
 }
 
 async function hydrateApp() {
-  await Promise.all([loadLists(), loadNotifyConfigs()])
+  await Promise.all([loadLists(), loadNotifyConfigs(), loadTagCatalog()])
   await loadAllTasks()
   await loadTasks()
 }
@@ -260,16 +267,21 @@ async function createTask() {
       title: taskForm.title,
       description: taskForm.description,
       priority: taskForm.priority,
+      tags: taskForm.tags,
       start_at: taskForm.start_at || null,
       due_date: taskForm.due_date || null,
       reminder_at: taskForm.reminder_at || null,
       notify_enabled: taskForm.notify_enabled,
       notify_offset_minutes: Number(taskForm.notify_offset_minutes || 30),
-      recurrence_rule: taskForm.recurrence_rule || null,
-      recurrence_interval: Number(taskForm.recurrence_interval || 1),
-      recurrence_end_at: taskForm.recurrence_end_at || null,
       list_id: Number(ui.selectedListId),
     })
+    if (taskForm.recurrence_rule) {
+      payload.recurrence_rule = taskForm.recurrence_rule
+      payload.recurrence_interval = Number(taskForm.recurrence_interval || 1)
+      if (taskForm.recurrence_end_at) {
+        payload.recurrence_end_at = taskForm.recurrence_end_at
+      }
+    }
     try {
       await request('/api/tasks/natural-language', {
         method: 'POST',
@@ -278,6 +290,7 @@ async function createTask() {
           list_id: Number(ui.selectedListId),
           description: payload.description,
           priority: payload.priority,
+          tags: payload.tags,
           reminder_at: payload.reminder_at,
           notify_enabled: payload.notify_enabled,
           notify_offset_minutes: payload.notify_offset_minutes,
@@ -301,6 +314,7 @@ async function createTask() {
     taskForm.title = ''
     taskForm.description = ''
     taskForm.priority = 'medium'
+    taskForm.tags = []
     taskForm.start_at = ''
     taskForm.due_date = ''
     taskForm.reminder_at = ''
@@ -310,6 +324,7 @@ async function createTask() {
     taskForm.recurrence_interval = 1
     taskForm.recurrence_end_at = ''
     await loadLists()
+    await loadTagCatalog()
     await loadAllTasks()
     await loadTasks()
   } catch (error) {
@@ -335,6 +350,7 @@ async function createAdvancedTask(payload) {
       body: JSON.stringify(requestPayload),
     })
     await loadLists()
+    await loadTagCatalog()
     await loadAllTasks()
     await loadTasks()
     setMessage('完整任务已创建')
@@ -376,6 +392,7 @@ async function updateList(listId, payload) {
       body: JSON.stringify(payload),
     })
     await loadLists()
+    await loadTagCatalog()
     await loadAllTasks()
     setMessage('清单已更新')
   } catch (error) {
@@ -398,6 +415,7 @@ async function deleteList(listId) {
       ui.selectedTaskId = null
     }
     await loadLists()
+    await loadTagCatalog()
     await loadAllTasks()
     await loadTasks()
     setMessage('清单已删除')
@@ -427,6 +445,7 @@ async function toggleTask(task) {
       body: JSON.stringify({}),
     })
     await loadLists()
+    await loadTagCatalog()
     await loadAllTasks()
     await loadTasks()
     setMessage(task.status === 'completed' ? '任务已重开' : '任务已完成')
@@ -455,6 +474,7 @@ async function updateTask(taskId, payload) {
       body: JSON.stringify(requestPayload),
     })
     await loadLists()
+    await loadTagCatalog()
     await loadAllTasks()
     await loadTasks()
     setMessage('任务已更新')
@@ -478,6 +498,7 @@ async function deleteTask(taskId) {
       ui.selectedTaskId = null
     }
     await loadLists()
+    await loadTagCatalog()
     await loadAllTasks()
     await loadTasks()
     setMessage('任务已删除')
@@ -506,6 +527,7 @@ async function togglePinTask(task) {
       }),
     })
     await loadLists()
+    await loadTagCatalog()
     await loadAllTasks()
     await loadTasks()
     setMessage(task.is_pinned ? '已取消置顶' : '任务已置顶')
@@ -588,6 +610,7 @@ onMounted(async () => {
     :lists="lists"
     :tasks="tasks"
     :all-tasks="allTasks"
+    :tags="tagCatalog"
     :selected-list-id="ui.selectedListId"
     :selected-task-id="ui.selectedTaskId"
     :selected-tag="ui.selectedTag"

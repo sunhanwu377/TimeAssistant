@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 from sqlalchemy import case
@@ -40,6 +41,8 @@ PRIORITY_SORT_WEIGHTS = {
     "low": 2,
     "q4": 1,
 }
+
+INLINE_TAG_PATTERN = re.compile(r"#([^\s#]+)")
 
 
 def get_priority_error_message():
@@ -100,6 +103,30 @@ def parse_tags(value):
             normalized.append(cleaned)
             seen.add(cleaned)
     return normalized
+
+
+def extract_inline_tags(text):
+    """Extract `#tag` fragments from free text and return cleaned text."""
+    if not isinstance(text, str):
+        return text, []
+
+    raw_tags = INLINE_TAG_PATTERN.findall(text)
+    tags = parse_tags(raw_tags)
+    cleaned_text = INLINE_TAG_PATTERN.sub("", text)
+    cleaned_text = re.sub(r"\s{2,}", " ", cleaned_text).strip()
+    return cleaned_text, tags
+
+
+def merge_tag_lists(*tag_groups):
+    """Merge multiple tag lists while preserving order and uniqueness."""
+    merged = []
+    seen = set()
+    for group in tag_groups:
+        for tag in parse_tags(group):
+            if tag not in seen:
+                merged.append(tag)
+                seen.add(tag)
+    return merged
 
 
 def parse_notify_channels(value):

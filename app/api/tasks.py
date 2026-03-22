@@ -12,8 +12,10 @@ from app.services.tasks import (
     build_next_recurring_task,
     build_task_search_query,
     apply_task_payload,
+    extract_inline_tags,
     get_user_list,
     get_user_task,
+    merge_tag_lists,
     move_task_within_list,
     next_sort_order,
     resequence_list,
@@ -98,6 +100,10 @@ def get_calendar_view():
 def create_task():
     """Create a task from a JSON payload."""
     payload = request.get_json(silent=True) or {}
+    if "title" in payload:
+        payload["title"], inline_tags = extract_inline_tags(payload["title"])
+        if inline_tags or "tags" in payload:
+            payload["tags"] = merge_tag_lists(inline_tags, payload.get("tags"))
     task = Task(user_id=g.current_user.id)
 
     error = apply_task_payload(g.current_user.id, task, payload, partial=False)
@@ -153,6 +159,12 @@ def create_task_from_natural_language():
     for field in optional_fields:
         if field in payload:
             task_payload[field] = payload[field]
+
+    parsed_tags = parsed.get("tags", [])
+    task_payload["title"], inline_tags = extract_inline_tags(task_payload["title"])
+    merged_tags = merge_tag_lists(parsed_tags, inline_tags, task_payload.get("tags"))
+    if merged_tags:
+        task_payload["tags"] = merged_tags
 
     task = Task(user_id=g.current_user.id)
     error = apply_task_payload(

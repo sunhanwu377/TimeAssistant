@@ -3,6 +3,7 @@ from flask import Blueprint, g, jsonify, request
 from app.common.auth import jwt_required
 from app.extensions import db
 from app.models import Tag
+from app.services.tasks.helpers import get_tag_color
 
 tags_bp = Blueprint("tags", __name__)
 
@@ -20,6 +21,13 @@ def list_tags():
         like_pattern = "%" + keyword.strip().lower() + "%"
         query = query.filter(Tag.name.ilike(like_pattern))
     tags = query.order_by(Tag.name.asc()).all()
+    updated = False
+    for tag in tags:
+        if not tag.color:
+            tag.color = get_tag_color(tag.name)
+            updated = True
+    if updated:
+        db.session.commit()
     return jsonify([tag.to_dict() for tag in tags])
 
 
@@ -39,7 +47,7 @@ def create_tag():
 
     tag = Tag(
         name=normalized_name,
-        color=payload.get("color"),
+        color=payload.get("color") or get_tag_color(normalized_name),
         user_id=g.current_user.id,
     )
     db.session.add(tag)

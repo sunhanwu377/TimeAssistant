@@ -45,3 +45,11 @@ def test_parse_natural_language_supports_fully_spaced_time_phrase():
 
     assert result["title"] == "测试"
     assert result["scheduled_at"] == datetime(2026, 3, 22, 2, 15, 0)
+
+
+def test_parse_natural_language_extracts_inline_tags():
+    result = parse_natural_language_task("今天下午三点完成代码开发 #Work #后端",
+                                         now=datetime(2026, 3, 22, 10, 0, 0))
+
+    assert result["title"] == "代码开发"
+    assert result["tags"] == ["work", "后端"]

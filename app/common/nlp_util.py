@@ -60,9 +60,21 @@ class NLPUtil(object):
         return total
 
     @staticmethod
+    def _extract_inline_tags(text):
+        tags = []
+        seen = set()
+        for raw_tag in re.findall(r"#([^\s#]+)", text or ""):
+            cleaned = raw_tag.strip().lower()
+            if cleaned and cleaned not in seen:
+                tags.append(cleaned)
+                seen.add(cleaned)
+        return tags
+
+    @staticmethod
     def _clean_task_title(text, time_text):
         """Remove the time fragment and common helper verbs from task text."""
         title = text.replace(time_text, "", 1).strip()
+        title = re.sub(r"#([^\s#]+)", "", title)
         title = re.sub(r"\s+", "", title)
         title = re.sub(r"^(在|于|完成|提醒|去|要)", "", title)
         title = re.sub(r"(完成|提醒|去|要)$", "", title)
@@ -199,6 +211,9 @@ class NLPUtil(object):
             "source_text": normalized,
             "time_text": time_text,
         }
+        tags = cls._extract_inline_tags(normalized)
+        if tags:
+            result["tags"] = tags
 
         if "每周" in normalized:
             result["recurrence_rule"] = "weekly"
