@@ -56,6 +56,19 @@ const tasks = ref([])
 const allTasks = ref([])
 const isAuthenticated = computed(() => Boolean(auth.token))
 
+function mergeTaskIntoCollection(collection, taskId, updater) {
+  return collection.map((item) => {
+    if (String(item.id) !== String(taskId)) {
+      return item
+    }
+    return updater(item)
+  })
+}
+
+function removeTaskFromCollection(collection, taskId) {
+  return collection.filter((item) => String(item.id) !== String(taskId))
+}
+
 function setMessage(message) {
   ui.message = message
   ui.error = ''
@@ -356,6 +369,14 @@ async function deleteList(listId) {
 async function toggleTask(task) {
   ui.loading = true
   try {
+    tasks.value = mergeTaskIntoCollection(tasks.value, task.id, (item) => ({
+      ...item,
+      status: task.status === 'completed' ? 'pending' : 'completed',
+    }))
+    allTasks.value = mergeTaskIntoCollection(allTasks.value, task.id, (item) => ({
+      ...item,
+      status: task.status === 'completed' ? 'pending' : 'completed',
+    }))
     const endpoint = task.status === 'completed'
       ? `/api/tasks/${task.id}/reopen`
       : `/api/tasks/${task.id}/complete`
@@ -377,6 +398,14 @@ async function toggleTask(task) {
 async function updateTask(taskId, payload) {
   ui.loading = true
   try {
+    tasks.value = mergeTaskIntoCollection(tasks.value, taskId, (item) => ({
+      ...item,
+      ...payload,
+    }))
+    allTasks.value = mergeTaskIntoCollection(allTasks.value, taskId, (item) => ({
+      ...item,
+      ...payload,
+    }))
     await request(`/api/tasks/${taskId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -395,6 +424,8 @@ async function updateTask(taskId, payload) {
 async function deleteTask(taskId) {
   ui.loading = true
   try {
+    tasks.value = removeTaskFromCollection(tasks.value, taskId)
+    allTasks.value = removeTaskFromCollection(allTasks.value, taskId)
     await request(`/api/tasks/${taskId}`, {
       method: 'DELETE',
       body: JSON.stringify({}),
@@ -416,6 +447,14 @@ async function deleteTask(taskId) {
 async function togglePinTask(task) {
   ui.loading = true
   try {
+    tasks.value = mergeTaskIntoCollection(tasks.value, task.id, (item) => ({
+      ...item,
+      is_pinned: !task.is_pinned,
+    }))
+    allTasks.value = mergeTaskIntoCollection(allTasks.value, task.id, (item) => ({
+      ...item,
+      is_pinned: !task.is_pinned,
+    }))
     await request(`/api/tasks/${task.id}`, {
       method: 'PATCH',
       body: JSON.stringify({

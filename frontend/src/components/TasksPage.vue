@@ -72,6 +72,8 @@ const emit = defineEmits([
 ])
 
 const currentView = ref('list')
+const calendarMode = ref('log')
+const calendarAnchor = ref(new Date())
 const advancedModalOpen = ref(false)
 const sidebarWidth = ref(210)
 const detailWidth = ref(300)
@@ -101,7 +103,6 @@ const detailForm = reactive({
   priority: 'medium',
   start_at: '',
   due_date: '',
-  reminder_at: '',
   tags_text: '',
 })
 
@@ -131,6 +132,14 @@ const reminderPresets = [
   { label: '提前 15 分钟', minutes: 15 },
   { label: '提前 30 分钟', minutes: 30 },
   { label: '提前 1 小时', minutes: 60 },
+]
+
+const calendarModeOptions = [
+  { value: 'log', label: '日志' },
+  { value: 'month', label: '月' },
+  { value: 'week', label: '周' },
+  { value: 'three-day', label: '三日' },
+  { value: 'day', label: '日' },
 ]
 
 function normalizeQuadrant(priority) {
@@ -174,11 +183,77 @@ function formatDate(dateText) {
   return String(dateText).split('T')[0]
 }
 
+function formatDateLabel(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return value
+  }
+  return date.toLocaleDateString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    weekday: 'short',
+  })
+}
+
+function formatMonthLabel(value) {
+  const date = new Date(value)
+  return date.toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+  })
+}
+
+function formatDateTimeShort(dateText) {
+  if (!dateText) {
+    return ''
+  }
+  const date = new Date(dateText)
+  if (Number.isNaN(date.getTime())) {
+    return formatDate(dateText)
+  }
+  return date.toLocaleString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 function toDateTimeLocal(dateText) {
   if (!dateText || dateText === '-') {
     return ''
   }
   return String(dateText).replace('Z', '').slice(0, 16)
+}
+
+function toDateKey(date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+function addDays(base, offset) {
+  const date = new Date(base)
+  date.setDate(date.getDate() + offset)
+  return date
+}
+
+function startOfWeek(base) {
+  const date = new Date(base)
+  const day = date.getDay()
+  const diff = day === 0 ? -6 : 1 - day
+  return addDays(date, diff)
+}
+
+function startOfMonthGrid(base) {
+  const date = new Date(base.getFullYear(), base.getMonth(), 1)
+  return startOfWeek(date)
+}
+
+function getTaskCalendarSource(task) {
+  return task.start_at || task.due_date || task.reminder_at || null
 }
 
 function resetAdvancedForm() {
@@ -296,8 +371,26 @@ function syncDetailForm(task) {
   detailForm.priority = toDisplayPriority(task?.priority || 'medium')
   detailForm.start_at = toDateTimeLocal(task?.start_at)
   detailForm.due_date = toDateTimeLocal(task?.due_date)
-  detailForm.reminder_at = toDateTimeLocal(task?.reminder_at)
   detailForm.tags_text = Array.isArray(task?.tags) ? task.tags.join(', ') : ''
+}
+
+function formatReminderSummary(task) {
+  if (!task?.notify_enabled && !task?.reminder_at) {
+    return '不提醒'
+  }
+
+  if (typeof task?.notify_offset_minutes === 'number') {
+    const minutes = task.notify_offset_minutes
+    if (minutes === 0) {
+      return '任务时间到时提醒'
+    }
+    if (minutes % 60 === 0) {
+      return `任务时间前 ${minutes / 60} 小时提醒`
+    }
+    return `任务时间前 ${minutes} 分钟提醒`
+  }
+
+  return task?.reminder_at ? formatDateTimeShort(task.reminder_at) : '不提醒'
 }
 
 const selectedList = computed(() => {
@@ -344,7 +437,90 @@ const boardTitle = computed(() => {
   if (props.selectedTag) {
     return `#${props.selectedTag}`
   }
-  return currentView.value === 'quadrant' ? '四象限' : (selectedList.value?.name || '所有')
+  if (currentView.value === 'quadrant') {
+    return '四象限'
+  }
+  if (currentView.value === 'calendar') {
+    return '日历'
+  }
+  return selectedList.value?.name || '所有'
+})
+
+const scheduledTasks = computed(() => {
+  return props.tasks
+    .filter((task) => Boolean(getTaskCalendarSource(task)))
+    .map((task) => ({
+      ...task,
+      calendarDate: formatDate(getTaskCalendarSource(task)),
+    }))
+    .sort((a, b) => String(getTaskCalendarSource(a)).localeCompare(String(getTaskCalendarSource(b))))
+})
+
+const unscheduledTasks = computed(() => props.tasks.filter((task) => !getTaskCalendarSource(task)))
+
+const calendarHeaderLabel = computed(() => {
+  if (calendarMode.value === 'month') {
+    return formatMonthLabel(calendarAnchor.value)
+  }
+  if (calendarMode.value === 'week') {
+    const start = startOfWeek(calendarAnchor.value)
+    const end = addDays(start, 6)
+    return `${formatDateLabel(toDateKey(start))} - ${formatDateLabel(toDateKey(end))}`
+  }
+  if (calendarMode.value === 'three-day') {
+    const end = addDays(calendarAnchor.value, 2)
+    return `${formatDateLabel(toDateKey(calendarAnchor.value))} - ${formatDateLabel(toDateKey(end))}`
+  }
+  if (calendarMode.value === 'day') {
+    return formatDateLabel(toDateKey(calendarAnchor.value))
+  }
+  return '按时间顺序查看'
+})
+
+const visibleCalendarDays = computed(() => {
+  if (calendarMode.value === 'log') {
+    return []
+  }
+
+  let start
+  let count
+  if (calendarMode.value === 'month') {
+    start = startOfMonthGrid(calendarAnchor.value)
+    count = 42
+  } else if (calendarMode.value === 'week') {
+    start = startOfWeek(calendarAnchor.value)
+    count = 7
+  } else if (calendarMode.value === 'three-day') {
+    start = new Date(calendarAnchor.value)
+    count = 3
+  } else {
+    start = new Date(calendarAnchor.value)
+    count = 1
+  }
+
+  return Array.from({ length: count }, (_, index) => {
+    const date = addDays(start, index)
+    const key = toDateKey(date)
+    return {
+      key,
+      date,
+      tasks: scheduledTasks.value.filter((task) => task.calendarDate === key),
+      isCurrentMonth: date.getMonth() === calendarAnchor.value.getMonth(),
+      isToday: key === toDateKey(new Date()),
+    }
+  })
+})
+
+const logGroups = computed(() => {
+  const groups = new Map()
+  for (const task of [...scheduledTasks.value].sort((a, b) => String(getTaskCalendarSource(b)).localeCompare(String(getTaskCalendarSource(a))))) {
+    const key = task.calendarDate
+    if (!groups.has(key)) {
+      groups.set(key, [])
+    }
+    groups.get(key).push(task)
+  }
+  return Array.from(groups.entries()).map(([date, items]) => ({ date, items }))
 })
 
 watch(selectedTask, (task) => {
@@ -434,7 +610,6 @@ function submitDetailUpdate() {
     priority: detailForm.priority,
     start_at: detailForm.start_at || null,
     due_date: detailForm.due_date || null,
-    reminder_at: detailForm.reminder_at || null,
     tags,
   })
 }
@@ -458,6 +633,19 @@ function onQuadrantDrop(quadrantKey, event) {
     return
   }
   emit('update-task', taskId, { priority: quadrantKey })
+}
+
+function navigateCalendar(step) {
+  if (calendarMode.value === 'month') {
+    calendarAnchor.value = new Date(calendarAnchor.value.getFullYear(), calendarAnchor.value.getMonth() + step, 1)
+    return
+  }
+  const offset = calendarMode.value === 'week' ? 7 : calendarMode.value === 'three-day' ? 3 : 1
+  calendarAnchor.value = addDays(calendarAnchor.value, step * offset)
+}
+
+function resetCalendarToToday() {
+  calendarAnchor.value = new Date()
 }
 
 onBeforeUnmount(() => {
@@ -510,6 +698,15 @@ onBeforeUnmount(() => {
         >
           <span>四象限</span>
           <strong>{{ tasks.length }}</strong>
+        </button>
+        <button
+          type="button"
+          class="smart-item"
+          :class="{ active: currentView === 'calendar' }"
+          @click="currentView = 'calendar'; emit('select-tag', '')"
+        >
+          <span>日历</span>
+          <strong>{{ scheduledTasks.length }}</strong>
         </button>
       </div>
 
@@ -571,16 +768,16 @@ onBeforeUnmount(() => {
           <div class="view-switch">
             <button type="button" :class="{ active: currentView === 'list' }" @click="currentView = 'list'">列表</button>
             <button type="button" :class="{ active: currentView === 'quadrant' }" @click="currentView = 'quadrant'">四象限</button>
+            <button type="button" :class="{ active: currentView === 'calendar' }" @click="currentView = 'calendar'">日历</button>
           </div>
-          <button type="button" class="ghost-button compact" @click="emit('open-settings')">配置</button>
         </div>
       </header>
 
       <div class="quick-entry composer-card">
         <form class="quick-form" @submit.prevent="emit('create-task')">
           <input v-model="taskForm.title" type="text" placeholder="添加任务，例如：整理本周计划" />
-          <button class="primary-button compact-button" :disabled="loading || !taskForm.title">添加</button>
-          <button type="button" class="ghost-button compact" @click="openAdvancedModal">完整创建</button>
+          <button class="primary-button compact-button small-add-button" :disabled="loading || !taskForm.title">添加</button>
+          <button type="button" class="ghost-button compact full-task-button" @click="openAdvancedModal">完整任务</button>
         </form>
 
         <div class="composer-tools">
@@ -781,7 +978,7 @@ onBeforeUnmount(() => {
         </div>
       </template>
 
-      <section v-else class="quadrant-board">
+      <section v-else-if="currentView === 'quadrant'" class="quadrant-board">
         <article
           v-for="quadrantKey in ['q1', 'q2', 'q3', 'q4']"
           :key="quadrantKey"
@@ -830,6 +1027,106 @@ onBeforeUnmount(() => {
 
           <p v-else class="empty-text quadrant-empty">拖动任务到这里</p>
         </article>
+      </section>
+
+      <section v-else class="calendar-board">
+        <div class="calendar-toolbar">
+          <div class="calendar-mode-switch">
+            <button
+              v-for="option in calendarModeOptions"
+              :key="option.value"
+              type="button"
+              :class="{ active: calendarMode === option.value }"
+              @click="calendarMode = option.value"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+          <div class="calendar-nav">
+            <button type="button" class="ghost-button compact" @click="navigateCalendar(-1)">上一段</button>
+            <span>{{ calendarHeaderLabel }}</span>
+            <button type="button" class="ghost-button compact" @click="navigateCalendar(1)">下一段</button>
+            <button type="button" class="ghost-button compact" @click="resetCalendarToToday">今天</button>
+          </div>
+        </div>
+
+        <template v-if="calendarMode === 'log'">
+          <div v-if="logGroups.length" class="calendar-log">
+            <section v-for="group in logGroups" :key="group.date" class="log-group">
+              <div class="log-group-head">
+                <h3>{{ formatDateLabel(group.date) }}</h3>
+                <span>{{ group.items.length }}</span>
+              </div>
+              <article
+                v-for="task in group.items"
+                :key="task.id"
+                class="log-item"
+                @click="emit('select-task', task.id)"
+              >
+                <div>
+                  <strong>{{ task.title }}</strong>
+                  <p>{{ task.description || '未填写描述' }}</p>
+                </div>
+                <span>{{ formatDateTimeShort(getTaskCalendarSource(task)) }}</span>
+              </article>
+            </section>
+          </div>
+          <p v-else class="empty-text">当前没有已排期任务。</p>
+          <section v-if="unscheduledTasks.length" class="unscheduled-panel">
+            <div class="log-group-head">
+              <h3>未安排时间</h3>
+              <span>{{ unscheduledTasks.length }}</span>
+            </div>
+            <div class="unscheduled-list">
+              <button
+                v-for="task in unscheduledTasks"
+                :key="task.id"
+                type="button"
+                class="unscheduled-chip"
+                @click="emit('select-task', task.id)"
+              >
+                {{ task.title }}
+              </button>
+            </div>
+          </section>
+        </template>
+
+        <template v-else>
+          <div
+            class="calendar-grid"
+            :class="{
+              month: calendarMode === 'month',
+              week: calendarMode === 'week',
+              three: calendarMode === 'three-day',
+              day: calendarMode === 'day',
+            }"
+          >
+            <article
+              v-for="day in visibleCalendarDays"
+              :key="day.key"
+              class="calendar-day"
+              :class="{ muted: !day.isCurrentMonth && calendarMode === 'month', today: day.isToday }"
+            >
+              <div class="calendar-day-head">
+                <strong>{{ formatDateLabel(day.key) }}</strong>
+                <span>{{ day.tasks.length }}</span>
+              </div>
+              <div v-if="day.tasks.length" class="calendar-day-list">
+                <button
+                  v-for="task in day.tasks"
+                  :key="task.id"
+                  type="button"
+                  class="calendar-task"
+                  @click="emit('select-task', task.id)"
+                >
+                  <span>{{ task.title }}</span>
+                  <small>{{ formatDateTimeShort(getTaskCalendarSource(task)) }}</small>
+                </button>
+              </div>
+              <p v-else class="calendar-empty">暂无任务</p>
+            </article>
+          </div>
+        </template>
       </section>
     </section>
 
@@ -906,22 +1203,26 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div class="detail-grid">
-          <div class="detail-chip editable">
-            <span>开始时间</span>
-            <input v-model="detailForm.start_at" type="datetime-local" />
+        <div class="detail-time-list">
+          <label class="detail-time-row">
+            <span class="time-icon">📅</span>
+            <span class="time-label">开始</span>
+            <input v-model="detailForm.start_at" class="inline-time-input" type="datetime-local" step="60" />
+          </label>
+          <label class="detail-time-row">
+            <span class="time-icon">🗓</span>
+            <span class="time-label">截止</span>
+            <input v-model="detailForm.due_date" class="inline-time-input" type="datetime-local" step="60" />
+          </label>
+          <div class="detail-time-row static">
+            <span class="time-icon">⏰</span>
+            <span class="time-label">提醒</span>
+            <span class="time-value">{{ formatReminderSummary(selectedTask) }}</span>
           </div>
-          <div class="detail-chip editable">
-            <span>截止时间</span>
-            <input v-model="detailForm.due_date" type="datetime-local" />
-          </div>
-          <div class="detail-chip editable">
-            <span>提醒时间</span>
-            <input v-model="detailForm.reminder_at" type="datetime-local" />
-          </div>
-          <div class="detail-chip">
-            <span>重复规则</span>
-            <strong>{{ getRecurrenceLabel(selectedTask.recurrence_rule) }}</strong>
+          <div class="detail-time-row static">
+            <span class="time-icon">🔁</span>
+            <span class="time-label">重复</span>
+            <span class="time-value">{{ getRecurrenceLabel(selectedTask.recurrence_rule) }}</span>
           </div>
         </div>
 
