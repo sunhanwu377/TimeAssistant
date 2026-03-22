@@ -39,7 +39,7 @@ const ui = reactive({
 
 const lists = ref([])
 const tasks = ref([])
-const health = ref(null)
+const isAuthenticated = computed(() => Boolean(auth.token))
 
 const selectedList = computed(() => {
   return lists.value.find((item) => String(item.id) === String(ui.selectedListId)) || null
@@ -93,14 +93,6 @@ async function request(path, options = {}) {
     throw new Error(data.message || 'Request failed')
   }
   return data
-}
-
-async function loadHealth() {
-  try {
-    health.value = await request('/health', { headers: {} })
-  } catch (error) {
-    health.value = { status: 'error', version: '-' }
-  }
 }
 
 async function loadLists() {
@@ -278,7 +270,6 @@ function logout() {
 }
 
 onMounted(async () => {
-  await loadHealth()
   if (auth.token) {
     try {
       await hydrateApp()
@@ -295,78 +286,60 @@ onMounted(async () => {
     <div class="ambient ambient-left"></div>
     <div class="ambient ambient-right"></div>
 
-    <header class="hero">
-      <div>
-        <p class="eyebrow">TimeAssistant Web</p>
-        <h1>前后端分离的任务面板</h1>
-        <p class="hero-copy">
-          一个简洁的 Vue 页面，直接连接 Flask API，覆盖登录、清单、任务管理和自然语言建任务。
-        </p>
-      </div>
-      <div class="status-card">
-        <span class="status-label">服务状态</span>
-        <strong>{{ health?.status || 'loading' }}</strong>
-        <span class="status-meta">version {{ health?.version || '-' }}</span>
-      </div>
-    </header>
+    <template v-if="!isAuthenticated">
+      <div class="auth-page">
+        <header class="auth-topbar">
+          <div class="brand">
+            <span class="brand-mark">✓</span>
+            <span class="brand-text">TimeAssistant</span>
+          </div>
 
-    <main class="layout">
+          <div class="auth-topbar-action">
+            <span>{{ ui.authMode === 'login' ? '还没有账号？' : '已有账号？' }}</span>
+            <button class="topbar-button" @click="ui.authMode = ui.authMode === 'login' ? 'register' : 'login'">
+              {{ ui.authMode === 'login' ? '注册' : '登录' }}
+            </button>
+          </div>
+        </header>
+
+        <section class="auth-stage">
+          <div class="auth-card-minimal">
+            <div class="auth-card-head">
+              <h1>{{ ui.authMode === 'login' ? '登录' : '注册' }}</h1>
+              <p>{{ ui.authMode === 'login' ? '使用账号继续管理任务' : '创建账号并开始使用' }}</p>
+            </div>
+
+            <form v-if="ui.authMode === 'login'" class="stack" @submit.prevent="handleLogin">
+              <input v-model="loginForm.email" type="email" placeholder="邮箱" />
+              <input v-model="loginForm.password" type="password" placeholder="密码" />
+              <button class="primary-button auth-submit" :disabled="ui.loading">登录</button>
+            </form>
+
+            <form v-else class="stack" @submit.prevent="handleRegister">
+              <input v-model="registerForm.username" type="text" placeholder="用户名" />
+              <input v-model="registerForm.email" type="email" placeholder="邮箱" />
+              <input v-model="registerForm.password" type="password" placeholder="至少 8 位密码" />
+              <button class="primary-button auth-submit" :disabled="ui.loading">注册</button>
+            </form>
+
+            <p v-if="ui.message" class="feedback success">{{ ui.message }}</p>
+            <p v-if="ui.error" class="feedback error">{{ ui.error }}</p>
+          </div>
+        </section>
+      </div>
+    </template>
+
+    <main v-else class="layout">
       <section class="panel auth-panel">
         <div class="panel-head">
           <h2>账户</h2>
-          <div class="mode-switch">
-            <button
-              :class="{ active: ui.authMode === 'login' }"
-              @click="ui.authMode = 'login'"
-            >
-              登录
-            </button>
-            <button
-              :class="{ active: ui.authMode === 'register' }"
-              @click="ui.authMode = 'register'"
-            >
-              注册
-            </button>
-          </div>
+          <button class="ghost-button" @click="logout">退出登录</button>
         </div>
 
-        <template v-if="!auth.token">
-          <form v-if="ui.authMode === 'login'" class="stack" @submit.prevent="handleLogin">
-            <label>
-              <span>邮箱</span>
-              <input v-model="loginForm.email" type="email" placeholder="alice@example.com" />
-            </label>
-            <label>
-              <span>密码</span>
-              <input v-model="loginForm.password" type="password" placeholder="请输入密码" />
-            </label>
-            <button class="primary-button" :disabled="ui.loading">登录</button>
-          </form>
-
-          <form v-else class="stack" @submit.prevent="handleRegister">
-            <label>
-              <span>用户名</span>
-              <input v-model="registerForm.username" type="text" placeholder="请输入用户名" />
-            </label>
-            <label>
-              <span>邮箱</span>
-              <input v-model="registerForm.email" type="email" placeholder="请输入邮箱" />
-            </label>
-            <label>
-              <span>密码</span>
-              <input v-model="registerForm.password" type="password" placeholder="至少 8 位" />
-            </label>
-            <button class="primary-button" :disabled="ui.loading">注册并进入</button>
-          </form>
-        </template>
-
-        <template v-else>
-          <div class="account-card">
-            <p class="account-name">{{ auth.user?.username }}</p>
-            <p class="account-email">{{ auth.user?.email }}</p>
-            <button class="ghost-button" @click="logout">退出登录</button>
-          </div>
-        </template>
+        <div class="account-card">
+          <p class="account-name">{{ auth.user?.username }}</p>
+          <p class="account-email">{{ auth.user?.email }}</p>
+        </div>
 
         <p v-if="ui.message" class="feedback success">{{ ui.message }}</p>
         <p v-if="ui.error" class="feedback error">{{ ui.error }}</p>
