@@ -1657,6 +1657,7 @@ select:focus {
   display: grid;
   gap: 8px;
   min-width: 0;
+  width: 100%;
 }
 
 .quick-reminder-panel {
@@ -1665,10 +1666,11 @@ select:focus {
 }
 
 .reminder-topline {
-  display: flex;
+  display: grid;
+  grid-template-columns: max-content minmax(180px, 280px);
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
+  justify-content: start;
 }
 
 .reminder-offset-row {
@@ -1686,12 +1688,16 @@ select:focus {
 
 .notify-multi-select {
   position: relative;
-  min-width: 180px;
+  width: 100%;
+  min-width: 0;
   max-width: 280px;
 }
 
 .notify-select-trigger {
   width: 100%;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
   border: 1px solid var(--border);
   background: #fff;
   color: #223046;
@@ -1702,6 +1708,12 @@ select:focus {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+@media (max-width: 720px) {
+  .reminder-topline {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .notify-select-menu {
