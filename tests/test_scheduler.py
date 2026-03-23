@@ -27,6 +27,8 @@ def test_init_scheduler_registers_persistent_notification_job(
     monkeypatch.setattr(scheduler_module, "scheduler", fake_scheduler)
 
     app.config["ENABLE_SCHEDULER"] = True
+    app.config["SCHEDULER_TASK_STATUS_JOB_ID"] = "task_status_refresh"
+    app.config["SCHEDULER_TASK_STATUS_INTERVAL_SECONDS"] = 60
     app.config["SCHEDULER_NOTIFICATION_JOB_ID"] = "notification_scan"
     app.config["SCHEDULER_NOTIFICATION_INTERVAL_SECONDS"] = 60
     app.config["SCHEDULER_MISFIRE_GRACE_TIME"] = 300
@@ -34,15 +36,31 @@ def test_init_scheduler_registers_persistent_notification_job(
     scheduler_module.init_scheduler(app)
 
     assert fake_scheduler.start_calls == 1
-    assert len(fake_scheduler.add_job_calls) == 1
+    assert len(fake_scheduler.add_job_calls) == 2
 
-    job = fake_scheduler.add_job_calls[0]
-    assert job["id"] == "notification_scan"
-    assert job["func"] == "app.services.scheduler:run_notification_scan_job"
-    assert job["trigger"] == "interval"
-    assert job["seconds"] == 60
-    assert job["jobstore"] == "default"
-    assert job["replace_existing"] is True
+    jobs_by_id = {
+        job["id"]: job for job in fake_scheduler.add_job_calls
+    }
+
+    status_job = jobs_by_id["task_status_refresh"]
+    assert (
+        status_job["func"]
+        == "app.services.scheduler:run_task_status_refresh_job"
+    )
+    assert status_job["trigger"] == "interval"
+    assert status_job["seconds"] == 60
+    assert status_job["jobstore"] == "default"
+    assert status_job["replace_existing"] is True
+
+    notification_job = jobs_by_id["notification_scan"]
+    assert (
+        notification_job["func"]
+        == "app.services.scheduler:run_notification_scan_job"
+    )
+    assert notification_job["trigger"] == "interval"
+    assert notification_job["seconds"] == 60
+    assert notification_job["jobstore"] == "default"
+    assert notification_job["replace_existing"] is True
 
 
 def test_init_scheduler_can_be_disabled(monkeypatch, app):

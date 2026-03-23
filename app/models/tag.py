@@ -1,3 +1,4 @@
+from app.common.time import serialize_datetime
 from app.extensions import db
 from app.models.mixins import TimestampMixin
 
@@ -22,6 +23,6 @@ class Tag(TimestampMixin, db.Model):
             "name": self.name,
             "color": self.color,
             "user_id": self.user_id,
-            "created_at": self.created_at.isoformat() + "Z",
-            "updated_at": self.updated_at.isoformat() + "Z",
+            "created_at": serialize_datetime(self.created_at),
+            "updated_at": serialize_datetime(self.updated_at),
         }

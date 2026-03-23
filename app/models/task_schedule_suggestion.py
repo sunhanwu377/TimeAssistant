@@ -1,5 +1,6 @@
 import json
 
+from app.common.time import serialize_datetime
 from app.extensions import db
 from app.models.mixins import TimestampMixin
 
@@ -69,17 +70,13 @@ class TaskScheduleSuggestion(TimestampMixin, db.Model):
             "id": self.id,
             "suggestion_type": self.suggestion_type,
             "status": self.status,
-            "proposed_start_at": self.proposed_start_at.isoformat() + "Z"
-            if self.proposed_start_at
-            else None,
-            "proposed_due_date": self.proposed_due_date.isoformat() + "Z"
-            if self.proposed_due_date
-            else None,
+            "proposed_start_at": serialize_datetime(self.proposed_start_at),
+            "proposed_due_date": serialize_datetime(self.proposed_due_date),
             "reasoning": self.reasoning,
             "model_name": self.model_name,
             "raw_response": self.parsed_raw_response,
             "user_id": self.user_id,
             "task_id": self.task_id,
-            "created_at": self.created_at.isoformat() + "Z",
-            "updated_at": self.updated_at.isoformat() + "Z",
+            "created_at": serialize_datetime(self.created_at),
+            "updated_at": serialize_datetime(self.updated_at),
         }

@@ -21,6 +21,7 @@ class Config(object):
     JSON_SORT_KEYS = False
     TESTING = False
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+    APP_TIMEZONE = os.getenv("TZ", "Asia/Shanghai")
     LOG_DIR = os.getenv("LOG_DIR", os.path.join(BASE_DIR, "instance", "logs"))
     LOG_FILE_NAME = os.getenv("LOG_FILE_NAME", "time_assistant.log")
     LOG_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES", str(5 * 1024 * 1024)))

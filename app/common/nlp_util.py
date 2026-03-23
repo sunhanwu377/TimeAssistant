@@ -3,6 +3,8 @@ from datetime import datetime, timedelta
 
 import dateparser
 
+from app.common.time import local_now_naive
+
 CHINESE_DIGITS = {
     "零": 0,
     "一": 1,
@@ -187,7 +189,7 @@ class NLPUtil(object):
         if not time_text:
             raise ValueError("Unable to parse time from text")
 
-        now = now or datetime.now()
+        now = now or local_now_naive()
         normalized_time_text = cls._normalize_time_text(time_text, now)
 
         settings = {

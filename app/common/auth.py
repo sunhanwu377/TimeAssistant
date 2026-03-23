@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 import time
 from collections import defaultdict
 from functools import wraps
@@ -6,6 +6,7 @@ from functools import wraps
 import jwt
 from flask import current_app, g, jsonify, request
 
+from app.common.time import utc_now
 from app.extensions import db
 from app.models import User
 
@@ -17,8 +18,7 @@ def generate_token(user):
         "username":
         user.username,
         "exp":
-        datetime.utcnow() +
-        timedelta(seconds=current_app.config["JWT_EXPIRES_IN"]),
+        utc_now() + timedelta(seconds=current_app.config["JWT_EXPIRES_IN"]),
     }
     return jwt.encode(payload,
                       current_app.config["SECRET_KEY"],

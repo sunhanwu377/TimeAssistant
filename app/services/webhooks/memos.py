@@ -1,6 +1,6 @@
 import re
-from datetime import datetime
 
+from app.common.time import utc_now
 from app.extensions import db
 from app.models import Task, WebhookTaskLink
 from app.services.tasks import ensure_user_tags, next_sort_order
@@ -74,8 +74,7 @@ class MemosWebhookHandler(BaseWebhookHandler):
             task.title = item["title"]
             task.description = item["title"]
             task.status = "completed" if item["completed"] else "pending"
-            task.completed_at = datetime.utcnow(
-            ) if item["completed"] else None
+            task.completed_at = utc_now() if item["completed"] else None
             task.set_tags(tags)
 
             if link is None:

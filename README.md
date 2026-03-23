@@ -2,7 +2,7 @@
 
 一个单仓库的时间管理应用：后端基于 Flask + SQLite，前端基于 Vue 3 + Vite。开发阶段前后端分离，Docker 部署阶段由单个 Flask 容器同时提供页面和 `/api/*` 接口。
 
-当前版本：`1.6.6`
+当前版本：`1.6.7`
 
 ## 项目概览
 
@@ -182,7 +182,7 @@ SECRET_KEY=local-dev-secret python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.6.6"
+  "version": "1.6.7"
 }
 ```
 
@@ -249,7 +249,7 @@ PYTHONPATH=. pytest -q
 
 ## 版本规则
 
-项目版本格式采用 `major.minor.patch`，当前版本为 `1.6.6`。
+项目版本格式采用 `major.minor.patch`，当前版本为 `1.6.7`。
 
 - 每次提交代码前，先更新版本号
 - 变更较大时，版本号增加 `0.1.0`

@@ -1,9 +1,8 @@
 import re
-from datetime import datetime
 
+from app.common.time import parse_iso_datetime, utc_now
 from sqlalchemy import case
 
-from app.common.time import parse_iso_datetime
 from app.models import Task, TaskList
 from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
 from app.services.tasks.helpers import ensure_user_tags, next_sort_order
@@ -354,7 +353,7 @@ def apply_task_payload(user_id, task, payload, partial=True):
     if "status" in payload:
         if payload["status"] == "completed":
             task.status = "completed"
-            task.completed_at = datetime.utcnow()
+            task.completed_at = utc_now()
         else:
             task.completed_at = None
             task.status = derive_task_status(task)

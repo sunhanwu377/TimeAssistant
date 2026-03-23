@@ -4,7 +4,6 @@ import logging
 import smtplib
 import socket
 from base64 import b64encode
-from datetime import datetime
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import escape
@@ -12,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from app.common.time import serialize_datetime, utc_now
 from app.extensions import db
 from app.models import NotificationConfig, Task, User
 
@@ -98,19 +98,17 @@ def _build_task_message(task, notify_at):
                 title=task.title,
                 list_id=task.list_id,
                 status=task.status,
-                start_at=task.start_at.isoformat() +
-                "Z" if task.start_at else "-",
-                due_date=task.due_date.isoformat() +
-                "Z" if task.due_date else "-",
-                notify_at=notify_at.isoformat() + "Z",
+                start_at=serialize_datetime(task.start_at) if task.start_at else "-",
+                due_date=serialize_datetime(task.due_date) if task.due_date else "-",
+                notify_at=serialize_datetime(notify_at),
             description=task.description or "-",
             )
 
 
 def _build_email_plain_text(task, notify_at):
-    due_date = task.due_date.isoformat() + "Z" if task.due_date else "-"
-    start_at = task.start_at.isoformat() + "Z" if task.start_at else "-"
-    notify_time = notify_at.isoformat() + "Z" if notify_at else "-"
+    due_date = serialize_datetime(task.due_date) if task.due_date else "-"
+    start_at = serialize_datetime(task.start_at) if task.start_at else "-"
+    notify_time = serialize_datetime(notify_at) if notify_at else "-"
     description = task.description or "暂无任务描述"
     return (
         "TimeAssistant 任务提醒\n\n"
@@ -133,9 +131,9 @@ def _build_email_plain_text(task, notify_at):
 
 
 def _build_email_html(task, notify_at):
-    due_date = task.due_date.isoformat() + "Z" if task.due_date else "未设置"
-    start_at = task.start_at.isoformat() + "Z" if task.start_at else "未设置"
-    notify_time = notify_at.isoformat() + "Z" if notify_at else "未设置"
+    due_date = serialize_datetime(task.due_date) if task.due_date else "未设置"
+    start_at = serialize_datetime(task.start_at) if task.start_at else "未设置"
+    notify_time = serialize_datetime(notify_at) if notify_at else "未设置"
     description = escape(task.description or "暂无任务描述").replace("\n", "<br />")
     title = escape(task.title)
     status = escape(task.status)
@@ -600,7 +598,7 @@ def send_due_notifications_for_user(user, now=None):
     configs once, finds due tasks, then records sent/failed/skipped channels in
     a normalized result structure for API responses and scheduler logs.
     """
-    now = now or datetime.now()
+    now = now or utc_now()
 
     provider_configs = {
         item.provider: item
@@ -627,15 +625,15 @@ def send_due_notifications_for_user(user, now=None):
             logger.info(
                 "Skipping overdue notification task_id=%s notify_at=%s expiry_at=%s",
                 task.id,
-                notify_at.isoformat() + "Z",
-                expiry_at.isoformat() + "Z",
+                serialize_datetime(notify_at),
+                serialize_datetime(expiry_at),
                 extra={"request_id": "-"},
             )
             continue
 
         task_result = {
             "task_id": task.id,
-            "notify_at": notify_at.isoformat() + "Z",
+            "notify_at": serialize_datetime(notify_at),
             "sent_channels": [],
             "failed_channels": [],
             "skipped_channels": [],
@@ -698,7 +696,7 @@ def send_due_notifications_for_user(user, now=None):
 
 def send_due_notifications_for_all_users(now=None):
     """Run due-notification processing for every user in the system."""
-    now = now or datetime.now()
+    now = now or utc_now()
     users = User.query.all()
 
     sent_count = 0

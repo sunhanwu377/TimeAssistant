@@ -1,11 +1,12 @@
 import ipaddress
 import json
 import socket
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from app.common.time import parse_iso_datetime, serialize_datetime, utc_now
 from app.extensions import db
 from app.models import LLMConfig, Task, TaskScheduleSuggestion
 from app.services.notifications import push_message_for_user
@@ -54,8 +55,8 @@ def _build_task_snapshot(task):
         "description": task.description,
         "status": task.status,
         "priority": task.priority,
-        "start_at": task.start_at.isoformat() + "Z" if task.start_at else None,
-        "due_date": task.due_date.isoformat() + "Z" if task.due_date else None,
+        "start_at": serialize_datetime(task.start_at),
+        "due_date": serialize_datetime(task.due_date),
         "tags": task.tags,
         "list_id": task.list_id,
     }
@@ -110,7 +111,7 @@ def generate_weekly_summary(
 ):
     """Generate a weekly summary from recent task activity."""
     config = _require_enabled_config(user.id)
-    end_at = end_at or datetime.utcnow()
+    end_at = end_at or utc_now()
     start_at = start_at or (end_at - timedelta(days=7))
 
     tasks = (
@@ -135,8 +136,8 @@ def generate_weekly_summary(
             "role": "user",
             "content": json.dumps(
                 {
-                    "start_at": start_at.isoformat() + "Z",
-                    "end_at": end_at.isoformat() + "Z",
+                    "start_at": serialize_datetime(start_at),
+                    "end_at": serialize_datetime(end_at),
                     "tasks": task_snapshots,
                 },
                 ensure_ascii=True,
@@ -161,8 +162,8 @@ def generate_weekly_summary(
         "summary": summary,
         "task_count": len(task_snapshots),
         "model_name": config.model_name,
-        "start_at": start_at.isoformat() + "Z",
-        "end_at": end_at.isoformat() + "Z",
+        "start_at": serialize_datetime(start_at),
+        "end_at": serialize_datetime(end_at),
         "notification": notify_result,
     }
 
@@ -170,7 +171,7 @@ def generate_weekly_summary(
 def generate_three_day_schedule(user, push_notify=False):
     """Ask the LLM to propose schedule slots for unscheduled tasks."""
     config = _require_enabled_config(user.id)
-    now = datetime.utcnow()
+    now = utc_now()
     three_day_end = now + timedelta(days=3)
 
     timed_tasks = (
@@ -215,8 +216,8 @@ def generate_three_day_schedule(user, push_notify=False):
             "role": "user",
             "content": json.dumps(
                 {
-                    "now": now.isoformat() + "Z",
-                    "three_day_end": three_day_end.isoformat() + "Z",
+                    "now": serialize_datetime(now),
+                    "three_day_end": serialize_datetime(three_day_end),
                     "existing_timed_tasks": [
                         _build_task_snapshot(task) for task in timed_tasks
                     ],
@@ -249,12 +250,8 @@ def generate_three_day_schedule(user, push_notify=False):
         if task is None:
             continue
 
-        proposed_start_at = datetime.fromisoformat(
-            item["proposed_start_at"].replace("Z", "")
-        )
-        proposed_due_date = datetime.fromisoformat(
-            item["proposed_due_date"].replace("Z", "")
-        )
+        proposed_start_at = parse_iso_datetime(item["proposed_start_at"])
+        proposed_due_date = parse_iso_datetime(item["proposed_due_date"])
 
         suggestion = TaskScheduleSuggestion(
             user_id=user.id,

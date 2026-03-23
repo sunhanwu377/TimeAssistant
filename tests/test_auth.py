@@ -1,3 +1,6 @@
+from app.core.version import VERSION
+
+
 def test_register_success(client):
     response = client.post(
         "/api/auth/register",
@@ -67,7 +70,7 @@ def test_health_returns_version(client):
     assert response.status_code == 200
     data = response.get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "1.5.0"
+    assert data["version"] == VERSION
     assert response.headers["X-Request-ID"]
     assert "hostname" in data
     assert "uptime" in data

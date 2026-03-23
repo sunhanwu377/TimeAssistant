@@ -1,10 +1,8 @@
-from datetime import datetime
-
 from flask import Blueprint, g, jsonify, request
 
 from app.common.auth import jwt_required
 from app.common.nlp import parse_natural_language_task
-from app.common.time import parse_iso_datetime
+from app.common.time import parse_iso_datetime, utc_now
 from app.extensions import db
 from app.models import Task
 from app.services.tasks import (
@@ -245,7 +243,7 @@ def complete_task(task_id):
         return error
 
     task.status = "completed"
-    task.completed_at = datetime.utcnow()
+    task.completed_at = utc_now()
     next_task = build_next_recurring_task(task)
     if next_task is not None:
         db.session.add(next_task)

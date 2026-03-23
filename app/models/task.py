@@ -1,6 +1,7 @@
 import json
 from datetime import timedelta
 
+from app.common.time import serialize_datetime
 from app.extensions import db
 from app.models.mixins import TimestampMixin
 
@@ -118,11 +119,11 @@ class Task(TimestampMixin, db.Model):
             "priority":
             self.priority,
             "start_at":
-            self.start_at.isoformat() + "Z" if self.start_at else None,
+            serialize_datetime(self.start_at),
             "due_date":
-            self.due_date.isoformat() + "Z" if self.due_date else None,
+            serialize_datetime(self.due_date),
             "reminder_at":
-            self.reminder_at.isoformat() + "Z" if self.reminder_at else None,
+            serialize_datetime(self.reminder_at),
             "recurrence_rule":
             self.recurrence_rule,
             "recurrence_interval":
@@ -130,10 +131,9 @@ class Task(TimestampMixin, db.Model):
             "recurrence_days":
             self.recurrence_days,
             "recurrence_end_at":
-            self.recurrence_end_at.isoformat() + "Z"
-            if self.recurrence_end_at else None,
+            serialize_datetime(self.recurrence_end_at),
             "completed_at":
-            self.completed_at.isoformat() + "Z" if self.completed_at else None,
+            serialize_datetime(self.completed_at),
             "is_pinned":
             self.is_pinned,
             "sort_order":
@@ -147,9 +147,9 @@ class Task(TimestampMixin, db.Model):
             "notify_channels":
             self.notify_channels,
             "notify_at":
-            notify_at.isoformat() + "Z" if notify_at else None,
+            serialize_datetime(notify_at),
             "notified_at":
-            self.notified_at.isoformat() + "Z" if self.notified_at else None,
+            serialize_datetime(self.notified_at),
             "user_id":
             self.user_id,
             "list_id":
@@ -159,9 +159,9 @@ class Task(TimestampMixin, db.Model):
             "completed_subtask_count":
             completed_subtask_count,
             "created_at":
-            self.created_at.isoformat() + "Z",
+            serialize_datetime(self.created_at),
             "updated_at":
-            self.updated_at.isoformat() + "Z",
+            serialize_datetime(self.updated_at),
         }
         if include_subtasks:
             payload["subtasks"] = [item.to_dict() for item in self.subtasks]

@@ -1,3 +1,4 @@
+from app.common.time import parse_iso_datetime
 from app.extensions import db
 from app.models import Task, TaskScheduleSuggestion
 
@@ -86,24 +87,26 @@ def test_generate_and_accept_schedule_suggestion(
     user_id = 1
 
     def fake_generate_three_day_schedule(user, push_notify=False):
-        from datetime import datetime
-
         with app.app_context():
             suggestion = TaskScheduleSuggestion(
                 user_id=user_id,
                 task_id=task_id,
                 suggestion_type="three_day_plan",
                 status="pending",
-                proposed_start_at=datetime(2026, 3, 25, 9, 0, 0),
-                proposed_due_date=datetime(2026, 3, 25, 11, 0, 0),
+                proposed_start_at=parse_iso_datetime(
+                    "2026-03-25T09:00:00+08:00"
+                ),
+                proposed_due_date=parse_iso_datetime(
+                    "2026-03-25T11:00:00+08:00"
+                ),
                 reasoning="上午专注时间适合文档编写",
                 model_name="gpt-test",
             )
             suggestion.set_raw_response(
                 {
                     "task_id": task_id,
-                    "proposed_start_at": "2026-03-25T09:00:00Z",
-                    "proposed_due_date": "2026-03-25T11:00:00Z",
+                    "proposed_start_at": "2026-03-25T09:00:00+08:00",
+                    "proposed_due_date": "2026-03-25T11:00:00+08:00",
                     "reasoning": "上午专注时间适合文档编写",
                 }
             )
