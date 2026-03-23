@@ -1,3 +1,6 @@
+from urllib.parse import urlparse, parse_qs
+
+from app.common.auth import generate_password_reset_token
 from app.core.version import VERSION
 
 
@@ -114,6 +117,92 @@ def test_change_password_rejects_wrong_current_password(
 
     assert response.status_code == 400
     assert response.get_json()["message"] == "Current password is incorrect"
+
+
+def test_forgot_password_sends_reset_email(client, user, monkeypatch):
+    captured = {}
+
+    def fake_send_password_reset_email(target_user, reset_url):
+        captured["user_id"] = target_user.id
+        captured["reset_url"] = reset_url
+
+    monkeypatch.setattr(
+        "app.api.auth.send_password_reset_email",
+        fake_send_password_reset_email,
+    )
+
+    response = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "alice@example.com"},
+    )
+
+    assert response.status_code == 200
+    assert captured["user_id"] == user
+    parsed = urlparse(captured["reset_url"])
+    query = parse_qs(parsed.query)
+    assert query["auth_mode"] == ["reset"]
+    assert query["reset_token"]
+
+
+def test_forgot_password_returns_generic_message_for_unknown_email(client,
+                                                                   monkeypatch):
+    captured = {"called": False}
+
+    def fake_send_password_reset_email(target_user, reset_url):
+        captured["called"] = True
+
+    monkeypatch.setattr(
+        "app.api.auth.send_password_reset_email",
+        fake_send_password_reset_email,
+    )
+
+    response = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "missing@example.com"},
+    )
+
+    assert response.status_code == 200
+    assert captured["called"] is False
+
+
+def test_reset_password_with_token(client, user):
+    with client.application.app_context():
+        from app.models import User
+        target_user = User.query.filter_by(email="alice@example.com").first()
+        token = generate_password_reset_token(target_user)
+
+    response = client.post(
+        "/api/auth/reset-password",
+        json={
+            "token": token,
+            "new_password": "resetpass456",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["message"] == "Password reset successfully"
+
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "alice@example.com",
+            "password": "resetpass456",
+        },
+    )
+    assert login_response.status_code == 200
+
+
+def test_reset_password_rejects_invalid_token(client):
+    response = client.post(
+        "/api/auth/reset-password",
+        json={
+            "token": "invalid-token",
+            "new_password": "resetpass456",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "Invalid or expired reset token"
 
 
 def test_health_returns_version(client):

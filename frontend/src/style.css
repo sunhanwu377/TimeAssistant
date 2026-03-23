@@ -227,6 +227,14 @@ select:focus {
   font-size: 13px;
 }
 
+.auth-inline-actions {
+  flex-wrap: wrap;
+}
+
+.auth-inline-divider {
+  color: #a0a8b8;
+}
+
 .inline-link-button {
   border: 0;
   background: transparent;
