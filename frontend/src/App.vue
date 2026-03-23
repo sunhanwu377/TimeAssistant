@@ -54,6 +54,7 @@ const ui = reactive({
   authMode: 'login',
   message: '',
   error: '',
+  selectedGroupId: '',
   selectedListId: '',
   selectedTag: '',
   selectedTaskId: null,
@@ -61,6 +62,7 @@ const ui = reactive({
   showCompleted: false,
 })
 
+const listGroups = ref([])
 const lists = ref([])
 const tasks = ref([])
 const allTasks = ref([])
@@ -130,11 +132,13 @@ function saveAuth(token, user) {
 function clearAuth() {
   auth.token = ''
   auth.user = null
+  listGroups.value = []
   lists.value = []
   tasks.value = []
   allTasks.value = []
   notifyConfigs.value = []
   tagCatalog.value = []
+  ui.selectedGroupId = ''
   ui.selectedListId = ''
   ui.selectedTag = ''
   ui.selectedTaskId = null
@@ -167,10 +171,14 @@ async function request(path, options = {}) {
 async function loadLists() {
   const data = await request('/api/lists')
   lists.value = data
-  if (!ui.selectedListId && !ui.selectedTag && !ui.showCompleted && data.length) {
+  if (!ui.selectedGroupId && !ui.selectedListId && !ui.selectedTag && !ui.showCompleted && data.length) {
     const inbox = data.find((item) => String(item.name || '').trim().toLowerCase() === 'inbox')
     ui.selectedListId = String((inbox || data[0]).id)
   }
+}
+
+async function loadListGroups() {
+  listGroups.value = await request('/api/list-groups')
 }
 
 async function loadAllTasks() {
@@ -186,16 +194,28 @@ async function loadNotifyConfigs() {
 }
 
 async function loadTasks() {
-  const params = new URLSearchParams()
+  let data = [...allTasks.value]
   if (ui.showCompleted) {
-    params.set('status', 'completed')
-  } else if (ui.selectedTag) {
-    params.set('tag', ui.selectedTag)
-  } else if (ui.selectedListId) {
-    params.set('list_id', ui.selectedListId)
+    data = data.filter((item) => item.status === 'completed')
+  } else {
+    if (ui.selectedTag) {
+      data = data.filter((item) => Array.isArray(item.tags) && item.tags.includes(ui.selectedTag))
+    } else if (ui.selectedGroupId) {
+      const groupListIds = new Set(
+        lists.value
+          .filter((item) => String(item.group_id) === String(ui.selectedGroupId))
+          .map((item) => String(item.id)),
+      )
+      if (!groupListIds.size) {
+        tasks.value = []
+        ui.selectedTaskId = null
+        return
+      }
+      data = data.filter((item) => groupListIds.has(String(item.list_id)))
+    } else if (ui.selectedListId) {
+      data = data.filter((item) => String(item.list_id) === String(ui.selectedListId))
+    }
   }
-  const query = params.toString() ? `?${params.toString()}` : ''
-  const data = await request(`/api/tasks${query}`)
   tasks.value = data
   if (!data.find((item) => String(item.id) === String(ui.selectedTaskId))) {
     ui.selectedTaskId = null
@@ -217,7 +237,7 @@ async function ensureStarterList() {
 }
 
 async function hydrateApp() {
-  await Promise.all([loadLists(), loadNotifyConfigs(), loadTagCatalog()])
+  await Promise.all([loadListGroups(), loadLists(), loadNotifyConfigs(), loadTagCatalog()])
   await loadAllTasks()
   await loadTasks()
 }
@@ -459,14 +479,24 @@ async function createAdvancedTask(payload) {
   }
 }
 
-async function createList() {
+async function createList(options = {}) {
+  const payload = typeof options === 'object' && options !== null
+    ? options
+    : { groupId: options }
+  const name = String(payload.name || '').trim()
+  if (!name) {
+    return
+  }
   ui.loading = true
   try {
     const data = await request('/api/lists', {
       method: 'POST',
       body: JSON.stringify({
-        name: `清单 ${lists.value.length + 1}`,
-        description: '由前端页面快速创建',
+        name,
+        description: payload.description || '由前端页面快速创建',
+        group_id: payload.groupId !== null && payload.groupId !== undefined
+          ? Number(payload.groupId)
+          : (ui.selectedGroupId ? Number(ui.selectedGroupId) : null),
       }),
     })
     ui.selectedListId = String(data.id)
@@ -475,6 +505,73 @@ async function createList() {
     await loadAllTasks()
     await loadTasks()
     setMessage('清单已创建')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function createListGroup(name) {
+  if (!name || !String(name).trim()) {
+    return
+  }
+  ui.loading = true
+  try {
+    const data = await request('/api/list-groups', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: String(name).trim(),
+      }),
+    })
+    ui.selectedGroupId = String(data.id)
+    ui.selectedListId = ''
+    ui.selectedTag = ''
+    await loadListGroups()
+    await loadLists()
+    await loadTasks()
+    setMessage('清单分组已创建')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function updateListGroup(groupId, payload) {
+  ui.loading = true
+  try {
+    await request(`/api/list-groups/${groupId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    await loadListGroups()
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('清单分组已更新')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function deleteListGroup(groupId) {
+  ui.loading = true
+  try {
+    await request(`/api/list-groups/${groupId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+    if (String(ui.selectedGroupId) === String(groupId)) {
+      ui.selectedGroupId = ''
+    }
+    await loadListGroups()
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('清单分组已删除')
   } catch (error) {
     setError(error.message)
   } finally {
@@ -695,7 +792,16 @@ async function togglePinTask(task) {
 }
 
 function selectList(listId) {
+  ui.selectedGroupId = ''
   ui.selectedListId = listId
+  ui.selectedTag = ''
+  ui.showCompleted = false
+  loadTasks().catch((error) => setError(error.message))
+}
+
+function selectListGroup(groupId) {
+  ui.selectedGroupId = groupId
+  ui.selectedListId = ''
   ui.selectedTag = ''
   ui.showCompleted = false
   loadTasks().catch((error) => setError(error.message))
@@ -703,6 +809,7 @@ function selectList(listId) {
 
 function selectTag(tag) {
   ui.selectedTag = tag
+  ui.selectedGroupId = ''
   ui.selectedListId = ''
   ui.showCompleted = false
   loadTasks().catch((error) => setError(error.message))
@@ -710,6 +817,7 @@ function selectTag(tag) {
 
 function selectCompleted() {
   ui.selectedTag = ''
+  ui.selectedGroupId = ''
   ui.selectedListId = ''
   ui.showCompleted = true
   loadTasks().catch((error) => setError(error.message))
@@ -776,11 +884,13 @@ onMounted(async () => {
   <TasksPage
     v-else
     :user="auth.user"
+    :list-groups="listGroups"
     :lists="lists"
     :tasks="tasks"
     :all-tasks="allTasks"
     :notify-configs="notifyConfigs"
     :tags="tagCatalog"
+    :selected-group-id="ui.selectedGroupId"
     :selected-list-id="ui.selectedListId"
     :selected-task-id="ui.selectedTaskId"
     :selected-tag="ui.selectedTag"
@@ -789,10 +899,14 @@ onMounted(async () => {
     :loading="ui.loading"
     :message="ui.message"
     :error="ui.error"
+    @select-list-group="selectListGroup"
     @select-list="selectList"
     @select-tag="selectTag"
     @select-completed="selectCompleted"
     @select-task="selectTask"
+    @create-list-group="createListGroup"
+    @update-list-group="updateListGroup"
+    @delete-list-group="deleteListGroup"
     @create-list="createList"
     @update-list="updateList"
     @delete-list="deleteList"

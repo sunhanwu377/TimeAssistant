@@ -1,11 +1,16 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
 import BrandLogo from './BrandLogo.vue'
 
 const props = defineProps({
   user: {
     type: Object,
     default: null,
+  },
+  listGroups: {
+    type: Array,
+    default: () => [],
   },
   lists: {
     type: Array,
@@ -28,6 +33,10 @@ const props = defineProps({
     default: () => [],
   },
   selectedListId: {
+    type: String,
+    default: '',
+  },
+  selectedGroupId: {
     type: String,
     default: '',
   },
@@ -62,10 +71,14 @@ const props = defineProps({
 })
 
 const emit = defineEmits([
+  'select-list-group',
   'select-list',
   'select-tag',
   'select-completed',
   'select-task',
+  'create-list-group',
+  'update-list-group',
+  'delete-list-group',
   'create-list',
   'update-list',
   'delete-list',
@@ -91,8 +104,29 @@ const detailWidth = ref(300)
 const activeResize = ref(null)
 const openQuickPanel = ref('')
 const openNotifyDropdown = ref('')
+const openGroupMenuId = ref(null)
 const openListMenuId = ref(null)
 const openTaskMenuId = ref(null)
+const collapsedGroupIds = ref([])
+const groupCreatePopoverOpen = ref(false)
+const groupCreateName = ref('')
+const listCreateModalOpen = ref(false)
+const listCreateName = ref('')
+const listCreateGroupId = ref(null)
+const listMoveModalOpen = ref(false)
+const listMoveTargetId = ref('')
+const listMoveSourceId = ref(null)
+const renameModalOpen = ref(false)
+const renameModalTitle = ref('')
+const renameModalValue = ref('')
+const renameTarget = ref({ type: '', id: null, original: '' })
+const confirmModalOpen = ref(false)
+const confirmModalTitle = ref('')
+const confirmModalMessage = ref('')
+const confirmAction = ref(null)
+const noticeModalOpen = ref(false)
+const noticeModalTitle = ref('')
+const noticeModalMessage = ref('')
 const dragOverQuadrant = ref('')
 const completingTaskIds = ref([])
 const postponeModalOpen = ref(false)
@@ -341,6 +375,17 @@ function formatDateLabel(value) {
     day: 'numeric',
     weekday: 'short',
   })
+}
+
+function isInboxList(list) {
+  return String(list?.name || '').trim().toLowerCase() === 'inbox'
+}
+
+function getDisplayListName(list) {
+  if (isInboxList(list)) {
+    return '收集箱'
+  }
+  return list?.name || ''
 }
 
 function formatMonthLabel(value) {
@@ -610,6 +655,25 @@ const selectedList = computed(() => {
   return props.lists.find((item) => String(item.id) === String(props.selectedListId)) || null
 })
 
+const groupedLists = computed(() => {
+  return props.listGroups.map((group) => ({
+    ...group,
+    lists: props.lists.filter((item) => String(item.group_id) === String(group.id)),
+  }))
+})
+
+const ungroupedLists = computed(() => {
+  return props.lists.filter((item) => item.group_id === null || item.group_id === undefined)
+})
+
+const inboxList = computed(() => {
+  return props.lists.find((item) => isInboxList(item)) || null
+})
+
+const rootLists = computed(() => {
+  return ungroupedLists.value.filter((item) => !isInboxList(item))
+})
+
 const moveTaskOptions = computed(() => {
   const taskId = moveTaskId.value || selectedTask.value?.id
   const task = props.allTasks.find((item) => String(item.id) === String(taskId)) || null
@@ -657,6 +721,11 @@ const allTags = computed(() => {
 
 const pendingTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
 const completedTasks = computed(() => props.tasks.filter((item) => item.status === 'completed'))
+const globalPendingTaskCount = computed(() => props.allTasks.filter((item) => item.status !== 'completed').length)
+const globalActiveTaskCount = computed(() => props.allTasks.filter((item) => item.status !== 'completed').length)
+const globalScheduledTaskCount = computed(() => {
+  return props.allTasks.filter((item) => item.status !== 'completed' && Boolean(getTaskCalendarSource(item))).length
+})
 const completedTaskCount = computed(() => props.allTasks.filter((item) => item.status === 'completed').length)
 const selectedTask = computed(() => {
   return props.tasks.find((item) => String(item.id) === String(props.selectedTaskId)) || null
@@ -690,7 +759,37 @@ const boardTitle = computed(() => {
   if (currentView.value === 'calendar') {
     return '日历'
   }
-  return selectedList.value?.name || '所有'
+  if (props.selectedGroupId) {
+    return props.listGroups.find((item) => String(item.id) === String(props.selectedGroupId))?.name || '分组'
+  }
+  return selectedList.value ? getDisplayListName(selectedList.value) : '所有'
+})
+
+const selectedScopeHint = computed(() => {
+  if (props.selectedListId && selectedList.value) {
+    return `当前清单：${getDisplayListName(selectedList.value)}`
+  }
+  if (props.selectedGroupId) {
+    const group = props.listGroups.find((item) => String(item.id) === String(props.selectedGroupId))
+    return group ? `当前分组：${group.name}` : ''
+  }
+  return ''
+})
+
+const canCreateTaskInCurrentContext = computed(() => {
+  return currentView.value === 'list'
+    && !props.showCompleted
+    && !props.selectedTag
+    && Boolean(props.selectedListId)
+})
+
+const showEmptyGroupState = computed(() => {
+  return currentView.value === 'list'
+    && !props.showCompleted
+    && !props.selectedTag
+    && Boolean(props.selectedGroupId)
+    && !props.selectedListId
+    && !props.tasks.length
 })
 
 const scheduledTasks = computed(() => {
@@ -847,6 +946,23 @@ function toggleListMenu(listId) {
   openListMenuId.value = openListMenuId.value === listId ? null : listId
 }
 
+function toggleGroupMenu(groupId) {
+  openGroupMenuId.value = openGroupMenuId.value === groupId ? null : groupId
+}
+
+function toggleGroupCollapse(groupId) {
+  const value = String(groupId)
+  if (collapsedGroupIds.value.includes(value)) {
+    collapsedGroupIds.value = collapsedGroupIds.value.filter((item) => item !== value)
+    return
+  }
+  collapsedGroupIds.value = [...collapsedGroupIds.value, value]
+}
+
+function isGroupCollapsed(groupId) {
+  return collapsedGroupIds.value.includes(String(groupId))
+}
+
 function toggleTaskMenu(taskId) {
   openTaskMenuId.value = openTaskMenuId.value === taskId ? null : taskId
 }
@@ -876,8 +992,12 @@ function closeMenusOnOutsideClick(event) {
   }
 
   if (!target.closest('.list-menu-wrap, .task-menu, .row-menu-trigger, .menu-trigger')) {
+    openGroupMenuId.value = null
     openListMenuId.value = null
     openTaskMenuId.value = null
+  }
+  if (!target.closest('.group-create-popover, .section-add-button')) {
+    groupCreatePopoverOpen.value = false
   }
   if (!target.closest('.notify-multi-select')) {
     openNotifyDropdown.value = ''
@@ -886,18 +1006,173 @@ function closeMenusOnOutsideClick(event) {
 
 function renameList(list) {
   openListMenuId.value = null
-  const name = window.prompt('修改清单名称', list.name)
-  if (!name || name.trim() === list.name) {
+  renameModalTitle.value = '修改清单名称'
+  renameModalValue.value = list.name
+  renameTarget.value = { type: 'list', id: list.id, original: list.name }
+  renameModalOpen.value = true
+}
+
+function openCreateListModal(groupId = null) {
+  listCreateGroupId.value = groupId
+  listCreateName.value = ''
+  listCreateModalOpen.value = true
+}
+
+function closeCreateListModal() {
+  listCreateModalOpen.value = false
+  listCreateName.value = ''
+  listCreateGroupId.value = null
+}
+
+function openMoveListModal(list) {
+  if (!props.listGroups.length) {
+    noticeModalTitle.value = '无法移动清单'
+    noticeModalMessage.value = '请先创建清单分组。'
+    noticeModalOpen.value = true
     return
   }
-  emit('update-list', list.id, { name: name.trim() })
+  listMoveSourceId.value = list.id
+  listMoveTargetId.value = list.group_id ? String(list.group_id) : String(props.listGroups[0].id)
+  listMoveModalOpen.value = true
+}
+
+function closeMoveListModal() {
+  listMoveModalOpen.value = false
+  listMoveTargetId.value = ''
+  listMoveSourceId.value = null
+}
+
+function submitMoveListToGroup() {
+  if (!listMoveSourceId.value || !listMoveTargetId.value) {
+    return
+  }
+  emit('update-list', listMoveSourceId.value, { group_id: Number(listMoveTargetId.value) })
+  closeMoveListModal()
+}
+
+function submitCreateList() {
+  const nextName = String(listCreateName.value || '').trim()
+  if (!nextName) {
+    return
+  }
+  emit('create-list', {
+    name: nextName,
+    groupId: listCreateGroupId.value,
+  })
+  closeCreateListModal()
+}
+
+function closeRenameModal() {
+  renameModalOpen.value = false
+  renameModalTitle.value = ''
+  renameModalValue.value = ''
+  renameTarget.value = { type: '', id: null, original: '' }
+}
+
+function submitRename() {
+  const nextValue = String(renameModalValue.value || '').trim()
+  if (!nextValue || nextValue === renameTarget.value.original) {
+    closeRenameModal()
+    return
+  }
+  if (renameTarget.value.type === 'list') {
+    emit('update-list', renameTarget.value.id, { name: nextValue })
+  } else if (renameTarget.value.type === 'group') {
+    emit('update-list-group', renameTarget.value.id, { name: nextValue })
+  }
+  closeRenameModal()
+}
+
+function openConfirmDialog(title, message, action) {
+  confirmModalTitle.value = title
+  confirmModalMessage.value = message
+  confirmAction.value = action
+  confirmModalOpen.value = true
+}
+
+function closeConfirmDialog() {
+  confirmModalOpen.value = false
+  confirmModalTitle.value = ''
+  confirmModalMessage.value = ''
+  confirmAction.value = null
+}
+
+function submitConfirmDialog() {
+  if (typeof confirmAction.value === 'function') {
+    confirmAction.value()
+  }
+  closeConfirmDialog()
+}
+
+function closeNoticeModal() {
+  noticeModalOpen.value = false
+  noticeModalTitle.value = ''
+  noticeModalMessage.value = ''
+}
+
+function createGroup() {
+  groupCreateName.value = `分组 ${props.listGroups.length + 1}`
+  groupCreatePopoverOpen.value = true
+}
+
+function closeCreateGroupPopover() {
+  groupCreatePopoverOpen.value = false
+  groupCreateName.value = ''
+}
+
+function submitCreateGroup() {
+  const nextName = String(groupCreateName.value || '').trim()
+  if (!nextName) {
+    return
+  }
+  emit('create-list-group', nextName)
+  closeCreateGroupPopover()
+}
+
+function renameGroup(group) {
+  openGroupMenuId.value = null
+  renameModalTitle.value = '修改分组名称'
+  renameModalValue.value = group.name
+  renameTarget.value = { type: 'group', id: group.id, original: group.name }
+  renameModalOpen.value = true
+}
+
+function addListToGroup(group) {
+  openGroupMenuId.value = null
+  openCreateListModal(group.id)
+}
+
+function togglePinGroup(group) {
+  openGroupMenuId.value = null
+  emit('update-list-group', group.id, { is_pinned: !group.is_pinned })
+}
+
+function removeGroup(group) {
+  openGroupMenuId.value = null
+  openConfirmDialog(
+    '解散分组',
+    `确定解散分组「${group.name}」吗？组内清单会保留为未分组。`,
+    () => emit('delete-list-group', group.id),
+  )
+}
+
+function assignListToGroup(list) {
+  openListMenuId.value = null
+  openMoveListModal(list)
+}
+
+function removeListFromGroup(list) {
+  openListMenuId.value = null
+  emit('update-list', list.id, { group_id: null })
 }
 
 function removeList(list) {
   openListMenuId.value = null
-  if (window.confirm(`确定删除清单「${list.name}」吗？`)) {
-    emit('delete-list', list.id)
-  }
+  openConfirmDialog(
+    '删除清单',
+    `确定删除清单「${getDisplayListName(list)}」吗？`,
+    () => emit('delete-list', list.id),
+  )
 }
 
 function openTask(taskId) {
@@ -907,9 +1182,11 @@ function openTask(taskId) {
 
 function removeTask(task) {
   openTaskMenuId.value = null
-  if (window.confirm(`确定删除任务「${task.title}」吗？`)) {
-    emit('delete-task', task.id)
-  }
+  openConfirmDialog(
+    '删除任务',
+    `确定删除任务「${task.title}」吗？`,
+    () => emit('delete-task', task.id),
+  )
 }
 
 function promptPostponeTask(task) {
@@ -1035,7 +1312,9 @@ function submitReopenTask() {
   }
   const selectedDueAt = new Date(reopenDueDate.value)
   if (Number.isNaN(selectedDueAt.getTime()) || selectedDueAt.getTime() < Date.now()) {
-    window.alert('新的截止时间不能早于当前时间')
+    noticeModalTitle.value = '时间无效'
+    noticeModalMessage.value = '新的截止时间不能早于当前时间。'
+    noticeModalOpen.value = true
     return
   }
   const task = props.allTasks.find((item) => String(item.id) === String(reopenTaskId.value))
@@ -1177,55 +1456,164 @@ onBeforeUnmount(() => {
         <div class="rail-avatar">
           <BrandLogo :size="24" />
         </div>
-        <button type="button" class="rail-icon active">✓</button>
-        <button type="button" class="rail-icon" @click="emit('open-settings')">⚙</button>
+        <button type="button" class="rail-icon active"><AppIcon name="check" :size="14" /></button>
+        <button type="button" class="rail-icon" @click="emit('open-settings')"><AppIcon name="settings" :size="14" /></button>
       </div>
 
       <div class="rail-bottom">
-        <button type="button" class="rail-icon subtle" @click="emit('logout')">⎋</button>
+        <button type="button" class="rail-icon subtle" @click="emit('logout')"><AppIcon name="logout" :size="14" /></button>
       </div>
     </aside>
 
     <aside class="task-sidebar">
-      <div class="sidebar-head">
-        <h2>清单</h2>
-        <button type="button" class="ghost-button compact" :disabled="loading" @click="emit('create-list')">新建</button>
-      </div>
-
-      <div class="sidebar-section">
+      <div class="sidebar-shortcuts">
+        <button
+          v-if="inboxList"
+          type="button"
+          class="shortcut-item"
+          :class="{ active: String(inboxList.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
+          @click="currentView = 'list'; emit('select-list', String(inboxList.id))"
+        >
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="inbox" :size="14" />
+            <span>{{ getDisplayListName(inboxList) }}</span>
+          </span>
+          <strong>{{ inboxList.pending_task_count }}</strong>
+        </button>
         <button
           type="button"
-          class="smart-item"
-          :class="{ active: !selectedListId && !selectedTag && !showCompleted && currentView === 'list' }"
+          class="shortcut-item"
+          :class="{ active: !selectedGroupId && !selectedListId && !selectedTag && !showCompleted && currentView === 'list' }"
           @click="currentView = 'list'; emit('select-list', '')"
         >
-          <span>所有任务</span>
-          <strong>{{ pendingTasks.length }}</strong>
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="all" :size="14" />
+            <span>所有任务</span>
+          </span>
+          <strong>{{ globalPendingTaskCount }}</strong>
         </button>
         <button
           type="button"
-          class="smart-item"
-          :class="{ active: currentView === 'quadrant' }"
+          class="shortcut-item"
+          :class="{ active: currentView === 'quadrant' && !selectedListId && !selectedGroupId && !selectedTag }"
           @click="currentView = 'quadrant'; emit('select-tag', '')"
         >
-          <span>四象限</span>
-          <strong>{{ activeTasks.length }}</strong>
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="quadrant" :size="14" />
+            <span>四象限</span>
+          </span>
+          <strong>{{ globalActiveTaskCount }}</strong>
         </button>
         <button
           type="button"
-          class="smart-item"
-          :class="{ active: currentView === 'calendar' }"
+          class="shortcut-item"
+          :class="{ active: currentView === 'calendar' && !selectedListId && !selectedGroupId && !selectedTag }"
           @click="currentView = 'calendar'; emit('select-tag', '')"
         >
-          <span>日历</span>
-          <strong>{{ scheduledTasks.length }}</strong>
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="calendar" :size="14" />
+            <span>日历</span>
+          </span>
+          <strong>{{ globalScheduledTaskCount }}</strong>
+        </button>
+        <button
+          type="button"
+          class="shortcut-item"
+          :class="{ active: showCompleted && currentView === 'list' }"
+          @click="currentView = 'list'; emit('select-completed')"
+        >
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="completed" :size="14" />
+            <span>已完成</span>
+          </span>
+          <strong>{{ completedTaskCount }}</strong>
         </button>
       </div>
 
-      <div class="sidebar-section">
-        <p class="section-label">我的清单</p>
+      <div class="sidebar-section sidebar-lists-section">
+        <div class="sidebar-section-head">
+          <p class="section-label">清单</p>
+          <button type="button" class="section-add-button" :disabled="loading" @click="createGroup">＋</button>
+        </div>
+        <div v-if="groupCreatePopoverOpen" class="group-create-popover">
+          <label class="group-create-field">
+            <span>新建分组</span>
+            <input
+              v-model="groupCreateName"
+              type="text"
+              placeholder="输入分组名称"
+              @keydown.enter.prevent="submitCreateGroup"
+            />
+          </label>
+          <div class="group-create-actions">
+            <button type="button" class="ghost-button compact" @click="closeCreateGroupPopover">取消</button>
+            <button type="button" class="primary-button compact" :disabled="!groupCreateName.trim()" @click="submitCreateGroup">创建</button>
+          </div>
+        </div>
+        <template v-for="group in groupedLists" :key="`group-${group.id}`">
+          <article
+            class="list-row list-group-row"
+            :class="{ active: String(group.id) === String(selectedGroupId) && currentView === 'list' && !selectedTag }"
+          >
+            <div class="group-entry">
+              <button type="button" class="group-fold-button" @click="toggleGroupCollapse(group.id)">
+                {{ isGroupCollapsed(group.id) ? '›' : '⌄' }}
+              </button>
+              <button
+                type="button"
+                class="list-item group-item"
+                :class="{
+                  active: String(group.id) === String(selectedGroupId) && currentView === 'list' && !selectedTag,
+                  pinned: group.is_pinned,
+                }"
+                @click="currentView = 'list'; emit('select-list-group', String(group.id))"
+              >
+                <span class="group-item-main">
+                  <span>{{ group.name }}</span>
+                  <AppIcon v-if="group.is_pinned" class="group-pin-icon" name="pin" :size="12" />
+                </span>
+                <strong>{{ group.pending_task_count }}</strong>
+              </button>
+            </div>
+            <div class="list-menu-wrap">
+              <button type="button" class="menu-trigger" @click.stop="toggleGroupMenu(group.id)">⋯</button>
+              <div v-if="openGroupMenuId === group.id" class="list-menu">
+                <button type="button" @click="addListToGroup(group)">添加清单</button>
+                <button type="button" @click="renameGroup(group)">编辑</button>
+                <button type="button" @click="togglePinGroup(group)">{{ group.is_pinned ? '取消顶置' : '顶置' }}</button>
+                <button type="button" class="danger" @click="removeGroup(group)">解散</button>
+              </div>
+            </div>
+          </article>
+          <article
+            v-if="!isGroupCollapsed(group.id)"
+            v-for="list in group.lists"
+            :key="list.id"
+            class="list-row list-row-nested"
+            :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
+          >
+            <button
+              type="button"
+              class="list-item"
+              :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
+              @click="currentView = 'list'; emit('select-list', String(list.id))"
+            >
+              <span>{{ getDisplayListName(list) }}</span>
+              <strong>{{ list.pending_task_count }}</strong>
+            </button>
+            <div class="list-menu-wrap">
+              <button type="button" class="menu-trigger" @click.stop="toggleListMenu(list.id)">⋯</button>
+              <div v-if="openListMenuId === list.id" class="list-menu">
+                <button type="button" @click="renameList(list)">重命名</button>
+                <button type="button" @click="assignListToGroup(list)">移动到分组</button>
+                <button type="button" @click="removeListFromGroup(list)">移出分组</button>
+                <button type="button" class="danger" @click="removeList(list)">删除清单</button>
+              </div>
+            </div>
+          </article>
+        </template>
         <article
-          v-for="list in lists"
+          v-for="list in rootLists"
           :key="list.id"
           class="list-row"
           :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
@@ -1236,13 +1624,14 @@ onBeforeUnmount(() => {
             :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
             @click="currentView = 'list'; emit('select-list', String(list.id))"
           >
-            <span>{{ list.name }}</span>
+            <span>{{ getDisplayListName(list) }}</span>
             <strong>{{ list.pending_task_count }}</strong>
           </button>
           <div class="list-menu-wrap">
             <button type="button" class="menu-trigger" @click.stop="toggleListMenu(list.id)">⋯</button>
             <div v-if="openListMenuId === list.id" class="list-menu">
               <button type="button" @click="renameList(list)">重命名</button>
+              <button type="button" @click="assignListToGroup(list)">移动到分组</button>
               <button type="button" class="danger" @click="removeList(list)">删除清单</button>
             </div>
           </div>
@@ -1267,18 +1656,6 @@ onBeforeUnmount(() => {
           <p v-if="!allTags.length" class="sidebar-empty-tip">暂无标签</p>
         </div>
       </div>
-
-      <div class="sidebar-section">
-        <button
-          type="button"
-          class="smart-item"
-          :class="{ active: showCompleted && currentView === 'list' }"
-          @click="currentView = 'list'; emit('select-completed')"
-        >
-          <span>已完成</span>
-          <strong>{{ completedTaskCount }}</strong>
-        </button>
-      </div>
     </aside>
 
     <button type="button" class="resize-handle resize-left" @pointerdown.prevent="startResize('sidebar', $event)"></button>
@@ -1288,6 +1665,9 @@ onBeforeUnmount(() => {
         <div>
           <p class="board-caption">任务</p>
           <h1>{{ boardTitle }}</h1>
+          <p v-if="selectedScopeHint && !showCompleted && !selectedTag" class="board-subcaption">
+            {{ selectedScopeHint }}
+          </p>
         </div>
         <div class="board-actions">
           <div v-if="!showCompleted" class="view-switch">
@@ -1298,7 +1678,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <div class="quick-entry composer-card">
+      <div v-if="canCreateTaskInCurrentContext" class="quick-entry composer-card">
         <form class="quick-form" @submit.prevent="emit('create-task')">
           <input v-model="taskForm.title" type="text" placeholder="添加任务，例如：整理本周计划" />
           <button class="primary-button compact-button small-add-button" :disabled="loading || !taskForm.title">添加</button>
@@ -1500,7 +1880,12 @@ onBeforeUnmount(() => {
       <p v-if="message" class="feedback success slim">{{ message }}</p>
       <p v-if="error" class="feedback error slim">{{ error }}</p>
 
-      <template v-if="currentView === 'list'">
+      <div v-if="showEmptyGroupState" class="board-empty-state">
+        <h3>该分组下还没有清单</h3>
+        <p>先在这个分组里添加清单，再查看任务或创建任务。</p>
+      </div>
+
+      <template v-else-if="currentView === 'list'">
         <div class="task-group">
           <div class="group-head">
             <h3>{{ showCompleted ? '已完成' : '待办' }}</h3>
@@ -2094,6 +2479,109 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <div v-if="listCreateModalOpen" class="modal-mask" @click.self="closeCreateListModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>新建清单</h2>
+          <button type="button" class="ghost-button compact" @click="closeCreateListModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>清单名称</span>
+            <input
+              v-model="listCreateName"
+              type="text"
+              placeholder="例如：工作、学习、生活"
+              @keydown.enter.prevent="submitCreateList"
+            />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeCreateListModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!listCreateName.trim()" @click="submitCreateList">创建</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="listMoveModalOpen" class="modal-mask" @click.self="closeMoveListModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>移动到分组</h2>
+          <button type="button" class="ghost-button compact" @click="closeMoveListModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>目标分组</span>
+            <select v-model="listMoveTargetId">
+              <option value="" disabled>请选择分组</option>
+              <option v-for="group in listGroups" :key="group.id" :value="String(group.id)">
+                {{ group.name }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeMoveListModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!listMoveTargetId" @click="submitMoveListToGroup">确认移动</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="renameModalOpen" class="modal-mask" @click.self="closeRenameModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>{{ renameModalTitle }}</h2>
+          <button type="button" class="ghost-button compact" @click="closeRenameModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>名称</span>
+            <input
+              v-model="renameModalValue"
+              type="text"
+              placeholder="请输入名称"
+              @keydown.enter.prevent="submitRename"
+            />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeRenameModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!renameModalValue.trim()" @click="submitRename">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="confirmModalOpen" class="modal-mask" @click.self="closeConfirmDialog">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>{{ confirmModalTitle }}</h2>
+          <button type="button" class="ghost-button compact" @click="closeConfirmDialog">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <p class="settings-inline-note">{{ confirmModalMessage }}</p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeConfirmDialog">取消</button>
+          <button type="button" class="primary-button" @click="submitConfirmDialog">确认</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="noticeModalOpen" class="modal-mask" @click.self="closeNoticeModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>{{ noticeModalTitle }}</h2>
+          <button type="button" class="ghost-button compact" @click="closeNoticeModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <p class="settings-inline-note">{{ noticeModalMessage }}</p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="primary-button" @click="closeNoticeModal">我知道了</button>
+        </div>
+      </div>
+    </div>
+
     <div v-if="postponeModalOpen" class="modal-mask" @click.self="closePostponeModal">
       <div class="modal-panel modal-panel-compact">
         <div class="modal-head">
@@ -2145,7 +2633,7 @@ onBeforeUnmount(() => {
             <select v-model="moveTargetListId">
               <option value="" disabled>请选择清单</option>
               <option v-for="list in moveTaskOptions" :key="list.id" :value="String(list.id)">
-                {{ list.name }}
+                {{ getDisplayListName(list) }}
               </option>
             </select>
           </label>

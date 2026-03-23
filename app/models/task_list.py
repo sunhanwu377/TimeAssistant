@@ -13,6 +13,12 @@ class TaskList(TimestampMixin, db.Model):
                         db.ForeignKey("users.id"),
                         nullable=False,
                         index=True)
+    group_id = db.Column(
+        db.Integer,
+        db.ForeignKey("list_groups.id"),
+        nullable=True,
+        index=True,
+    )
 
     tasks = db.relationship("Task",
                             backref="task_list",
@@ -25,6 +31,8 @@ class TaskList(TimestampMixin, db.Model):
             "name": self.name,
             "description": self.description,
             "user_id": self.user_id,
+            "group_id": self.group_id,
+            "group_name": self.list_group.name if self.list_group else None,
             "created_at": serialize_datetime(self.created_at),
             "updated_at": serialize_datetime(self.updated_at),
         }

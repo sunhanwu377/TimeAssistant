@@ -47,15 +47,13 @@
 
 ## 前端未接入的后端接口
 
-以下清单基于 `2026-03-23` 当前代码状态整理，表示“后端已提供，但 Vue 前端尚未直接调用”的接口。
+以下清单基于 `2026-03-24` 当前代码状态整理，表示“后端已提供，但 Vue 前端尚未直接调用”的接口或能力。
 
 ### 列表与任务
 
 - `GET /api/lists/{list_id}`：单个清单详情
 - `GET /api/tasks/calendar`：后端聚合日历视图
 - `GET /api/tasks/{task_id}`：单个任务详情
-- `POST /api/tasks/{task_id}/postpone`：任务延期
-- `POST /api/tasks/{task_id}/move`：任务跨清单移动 / 重排
 
 ### 子任务
 
@@ -69,8 +67,12 @@
 ### 标签与通知
 
 - `POST /api/tags`：手动创建标签
+- `GET|PUT|DELETE /api/notify-configs/feishu`：飞书通知配置
+- `GET|PUT|DELETE /api/notify-configs/dingtalk`：钉钉通知配置
+- `GET|PUT|DELETE /api/notify-configs/qq`：QQ 机器人通知配置
 - `DELETE /api/notify-configs/{provider}`：删除通知配置
 - `DELETE /api/webhook-configs/{provider}`：删除 webhook 配置
+- `GET /api/webhook-configs`：Webhook 配置列表
 - `POST /api/notifications/process-due`：手动触发到期提醒扫描
 
 ### LLM
@@ -93,10 +95,10 @@
 ### P0：直接补齐现有能力
 
 - `子任务联动`：在任务详情页接入子任务的增删改、完成 / 重开和排序
-- `任务延期与移动`：在任务列表和详情页接入延期、跨清单移动、拖拽重排
 - `后端日历视图接入`：前端改用 `GET /api/tasks/calendar`，统一周 / 月 / 未安排任务的聚合逻辑
 - `通知配置删除入口`：设置页补上删除 / 重置通知配置
 - `Webhook 配置删除入口`：设置页补上 webhook 删除、重建和状态提示
+- `补齐通知 provider`：把飞书、钉钉、QQ 机器人配置页接到现有通知接口
 
 ### P1：增强智能与自动化
 
@@ -120,8 +122,8 @@
 如果按“已有后端能力可快速变成用户可见功能”的优先级排序，建议先做：
 
 1. 子任务联动
-2. 任务延期与移动
-3. 后端日历视图接入
+2. 后端日历视图接入
+3. 补齐通知 provider
 4. LLM 排期建议工作流
 5. 标签创建管理
 
