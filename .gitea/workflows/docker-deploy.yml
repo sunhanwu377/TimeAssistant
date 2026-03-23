@@ -5,6 +5,10 @@ on:
     branches:
       - main
 
+defaults:
+  run:
+    shell: sh
+
 jobs:
   deploy:
     name: Build image and restart container
