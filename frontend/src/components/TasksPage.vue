@@ -868,6 +868,15 @@ const boardTitle = computed(() => {
 
 const selectedScopeHint = computed(() => {
   if (props.selectedListId && selectedList.value) {
+    if (isInboxList(selectedList.value)) {
+      return `当前清单：${getDisplayListName(selectedList.value)}`
+    }
+    if (selectedList.value.group_id) {
+      const group = props.listGroups.find((item) => String(item.id) === String(selectedList.value.group_id))
+      if (group) {
+        return `当前清单：${group.name}/${getDisplayListName(selectedList.value)}`
+      }
+    }
     return `当前清单：${getDisplayListName(selectedList.value)}`
   }
   if (props.selectedGroupId) {
