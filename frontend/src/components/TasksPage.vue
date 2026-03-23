@@ -1,11 +1,31 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
 import BrandLogo from './BrandLogo.vue'
+import {
+  addDaysToDateTime,
+  addMinutesToDateTime,
+  buildWallClockDate,
+  formatWallClockDate,
+  getDayOffset,
+  getTaskRangeForDay,
+  parseDateParts,
+} from '../utils/calendarDateTime.js'
+
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
 const props = defineProps({
   user: {
     type: Object,
     default: null,
+  },
+  token: {
+    type: String,
+    default: '',
+  },
+  listGroups: {
+    type: Array,
+    default: () => [],
   },
   lists: {
     type: Array,
@@ -28,6 +48,10 @@ const props = defineProps({
     default: () => [],
   },
   selectedListId: {
+    type: String,
+    default: '',
+  },
+  selectedGroupId: {
     type: String,
     default: '',
   },
@@ -62,10 +86,14 @@ const props = defineProps({
 })
 
 const emit = defineEmits([
+  'select-list-group',
   'select-list',
   'select-tag',
   'select-completed',
   'select-task',
+  'create-list-group',
+  'update-list-group',
+  'delete-list-group',
   'create-list',
   'update-list',
   'delete-list',
@@ -91,8 +119,61 @@ const detailWidth = ref(300)
 const activeResize = ref(null)
 const openQuickPanel = ref('')
 const openNotifyDropdown = ref('')
+const openGroupMenuId = ref(null)
 const openListMenuId = ref(null)
 const openTaskMenuId = ref(null)
+const collapsedGroupIds = ref([])
+const groupCreatePopoverOpen = ref(false)
+const groupCreateName = ref('')
+const listCreateModalOpen = ref(false)
+const listCreateName = ref('')
+const listCreateGroupId = ref(null)
+const listMoveModalOpen = ref(false)
+const listMoveTargetId = ref('')
+const listMoveSourceId = ref(null)
+const calendarLoading = ref(false)
+const calendarData = ref(null)
+const draggedCalendarTask = ref(null)
+const suppressTaskOpenUntil = ref(0)
+const timeAxisDrag = reactive({
+  active: false,
+  hasMoved: false,
+  mode: 'move',
+  taskId: null,
+  dayKey: '',
+  sourceDayKey: '',
+  pointerId: null,
+  pendingTaskId: null,
+  pendingDayKey: '',
+  pendingMode: 'move',
+  startY: 0,
+  startX: 0,
+  originalTop: 0,
+  currentTop: 0,
+  height: 0,
+  currentHeight: 0,
+  width: '100%',
+  left: '0px',
+  minuteOffset: 0,
+  edgeMinuteOffset: 0,
+})
+const calendarTaskModalOpen = ref(false)
+const calendarTaskForm = reactive({
+  title: '',
+  start_at: '',
+  due_date: '',
+})
+const renameModalOpen = ref(false)
+const renameModalTitle = ref('')
+const renameModalValue = ref('')
+const renameTarget = ref({ type: '', id: null, original: '' })
+const confirmModalOpen = ref(false)
+const confirmModalTitle = ref('')
+const confirmModalMessage = ref('')
+const confirmAction = ref(null)
+const noticeModalOpen = ref(false)
+const noticeModalTitle = ref('')
+const noticeModalMessage = ref('')
 const dragOverQuadrant = ref('')
 const completingTaskIds = ref([])
 const postponeModalOpen = ref(false)
@@ -199,6 +280,17 @@ const notifyProviderMeta = {
   qq: { label: 'QQ', icon: '🐧' },
   gotify: { label: 'Gotify', icon: '📨' },
 }
+
+const listColorPalette = [
+  { accent: '#2a7fff', bg: '#eaf3ff', border: '#bfd9ff', soft: '#5a7fbb', strong: '#215fc0' },
+  { accent: '#1aa772', bg: '#e7f8f1', border: '#b9ead7', soft: '#4f8a74', strong: '#18845b' },
+  { accent: '#e05a33', bg: '#fff0ea', border: '#f4c7b9', soft: '#a46855', strong: '#b94727' },
+  { accent: '#8d5cf6', bg: '#f2edff', border: '#d7c8ff', soft: '#7760b7', strong: '#6e45cf' },
+  { accent: '#cc8a12', bg: '#fff5df', border: '#f0d39a', soft: '#9d7a33', strong: '#a96f0e' },
+  { accent: '#0f9fb3', bg: '#e4f8fb', border: '#b7e7ed', soft: '#4a8790', strong: '#127f91' },
+  { accent: '#d14d8b', bg: '#ffeaf4', border: '#f2bfd6', soft: '#a56784', strong: '#b13e75' },
+  { accent: '#5f6b7a', bg: '#eef2f6', border: '#d0d8e1', soft: '#6f7d8e', strong: '#4f5a67' },
+]
 
 function normalizeQuadrant(priority) {
   if (priority === 'q1' || priority === 'q2' || priority === 'q3' || priority === 'q4') {
@@ -332,10 +424,11 @@ function formatDate(dateText) {
 }
 
 function formatDateLabel(value) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
+  const parts = parseDateParts(value)
+  if (!parts) {
     return value
   }
+  const date = new Date(parts.year, parts.month - 1, parts.day)
   return date.toLocaleDateString('zh-CN', {
     month: 'numeric',
     day: 'numeric',
@@ -343,8 +436,50 @@ function formatDateLabel(value) {
   })
 }
 
+function isInboxList(list) {
+  return String(list?.name || '').trim().toLowerCase() === 'inbox'
+}
+
+function getDisplayListName(list) {
+  if (isInboxList(list)) {
+    return '收集箱'
+  }
+  return list?.name || ''
+}
+
+function getListColorMeta(list) {
+  if (!list) {
+    return listColorPalette[0]
+  }
+  const raw = String(list.id ?? list.name ?? '0')
+  let hash = 0
+  for (const char of raw) {
+    hash = ((hash * 31) + char.charCodeAt(0)) >>> 0
+  }
+  return listColorPalette[hash % listColorPalette.length]
+}
+
+function getListColorStyle(list) {
+  const color = getListColorMeta(list)
+  return {
+    '--list-accent': color.accent,
+    '--list-bg': color.bg,
+    '--list-border': color.border,
+    '--list-soft': color.soft,
+    '--list-strong': color.strong,
+  }
+}
+
+function getTaskListColorStyle(task) {
+  const list = props.lists.find((item) => String(item.id) === String(task?.list_id))
+  return getListColorStyle(list)
+}
+
 function formatMonthLabel(value) {
-  const date = new Date(value)
+  const parts = parseDateParts(value)
+  const date = parts
+    ? new Date(parts.year, parts.month - 1, parts.day || 1)
+    : new Date(value)
   return date.toLocaleDateString('zh-CN', {
     year: 'numeric',
     month: 'long',
@@ -355,16 +490,11 @@ function formatDateTimeShort(dateText) {
   if (!dateText) {
     return ''
   }
-  const date = new Date(dateText)
-  if (Number.isNaN(date.getTime())) {
+  const parts = parseDateParts(dateText)
+  if (!parts) {
     return formatDate(dateText)
   }
-  return date.toLocaleString('zh-CN', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return `${parts.month}/${parts.day} ${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
 }
 
 function toDateTimeLocal(dateText) {
@@ -377,7 +507,23 @@ function toDateTimeLocal(dateText) {
 function getNowDateTimeLocal() {
   const now = new Date()
   now.setSeconds(0, 0)
-  return toDateTimeLocal(now.toISOString())
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-') + `T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+function toCalendarDateTime(dateKey, hours = 9, minutes = 0) {
+  return `${dateKey}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+function getCalendarPixelsPerMinute() {
+  return 56 / 60
+}
+
+function getCalendarSnapMinutes() {
+  return 5
 }
 
 function toDateKey(date) {
@@ -610,6 +756,25 @@ const selectedList = computed(() => {
   return props.lists.find((item) => String(item.id) === String(props.selectedListId)) || null
 })
 
+const groupedLists = computed(() => {
+  return props.listGroups.map((group) => ({
+    ...group,
+    lists: props.lists.filter((item) => String(item.group_id) === String(group.id)),
+  }))
+})
+
+const ungroupedLists = computed(() => {
+  return props.lists.filter((item) => item.group_id === null || item.group_id === undefined)
+})
+
+const inboxList = computed(() => {
+  return props.lists.find((item) => isInboxList(item)) || null
+})
+
+const rootLists = computed(() => {
+  return ungroupedLists.value.filter((item) => !isInboxList(item))
+})
+
 const moveTaskOptions = computed(() => {
   const taskId = moveTaskId.value || selectedTask.value?.id
   const task = props.allTasks.find((item) => String(item.id) === String(taskId)) || null
@@ -657,6 +822,11 @@ const allTags = computed(() => {
 
 const pendingTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
 const completedTasks = computed(() => props.tasks.filter((item) => item.status === 'completed'))
+const globalPendingTaskCount = computed(() => props.allTasks.filter((item) => item.status !== 'completed').length)
+const globalActiveTaskCount = computed(() => props.allTasks.filter((item) => item.status !== 'completed').length)
+const globalScheduledTaskCount = computed(() => {
+  return props.allTasks.filter((item) => item.status !== 'completed' && Boolean(getTaskCalendarSource(item))).length
+})
 const completedTaskCount = computed(() => props.allTasks.filter((item) => item.status === 'completed').length)
 const selectedTask = computed(() => {
   return props.tasks.find((item) => String(item.id) === String(props.selectedTaskId)) || null
@@ -690,7 +860,64 @@ const boardTitle = computed(() => {
   if (currentView.value === 'calendar') {
     return '日历'
   }
-  return selectedList.value?.name || '所有'
+  if (props.selectedGroupId) {
+    return props.listGroups.find((item) => String(item.id) === String(props.selectedGroupId))?.name || '分组'
+  }
+  return selectedList.value ? getDisplayListName(selectedList.value) : '所有'
+})
+
+const selectedScopeHint = computed(() => {
+  if (props.selectedListId && selectedList.value) {
+    if (isInboxList(selectedList.value)) {
+      return `当前清单：${getDisplayListName(selectedList.value)}`
+    }
+    if (selectedList.value.group_id) {
+      const group = props.listGroups.find((item) => String(item.id) === String(selectedList.value.group_id))
+      if (group) {
+        return `当前清单：${group.name}/${getDisplayListName(selectedList.value)}`
+      }
+    }
+    return `当前清单：${getDisplayListName(selectedList.value)}`
+  }
+  if (props.selectedGroupId) {
+    const group = props.listGroups.find((item) => String(item.id) === String(props.selectedGroupId))
+    return group ? `当前分组：${group.name}` : ''
+  }
+  return ''
+})
+
+const showTaskListNameInRows = computed(() => {
+  return currentView.value === 'list'
+    && !props.selectedListId
+})
+
+const canCreateTaskInCurrentContext = computed(() => {
+  return currentView.value === 'list'
+    && !props.showCompleted
+    && !props.selectedTag
+    && Boolean(props.selectedListId)
+})
+
+const showEmptyGroupState = computed(() => {
+  return currentView.value === 'list'
+    && !props.showCompleted
+    && !props.selectedTag
+    && Boolean(props.selectedGroupId)
+    && !props.selectedListId
+    && !props.tasks.length
+})
+
+const calendarUsesBackend = computed(() => ['month', 'week'].includes(calendarMode.value))
+
+const groupScopedListIds = computed(() => {
+  if (!props.selectedGroupId) {
+    return null
+  }
+  return new Set(
+    props.lists
+      .filter((item) => String(item.group_id) === String(props.selectedGroupId))
+      .map((item) => String(item.id)),
+  )
 })
 
 const scheduledTasks = computed(() => {
@@ -703,7 +930,47 @@ const scheduledTasks = computed(() => {
     .sort((a, b) => String(getTaskCalendarSource(a)).localeCompare(String(getTaskCalendarSource(b))))
 })
 
-const unscheduledTasks = computed(() => activeTasks.value.filter((task) => !getTaskCalendarSource(task)))
+const backendCalendarDays = computed(() => {
+  if (!calendarData.value?.days) {
+    return []
+  }
+  const listIdSet = groupScopedListIds.value
+  return calendarData.value.days.map((day) => {
+    const parts = parseDateParts(day.date)
+    const date = parts ? new Date(parts.year, parts.month - 1, parts.day) : new Date(`${day.date}T00:00:00`)
+    return {
+      key: day.date,
+      date,
+      tasks: (day.tasks || []).filter((task) => {
+        if (task.status === 'completed') {
+          return false
+        }
+        if (!listIdSet) {
+          return true
+        }
+        return listIdSet.has(String(task.list_id))
+      }),
+      isCurrentMonth: date.getMonth() === calendarAnchor.value.getMonth(),
+      isToday: day.date === toDateKey(new Date()),
+    }
+  })
+})
+
+const unscheduledTasks = computed(() => {
+  if (calendarUsesBackend.value && calendarData.value?.unscheduled_tasks) {
+    const listIdSet = groupScopedListIds.value
+    return calendarData.value.unscheduled_tasks.filter((task) => {
+      if (task.status === 'completed') {
+        return false
+      }
+      if (!listIdSet) {
+        return true
+      }
+      return listIdSet.has(String(task.list_id))
+    })
+  }
+  return activeTasks.value.filter((task) => !getTaskCalendarSource(task))
+})
 
 const calendarHeaderLabel = computed(() => {
   if (calendarMode.value === 'month') {
@@ -725,6 +992,9 @@ const calendarHeaderLabel = computed(() => {
 })
 
 const visibleCalendarDays = computed(() => {
+  if (calendarUsesBackend.value) {
+    return backendCalendarDays.value
+  }
   if (calendarMode.value === 'log') {
     return []
   }
@@ -758,6 +1028,46 @@ const visibleCalendarDays = computed(() => {
   })
 })
 
+const isTimeAxisCalendar = computed(() => ['week', 'three-day', 'day'].includes(calendarMode.value))
+
+const calendarTimeSlots = computed(() => {
+  return Array.from({ length: 24 }, (_, hour) => ({
+    key: `slot-${hour}`,
+    hour,
+    label: `${String(hour).padStart(2, '0')}:00`,
+  }))
+})
+
+const timeAxisDays = computed(() => {
+  return visibleCalendarDays.value.map((day) => {
+    const layouts = buildTimeAxisTaskLayouts(day.tasks || [], day.key)
+      .filter((layout) => !(timeAxisDrag.active && String(layout.task.id) === String(timeAxisDrag.taskId)))
+      .map((layout) => ({
+        ...layout,
+        isDragging: false,
+      }))
+
+    if (timeAxisDrag.active && day.key === timeAxisDrag.dayKey) {
+      const task = props.allTasks.find((item) => String(item.id) === String(timeAxisDrag.taskId))
+      if (task) {
+        layouts.push({
+          task,
+          top: timeAxisDrag.currentTop,
+          height: timeAxisDrag.currentHeight,
+          left: timeAxisDrag.left,
+          width: timeAxisDrag.width,
+          isDragging: true,
+        })
+      }
+    }
+
+    return {
+      ...day,
+      layouts,
+    }
+  })
+})
+
 const logGroups = computed(() => {
   const groups = new Map()
   for (const task of [...scheduledTasks.value].sort((a, b) => String(getTaskCalendarSource(b)).localeCompare(String(getTaskCalendarSource(a))))) {
@@ -770,6 +1080,452 @@ const logGroups = computed(() => {
   return Array.from(groups.entries()).map(([date, items]) => ({ date, items }))
 })
 
+async function requestCalendarView() {
+  if (!props.token || currentView.value !== 'calendar' || !calendarUsesBackend.value) {
+    return
+  }
+  calendarLoading.value = true
+  try {
+    const params = new URLSearchParams({
+      view: calendarMode.value,
+      date: toDateKey(calendarAnchor.value),
+      include_unscheduled: 'true',
+    })
+    if (props.selectedListId) {
+      params.set('list_id', props.selectedListId)
+    }
+    if (props.selectedTag) {
+      params.set('tag', props.selectedTag)
+    }
+    const response = await fetch(`${apiBase}/api/tasks/calendar?${params.toString()}`, {
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+      },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || 'Calendar request failed')
+    }
+    calendarData.value = data
+  } catch (error) {
+    calendarData.value = null
+  } finally {
+    calendarLoading.value = false
+  }
+}
+
+function openCalendarTaskModal(dayKey) {
+  if (!props.selectedListId || isTaskOpenSuppressed()) {
+    return
+  }
+  calendarTaskForm.title = ''
+  calendarTaskForm.start_at = toCalendarDateTime(dayKey, 9, 0)
+  calendarTaskForm.due_date = toCalendarDateTime(dayKey, 10, 0)
+  calendarTaskModalOpen.value = true
+}
+
+function closeCalendarTaskModal() {
+  calendarTaskModalOpen.value = false
+  calendarTaskForm.title = ''
+  calendarTaskForm.start_at = ''
+  calendarTaskForm.due_date = ''
+}
+
+function submitCalendarTask() {
+  const title = String(calendarTaskForm.title || '').trim()
+  if (!title || !props.selectedListId) {
+    return
+  }
+  emit('create-advanced-task', {
+    title,
+    description: null,
+    priority: 'medium',
+    start_at: calendarTaskForm.start_at || null,
+    due_date: calendarTaskForm.due_date || null,
+  })
+  closeCalendarTaskModal()
+}
+
+function onCalendarTaskDragStart(task, event) {
+  suppressTaskOpenUntil.value = Date.now() + 300
+  draggedCalendarTask.value = task
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', String(task.id))
+}
+
+function onCalendarTaskDragEnd() {
+  suppressTaskOpenUntil.value = Date.now() + 300
+  draggedCalendarTask.value = null
+}
+
+function onCalendarDayDragOver(event) {
+  event.preventDefault()
+}
+
+function getTimeAxisDayKeyFromPointer(event) {
+  const hovered = document.elementFromPoint(event.clientX, event.clientY)
+  const dayElement = hovered?.closest?.('[data-time-axis-day-key]')
+  return dayElement?.dataset?.timeAxisDayKey || ''
+}
+
+function toCalendarDateTimeByMinutes(dayKey, totalMinutes) {
+  const safeMinutes = Math.max(0, Math.min((24 * 60) - getCalendarSnapMinutes(), totalMinutes))
+  const hours = Math.floor(safeMinutes / 60)
+  const minutes = safeMinutes % 60
+  return toCalendarDateTime(dayKey, hours, minutes)
+}
+
+function buildTimeAxisTaskLayouts(tasks, dayKey) {
+  const candidates = tasks
+    .map((task) => {
+      const range = getTaskRangeForDay(task, dayKey)
+      if (!range) {
+        return null
+      }
+      return { task, ...range }
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes)
+
+  const lanes = []
+  for (const item of candidates) {
+    let laneIndex = 0
+    while (laneIndex < lanes.length && item.startMinutes < lanes[laneIndex]) {
+      laneIndex += 1
+    }
+    lanes[laneIndex] = item.endMinutes
+    item.laneIndex = laneIndex
+  }
+
+  const laneCount = Math.max(1, lanes.length)
+  return candidates.map((item) => {
+    const top = (item.startMinutes / 60) * 56
+    const height = Math.max(28, ((item.endMinutes - item.startMinutes) / 60) * 56)
+    const width = `calc(${100 / laneCount}% - 6px)`
+    const left = `calc(${(100 / laneCount) * item.laneIndex}% + 3px)`
+    return {
+      task: item.task,
+      top,
+      height,
+      left,
+      width,
+    }
+  })
+}
+
+function onCalendarDayDrop(dayKey, event) {
+  event.preventDefault()
+  const task = draggedCalendarTask.value
+  suppressTaskOpenUntil.value = Date.now() + 300
+  draggedCalendarTask.value = null
+  if (!task) {
+    return
+  }
+  const sourceText = task.start_at || task.due_date
+  if (!sourceText) {
+    return
+  }
+  const sourceDate = buildWallClockDate(parseDateParts(sourceText))
+  const targetDate = buildWallClockDate(parseDateParts(`${dayKey}T00:00:00`))
+  if (!sourceDate || !targetDate || Number.isNaN(sourceDate.getTime()) || Number.isNaN(targetDate.getTime())) {
+    return
+  }
+  const sourceDay = new Date(Date.UTC(
+    sourceDate.getUTCFullYear(),
+    sourceDate.getUTCMonth(),
+    sourceDate.getUTCDate(),
+  ))
+  const offsetDays = Math.round((targetDate.getTime() - sourceDay.getTime()) / 86400000)
+  if (!offsetDays) {
+    return
+  }
+  emit('update-task', task.id, {
+    start_at: addDaysToDateTime(task.start_at, offsetDays),
+    due_date: addDaysToDateTime(task.due_date, offsetDays),
+    reminder_at: addDaysToDateTime(task.reminder_at, offsetDays),
+  })
+}
+
+function stopTimeAxisTaskDrag() {
+  timeAxisDrag.active = false
+  timeAxisDrag.hasMoved = false
+  timeAxisDrag.mode = 'move'
+  timeAxisDrag.taskId = null
+  timeAxisDrag.dayKey = ''
+  timeAxisDrag.sourceDayKey = ''
+  timeAxisDrag.pointerId = null
+  timeAxisDrag.pendingTaskId = null
+  timeAxisDrag.pendingDayKey = ''
+  timeAxisDrag.pendingMode = 'move'
+  timeAxisDrag.startY = 0
+  timeAxisDrag.startX = 0
+  timeAxisDrag.originalTop = 0
+  timeAxisDrag.currentTop = 0
+  timeAxisDrag.height = 0
+  timeAxisDrag.currentHeight = 0
+  timeAxisDrag.width = '100%'
+  timeAxisDrag.left = '0px'
+  timeAxisDrag.minuteOffset = 0
+  timeAxisDrag.edgeMinuteOffset = 0
+  window.removeEventListener('pointermove', onTimeAxisTaskDragMove)
+  window.removeEventListener('pointerup', onTimeAxisTaskDragEnd)
+  window.removeEventListener('pointercancel', onTimeAxisTaskDragEnd)
+}
+
+function onTimeAxisTaskDragMove(event) {
+  if (!timeAxisDrag.pendingTaskId && !timeAxisDrag.active) {
+    return
+  }
+  if (!timeAxisDrag.active) {
+    const deltaY = Math.abs(event.clientY - timeAxisDrag.startY)
+    const deltaX = Math.abs(event.clientX - timeAxisDrag.startX)
+    if (Math.max(deltaY, deltaX) < 4) {
+      return
+    }
+    timeAxisDrag.active = true
+    timeAxisDrag.hasMoved = true
+    timeAxisDrag.mode = timeAxisDrag.pendingMode
+    timeAxisDrag.taskId = timeAxisDrag.pendingTaskId
+    timeAxisDrag.sourceDayKey = timeAxisDrag.pendingDayKey
+    timeAxisDrag.dayKey = timeAxisDrag.pendingDayKey
+    suppressTaskOpenUntil.value = Date.now() + 300
+  }
+  const pixelsPerMinute = getCalendarPixelsPerMinute()
+  const snapMinutes = getCalendarSnapMinutes()
+  const snapPx = pixelsPerMinute * snapMinutes
+  const minHeight = snapPx
+  const dayHeight = 24 * 56
+
+  if (timeAxisDrag.mode === 'resize-start') {
+    const maxTop = (timeAxisDrag.originalTop + timeAxisDrag.height) - minHeight
+    const rawTop = timeAxisDrag.originalTop + (event.clientY - timeAxisDrag.startY)
+    const snappedTop = Math.round(rawTop / snapPx) * snapPx
+    const clampedTop = Math.max(0, Math.min(maxTop, snappedTop))
+    timeAxisDrag.currentTop = clampedTop
+    timeAxisDrag.currentHeight = (timeAxisDrag.originalTop + timeAxisDrag.height) - clampedTop
+    timeAxisDrag.minuteOffset = Math.round((clampedTop - timeAxisDrag.originalTop) / pixelsPerMinute)
+    timeAxisDrag.edgeMinuteOffset = 0
+    return
+  }
+
+  if (timeAxisDrag.mode === 'resize-end') {
+    const maxHeight = dayHeight - timeAxisDrag.originalTop
+    const rawHeight = timeAxisDrag.height + (event.clientY - timeAxisDrag.startY)
+    const snappedHeight = Math.round(rawHeight / snapPx) * snapPx
+    const clampedHeight = Math.max(minHeight, Math.min(maxHeight, snappedHeight))
+    timeAxisDrag.currentTop = timeAxisDrag.originalTop
+    timeAxisDrag.currentHeight = clampedHeight
+    timeAxisDrag.minuteOffset = 0
+    timeAxisDrag.edgeMinuteOffset = Math.round((clampedHeight - timeAxisDrag.height) / pixelsPerMinute)
+    return
+  }
+
+  const hoveredDayKey = getTimeAxisDayKeyFromPointer(event)
+  if (hoveredDayKey) {
+    timeAxisDrag.dayKey = hoveredDayKey
+  }
+  const maxTop = dayHeight - timeAxisDrag.height
+  const rawTop = timeAxisDrag.originalTop + (event.clientY - timeAxisDrag.startY)
+  const snappedTop = Math.round(rawTop / snapPx) * snapPx
+  const clampedTop = Math.max(0, Math.min(maxTop, snappedTop))
+  timeAxisDrag.currentTop = clampedTop
+  timeAxisDrag.currentHeight = timeAxisDrag.height
+  timeAxisDrag.minuteOffset = Math.round((clampedTop - timeAxisDrag.originalTop) / pixelsPerMinute)
+  timeAxisDrag.edgeMinuteOffset = 0
+}
+
+function onTimeAxisTaskDragEnd() {
+  if (!timeAxisDrag.pendingTaskId && !timeAxisDrag.active) {
+    return
+  }
+  if (!timeAxisDrag.active) {
+    const taskId = timeAxisDrag.pendingTaskId
+    stopTimeAxisTaskDrag()
+    if (taskId) {
+      emit('select-task', taskId)
+    }
+    return
+  }
+  const taskId = timeAxisDrag.taskId
+  const dragMode = timeAxisDrag.mode
+  const minuteOffset = timeAxisDrag.minuteOffset
+  const edgeMinuteOffset = timeAxisDrag.edgeMinuteOffset
+  const finalTop = timeAxisDrag.currentTop
+  const finalHeight = timeAxisDrag.currentHeight
+  const dragDayKey = timeAxisDrag.dayKey
+  const sourceDayKey = timeAxisDrag.sourceDayKey
+  suppressTaskOpenUntil.value = Date.now() + 300
+  stopTimeAxisTaskDrag()
+  if (!taskId) {
+    return
+  }
+  const task = props.allTasks.find((item) => String(item.id) === String(taskId))
+  if (!task) {
+    return
+  }
+  if (dragMode === 'resize-start' || dragMode === 'resize-end') {
+    const pixelsPerMinute = getCalendarPixelsPerMinute()
+    const startMinutes = Math.round(finalTop / pixelsPerMinute)
+    const endMinutes = Math.max(startMinutes + getCalendarSnapMinutes(), Math.round((finalTop + finalHeight) / pixelsPerMinute))
+    const nextStartAt = toCalendarDateTimeByMinutes(dragDayKey, startMinutes)
+    const nextDueDate = toCalendarDateTimeByMinutes(dragDayKey, endMinutes)
+    const payload = {
+      start_at: nextStartAt,
+      due_date: nextDueDate,
+    }
+    if (dragMode === 'resize-start' && task.reminder_at) {
+      payload.reminder_at = addMinutesToDateTime(task.reminder_at, minuteOffset)
+    }
+    emit('update-task', task.id, payload)
+    return
+  }
+  if (!minuteOffset && !edgeMinuteOffset) {
+    const dayOffset = getDayOffset(sourceDayKey, dragDayKey)
+    if (!dayOffset) {
+      return
+    }
+  }
+  const dayOffset = getDayOffset(sourceDayKey, dragDayKey)
+  emit('update-task', task.id, {
+    start_at: addMinutesToDateTime(addDaysToDateTime(task.start_at, dayOffset), minuteOffset),
+    due_date: addMinutesToDateTime(addDaysToDateTime(task.due_date, dayOffset), minuteOffset),
+    reminder_at: addMinutesToDateTime(addDaysToDateTime(task.reminder_at, dayOffset), minuteOffset),
+  })
+}
+
+function startTimeAxisTaskDrag(layout, dayKey, event, mode = 'move') {
+  if (event.button !== 0) {
+    return
+  }
+  timeAxisDrag.active = false
+  timeAxisDrag.hasMoved = false
+  timeAxisDrag.mode = 'move'
+  timeAxisDrag.taskId = null
+  timeAxisDrag.dayKey = ''
+  timeAxisDrag.pointerId = event.pointerId
+  timeAxisDrag.pendingTaskId = layout.task.id
+  timeAxisDrag.pendingDayKey = dayKey
+  timeAxisDrag.pendingMode = mode
+  timeAxisDrag.startY = event.clientY
+  timeAxisDrag.startX = event.clientX
+  timeAxisDrag.originalTop = layout.top
+  timeAxisDrag.currentTop = layout.top
+  timeAxisDrag.height = layout.height
+  timeAxisDrag.currentHeight = layout.height
+  timeAxisDrag.width = layout.width
+  timeAxisDrag.left = layout.left
+  timeAxisDrag.minuteOffset = 0
+  timeAxisDrag.edgeMinuteOffset = 0
+  window.addEventListener('pointermove', onTimeAxisTaskDragMove)
+  window.addEventListener('pointerup', onTimeAxisTaskDragEnd)
+  window.addEventListener('pointercancel', onTimeAxisTaskDragEnd)
+}
+
+function isTaskOpenSuppressed() {
+  return Date.now() < suppressTaskOpenUntil.value
+}
+
+function openTaskFromCalendar(taskId) {
+  if (!taskId || isTaskOpenSuppressed()) {
+    return
+  }
+  emit('select-task', taskId)
+}
+
+function formatCalendarDragTime(top) {
+  const totalMinutes = Math.max(0, Math.round(top / getCalendarPixelsPerMinute()))
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+function getTimeAxisTaskDensity(layout) {
+  if ((layout.height || 0) < 44) {
+    return 'compact'
+  }
+  if ((layout.height || 0) < 72) {
+    return 'medium'
+  }
+  return 'full'
+}
+
+function getTimeAxisTaskTimeLabel(task, density) {
+  const startText = task.start_at ? formatDateTimeShort(task.start_at) : ''
+  const dueText = task.due_date ? formatDateTimeShort(task.due_date) : ''
+  if (density === 'compact') {
+    return ''
+  }
+  if (density === 'medium') {
+    return startText || dueText
+  }
+  if (startText && dueText) {
+    return `${startText} - ${dueText}`
+  }
+  return startText || dueText
+}
+
+function getTimeAxisTaskExtraMeta(task, density) {
+  if (density !== 'full' || !task) {
+    return []
+  }
+  const meta = []
+  if (task.priority) {
+    meta.push({
+      type: 'priority',
+      label: getPriorityMeta(task.priority).label,
+    })
+  }
+  const list = props.lists.find((item) => String(item.id) === String(task.list_id))
+  if (list) {
+    meta.push({
+      type: 'list',
+      label: getDisplayListName(list),
+    })
+  }
+  if (task.notify_enabled || task.reminder_at) {
+    meta.push({
+      type: 'reminder',
+      label: formatReminderSummary(task),
+    })
+  }
+  if (task.recurrence_rule) {
+    meta.push({
+      type: 'repeat',
+      label: getRecurrenceLabel(task.recurrence_rule),
+    })
+  }
+  const taskTags = uniqueTags(task.tags).slice(0, 2)
+  for (const tag of taskTags) {
+    meta.push({
+      type: 'tag',
+      label: `#${tag}`,
+    })
+  }
+  return meta.slice(0, 6)
+}
+
+function getTimeAxisTaskDescription(task, density) {
+  if (density !== 'full') {
+    return ''
+  }
+  return String(task?.description || '').trim()
+}
+
+function getTimeAxisTaskMetaClass(item, task) {
+  if (!item?.type) {
+    return ''
+  }
+  if (item.type === 'priority') {
+    return `meta-priority-${toDisplayPriority(task?.priority)}`
+  }
+  return ''
+}
+
+function getTaskListName(task) {
+  const list = props.lists.find((item) => String(item.id) === String(task?.list_id))
+  return list ? getDisplayListName(list) : ''
+}
+
 watch(selectedTask, (task) => {
   if (detailAutoSave.timer) {
     window.clearTimeout(detailAutoSave.timer)
@@ -781,6 +1537,31 @@ watch(selectedTask, (task) => {
 watch(enabledNotifyProviderValues, () => {
   syncNotifyTargetsWithEnabledProviders()
 })
+
+watch(
+  () => [currentView.value, calendarMode.value],
+  () => {
+    if (timeAxisDrag.active) {
+      stopTimeAxisTaskDrag()
+    }
+  },
+)
+
+watch(
+  () => [
+    currentView.value,
+    calendarMode.value,
+    toDateKey(calendarAnchor.value),
+    props.selectedListId,
+    props.selectedGroupId,
+    props.selectedTag,
+    props.allTasks.map((item) => `${item.id}:${item.updated_at || ''}:${item.start_at || ''}:${item.due_date || ''}`).join('|'),
+  ],
+  () => {
+    requestCalendarView().catch(() => {})
+  },
+  { immediate: true },
+)
 
 watch(
   () => [
@@ -847,6 +1628,23 @@ function toggleListMenu(listId) {
   openListMenuId.value = openListMenuId.value === listId ? null : listId
 }
 
+function toggleGroupMenu(groupId) {
+  openGroupMenuId.value = openGroupMenuId.value === groupId ? null : groupId
+}
+
+function toggleGroupCollapse(groupId) {
+  const value = String(groupId)
+  if (collapsedGroupIds.value.includes(value)) {
+    collapsedGroupIds.value = collapsedGroupIds.value.filter((item) => item !== value)
+    return
+  }
+  collapsedGroupIds.value = [...collapsedGroupIds.value, value]
+}
+
+function isGroupCollapsed(groupId) {
+  return collapsedGroupIds.value.includes(String(groupId))
+}
+
 function toggleTaskMenu(taskId) {
   openTaskMenuId.value = openTaskMenuId.value === taskId ? null : taskId
 }
@@ -876,8 +1674,12 @@ function closeMenusOnOutsideClick(event) {
   }
 
   if (!target.closest('.list-menu-wrap, .task-menu, .row-menu-trigger, .menu-trigger')) {
+    openGroupMenuId.value = null
     openListMenuId.value = null
     openTaskMenuId.value = null
+  }
+  if (!target.closest('.group-create-popover, .section-add-button')) {
+    groupCreatePopoverOpen.value = false
   }
   if (!target.closest('.notify-multi-select')) {
     openNotifyDropdown.value = ''
@@ -886,18 +1688,173 @@ function closeMenusOnOutsideClick(event) {
 
 function renameList(list) {
   openListMenuId.value = null
-  const name = window.prompt('修改清单名称', list.name)
-  if (!name || name.trim() === list.name) {
+  renameModalTitle.value = '修改清单名称'
+  renameModalValue.value = list.name
+  renameTarget.value = { type: 'list', id: list.id, original: list.name }
+  renameModalOpen.value = true
+}
+
+function openCreateListModal(groupId = null) {
+  listCreateGroupId.value = groupId
+  listCreateName.value = ''
+  listCreateModalOpen.value = true
+}
+
+function closeCreateListModal() {
+  listCreateModalOpen.value = false
+  listCreateName.value = ''
+  listCreateGroupId.value = null
+}
+
+function openMoveListModal(list) {
+  if (!props.listGroups.length) {
+    noticeModalTitle.value = '无法移动清单'
+    noticeModalMessage.value = '请先创建清单分组。'
+    noticeModalOpen.value = true
     return
   }
-  emit('update-list', list.id, { name: name.trim() })
+  listMoveSourceId.value = list.id
+  listMoveTargetId.value = list.group_id ? String(list.group_id) : String(props.listGroups[0].id)
+  listMoveModalOpen.value = true
+}
+
+function closeMoveListModal() {
+  listMoveModalOpen.value = false
+  listMoveTargetId.value = ''
+  listMoveSourceId.value = null
+}
+
+function submitMoveListToGroup() {
+  if (!listMoveSourceId.value || !listMoveTargetId.value) {
+    return
+  }
+  emit('update-list', listMoveSourceId.value, { group_id: Number(listMoveTargetId.value) })
+  closeMoveListModal()
+}
+
+function submitCreateList() {
+  const nextName = String(listCreateName.value || '').trim()
+  if (!nextName) {
+    return
+  }
+  emit('create-list', {
+    name: nextName,
+    groupId: listCreateGroupId.value,
+  })
+  closeCreateListModal()
+}
+
+function closeRenameModal() {
+  renameModalOpen.value = false
+  renameModalTitle.value = ''
+  renameModalValue.value = ''
+  renameTarget.value = { type: '', id: null, original: '' }
+}
+
+function submitRename() {
+  const nextValue = String(renameModalValue.value || '').trim()
+  if (!nextValue || nextValue === renameTarget.value.original) {
+    closeRenameModal()
+    return
+  }
+  if (renameTarget.value.type === 'list') {
+    emit('update-list', renameTarget.value.id, { name: nextValue })
+  } else if (renameTarget.value.type === 'group') {
+    emit('update-list-group', renameTarget.value.id, { name: nextValue })
+  }
+  closeRenameModal()
+}
+
+function openConfirmDialog(title, message, action) {
+  confirmModalTitle.value = title
+  confirmModalMessage.value = message
+  confirmAction.value = action
+  confirmModalOpen.value = true
+}
+
+function closeConfirmDialog() {
+  confirmModalOpen.value = false
+  confirmModalTitle.value = ''
+  confirmModalMessage.value = ''
+  confirmAction.value = null
+}
+
+function submitConfirmDialog() {
+  if (typeof confirmAction.value === 'function') {
+    confirmAction.value()
+  }
+  closeConfirmDialog()
+}
+
+function closeNoticeModal() {
+  noticeModalOpen.value = false
+  noticeModalTitle.value = ''
+  noticeModalMessage.value = ''
+}
+
+function createGroup() {
+  groupCreateName.value = `分组 ${props.listGroups.length + 1}`
+  groupCreatePopoverOpen.value = true
+}
+
+function closeCreateGroupPopover() {
+  groupCreatePopoverOpen.value = false
+  groupCreateName.value = ''
+}
+
+function submitCreateGroup() {
+  const nextName = String(groupCreateName.value || '').trim()
+  if (!nextName) {
+    return
+  }
+  emit('create-list-group', nextName)
+  closeCreateGroupPopover()
+}
+
+function renameGroup(group) {
+  openGroupMenuId.value = null
+  renameModalTitle.value = '修改分组名称'
+  renameModalValue.value = group.name
+  renameTarget.value = { type: 'group', id: group.id, original: group.name }
+  renameModalOpen.value = true
+}
+
+function addListToGroup(group) {
+  openGroupMenuId.value = null
+  openCreateListModal(group.id)
+}
+
+function togglePinGroup(group) {
+  openGroupMenuId.value = null
+  emit('update-list-group', group.id, { is_pinned: !group.is_pinned })
+}
+
+function removeGroup(group) {
+  openGroupMenuId.value = null
+  openConfirmDialog(
+    '解散分组',
+    `确定解散分组「${group.name}」吗？组内清单会保留为未分组。`,
+    () => emit('delete-list-group', group.id),
+  )
+}
+
+function assignListToGroup(list) {
+  openListMenuId.value = null
+  openMoveListModal(list)
+}
+
+function removeListFromGroup(list) {
+  openListMenuId.value = null
+  emit('update-list', list.id, { group_id: null })
 }
 
 function removeList(list) {
   openListMenuId.value = null
-  if (window.confirm(`确定删除清单「${list.name}」吗？`)) {
-    emit('delete-list', list.id)
-  }
+  openConfirmDialog(
+    '删除清单',
+    `确定删除清单「${getDisplayListName(list)}」吗？`,
+    () => emit('delete-list', list.id),
+  )
 }
 
 function openTask(taskId) {
@@ -907,9 +1864,11 @@ function openTask(taskId) {
 
 function removeTask(task) {
   openTaskMenuId.value = null
-  if (window.confirm(`确定删除任务「${task.title}」吗？`)) {
-    emit('delete-task', task.id)
-  }
+  openConfirmDialog(
+    '删除任务',
+    `确定删除任务「${task.title}」吗？`,
+    () => emit('delete-task', task.id),
+  )
 }
 
 function promptPostponeTask(task) {
@@ -1035,7 +1994,9 @@ function submitReopenTask() {
   }
   const selectedDueAt = new Date(reopenDueDate.value)
   if (Number.isNaN(selectedDueAt.getTime()) || selectedDueAt.getTime() < Date.now()) {
-    window.alert('新的截止时间不能早于当前时间')
+    noticeModalTitle.value = '时间无效'
+    noticeModalMessage.value = '新的截止时间不能早于当前时间。'
+    noticeModalOpen.value = true
     return
   }
   const task = props.allTasks.find((item) => String(item.id) === String(reopenTaskId.value))
@@ -1159,6 +2120,9 @@ onBeforeUnmount(() => {
   if (detailAutoSave.feedbackTimer) {
     window.clearTimeout(detailAutoSave.feedbackTimer)
   }
+  if (timeAxisDrag.active) {
+    stopTimeAxisTaskDrag()
+  }
   stopResize()
 })
 </script>
@@ -1177,72 +2141,194 @@ onBeforeUnmount(() => {
         <div class="rail-avatar">
           <BrandLogo :size="24" />
         </div>
-        <button type="button" class="rail-icon active">✓</button>
-        <button type="button" class="rail-icon" @click="emit('open-settings')">⚙</button>
+        <button type="button" class="rail-icon active"><AppIcon name="check" :size="14" /></button>
+        <button type="button" class="rail-icon" @click="emit('open-settings')"><AppIcon name="settings" :size="14" /></button>
       </div>
 
       <div class="rail-bottom">
-        <button type="button" class="rail-icon subtle" @click="emit('logout')">⎋</button>
+        <button type="button" class="rail-icon subtle" @click="emit('logout')"><AppIcon name="logout" :size="14" /></button>
       </div>
     </aside>
 
     <aside class="task-sidebar">
-      <div class="sidebar-head">
-        <h2>清单</h2>
-        <button type="button" class="ghost-button compact" :disabled="loading" @click="emit('create-list')">新建</button>
-      </div>
-
-      <div class="sidebar-section">
+      <div class="sidebar-shortcuts">
+        <button
+          v-if="inboxList"
+          type="button"
+          class="shortcut-item"
+          :class="{ active: String(inboxList.id) === String(selectedListId) && !selectedTag && !showCompleted }"
+          :style="getListColorStyle(inboxList)"
+          @click="emit('select-list', String(inboxList.id))"
+        >
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="inbox" :size="14" />
+            <span class="list-name-with-dot">
+              <span class="list-color-dot"></span>
+              <span>{{ getDisplayListName(inboxList) }}</span>
+            </span>
+          </span>
+          <strong>{{ inboxList.pending_task_count }}</strong>
+        </button>
         <button
           type="button"
-          class="smart-item"
-          :class="{ active: !selectedListId && !selectedTag && !showCompleted && currentView === 'list' }"
+          class="shortcut-item"
+          :class="{ active: !selectedGroupId && !selectedListId && !selectedTag && !showCompleted && currentView === 'list' }"
           @click="currentView = 'list'; emit('select-list', '')"
         >
-          <span>所有任务</span>
-          <strong>{{ pendingTasks.length }}</strong>
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="all" :size="14" />
+            <span>所有任务</span>
+          </span>
+          <strong>{{ globalPendingTaskCount }}</strong>
         </button>
         <button
           type="button"
-          class="smart-item"
-          :class="{ active: currentView === 'quadrant' }"
+          class="shortcut-item"
+          :class="{ active: currentView === 'quadrant' && !selectedListId && !selectedGroupId && !selectedTag }"
           @click="currentView = 'quadrant'; emit('select-tag', '')"
         >
-          <span>四象限</span>
-          <strong>{{ activeTasks.length }}</strong>
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="quadrant" :size="14" />
+            <span>四象限</span>
+          </span>
+          <strong>{{ globalActiveTaskCount }}</strong>
         </button>
         <button
           type="button"
-          class="smart-item"
-          :class="{ active: currentView === 'calendar' }"
+          class="shortcut-item"
+          :class="{ active: currentView === 'calendar' && !selectedListId && !selectedGroupId && !selectedTag }"
           @click="currentView = 'calendar'; emit('select-tag', '')"
         >
-          <span>日历</span>
-          <strong>{{ scheduledTasks.length }}</strong>
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="calendar" :size="14" />
+            <span>日历</span>
+          </span>
+          <strong>{{ globalScheduledTaskCount }}</strong>
+        </button>
+        <button
+          type="button"
+          class="shortcut-item"
+          :class="{ active: showCompleted && currentView === 'list' }"
+          @click="currentView = 'list'; emit('select-completed')"
+        >
+          <span class="shortcut-meta">
+            <AppIcon class="shortcut-icon" name="completed" :size="14" />
+            <span>已完成</span>
+          </span>
+          <strong>{{ completedTaskCount }}</strong>
         </button>
       </div>
 
-      <div class="sidebar-section">
-        <p class="section-label">我的清单</p>
+      <div class="sidebar-section sidebar-lists-section">
+        <div class="sidebar-section-head">
+          <p class="section-label">清单</p>
+          <button type="button" class="section-add-button" :disabled="loading" @click="createGroup">＋</button>
+        </div>
+        <div v-if="groupCreatePopoverOpen" class="group-create-popover">
+          <label class="group-create-field">
+            <span>新建分组</span>
+            <input
+              v-model="groupCreateName"
+              type="text"
+              placeholder="输入分组名称"
+              @keydown.enter.prevent="submitCreateGroup"
+            />
+          </label>
+          <div class="group-create-actions">
+            <button type="button" class="ghost-button compact" @click="closeCreateGroupPopover">取消</button>
+            <button type="button" class="primary-button compact" :disabled="!groupCreateName.trim()" @click="submitCreateGroup">创建</button>
+          </div>
+        </div>
+        <template v-for="group in groupedLists" :key="`group-${group.id}`">
+          <article
+            class="list-row list-group-row"
+            :class="{ active: String(group.id) === String(selectedGroupId) && !selectedTag && !showCompleted }"
+          >
+            <div class="group-entry">
+              <button type="button" class="group-fold-button" @click="toggleGroupCollapse(group.id)">
+                {{ isGroupCollapsed(group.id) ? '›' : '⌄' }}
+              </button>
+              <button
+                type="button"
+                class="list-item group-item"
+                :class="{
+                  active: String(group.id) === String(selectedGroupId) && !selectedTag && !showCompleted,
+                  pinned: group.is_pinned,
+                }"
+                @click="emit('select-list-group', String(group.id))"
+              >
+                <span class="group-item-main">
+                  <span>{{ group.name }}</span>
+                  <AppIcon v-if="group.is_pinned" class="group-pin-icon" name="pin" :size="12" />
+                </span>
+                <strong>{{ group.pending_task_count }}</strong>
+              </button>
+            </div>
+            <div class="list-menu-wrap">
+              <button type="button" class="menu-trigger" @click.stop="toggleGroupMenu(group.id)">⋯</button>
+              <div v-if="openGroupMenuId === group.id" class="list-menu">
+                <button type="button" @click="addListToGroup(group)">添加清单</button>
+                <button type="button" @click="renameGroup(group)">编辑</button>
+                <button type="button" @click="togglePinGroup(group)">{{ group.is_pinned ? '取消顶置' : '顶置' }}</button>
+                <button type="button" class="danger" @click="removeGroup(group)">解散</button>
+              </div>
+            </div>
+          </article>
+          <article
+            v-if="!isGroupCollapsed(group.id)"
+            v-for="list in group.lists"
+            :key="list.id"
+            class="list-row list-row-nested"
+            :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
+          >
+            <button
+              type="button"
+              class="list-item"
+              :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
+              :style="getListColorStyle(list)"
+              @click="emit('select-list', String(list.id))"
+            >
+              <span class="list-name-with-dot">
+                <span class="list-color-dot"></span>
+                <span>{{ getDisplayListName(list) }}</span>
+              </span>
+              <strong>{{ list.pending_task_count }}</strong>
+            </button>
+            <div class="list-menu-wrap">
+              <button type="button" class="menu-trigger" @click.stop="toggleListMenu(list.id)">⋯</button>
+              <div v-if="openListMenuId === list.id" class="list-menu">
+                <button type="button" @click="renameList(list)">重命名</button>
+                <button type="button" @click="assignListToGroup(list)">移动到分组</button>
+                <button type="button" @click="removeListFromGroup(list)">移出分组</button>
+                <button type="button" class="danger" @click="removeList(list)">删除清单</button>
+              </div>
+            </div>
+          </article>
+        </template>
         <article
-          v-for="list in lists"
+          v-for="list in rootLists"
           :key="list.id"
           class="list-row"
-          :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
+          :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
         >
           <button
             type="button"
             class="list-item"
-            :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
-            @click="currentView = 'list'; emit('select-list', String(list.id))"
+            :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
+            :style="getListColorStyle(list)"
+            @click="emit('select-list', String(list.id))"
           >
-            <span>{{ list.name }}</span>
+            <span class="list-name-with-dot">
+              <span class="list-color-dot"></span>
+              <span>{{ getDisplayListName(list) }}</span>
+            </span>
             <strong>{{ list.pending_task_count }}</strong>
           </button>
           <div class="list-menu-wrap">
             <button type="button" class="menu-trigger" @click.stop="toggleListMenu(list.id)">⋯</button>
             <div v-if="openListMenuId === list.id" class="list-menu">
               <button type="button" @click="renameList(list)">重命名</button>
+              <button type="button" @click="assignListToGroup(list)">移动到分组</button>
               <button type="button" class="danger" @click="removeList(list)">删除清单</button>
             </div>
           </div>
@@ -1267,18 +2353,6 @@ onBeforeUnmount(() => {
           <p v-if="!allTags.length" class="sidebar-empty-tip">暂无标签</p>
         </div>
       </div>
-
-      <div class="sidebar-section">
-        <button
-          type="button"
-          class="smart-item"
-          :class="{ active: showCompleted && currentView === 'list' }"
-          @click="currentView = 'list'; emit('select-completed')"
-        >
-          <span>已完成</span>
-          <strong>{{ completedTaskCount }}</strong>
-        </button>
-      </div>
     </aside>
 
     <button type="button" class="resize-handle resize-left" @pointerdown.prevent="startResize('sidebar', $event)"></button>
@@ -1288,6 +2362,9 @@ onBeforeUnmount(() => {
         <div>
           <p class="board-caption">任务</p>
           <h1>{{ boardTitle }}</h1>
+          <p v-if="selectedScopeHint && !showCompleted && !selectedTag" class="board-subcaption">
+            {{ selectedScopeHint }}
+          </p>
         </div>
         <div class="board-actions">
           <div v-if="!showCompleted" class="view-switch">
@@ -1298,7 +2375,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <div class="quick-entry composer-card">
+      <div v-if="canCreateTaskInCurrentContext" class="quick-entry composer-card">
         <form class="quick-form" @submit.prevent="emit('create-task')">
           <input v-model="taskForm.title" type="text" placeholder="添加任务，例如：整理本周计划" />
           <button class="primary-button compact-button small-add-button" :disabled="loading || !taskForm.title">添加</button>
@@ -1500,7 +2577,12 @@ onBeforeUnmount(() => {
       <p v-if="message" class="feedback success slim">{{ message }}</p>
       <p v-if="error" class="feedback error slim">{{ error }}</p>
 
-      <template v-if="currentView === 'list'">
+      <div v-if="showEmptyGroupState" class="board-empty-state">
+        <h3>该分组下还没有清单</h3>
+        <p>先在这个分组里添加清单，再查看任务或创建任务。</p>
+      </div>
+
+      <template v-else-if="currentView === 'list'">
         <div class="task-group">
           <div class="group-head">
             <h3>{{ showCompleted ? '已完成' : '待办' }}</h3>
@@ -1516,6 +2598,7 @@ onBeforeUnmount(() => {
                 selected: String(task.id) === String(selectedTask?.id || ''),
                 completing: isCompletingTask(task.id),
               }"
+              :style="getTaskListColorStyle(task)"
               @click="emit('select-task', task.id)"
             >
               <button
@@ -1531,6 +2614,9 @@ onBeforeUnmount(() => {
                 <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
               </div>
               <div class="tick-meta">
+                <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
+                  {{ getTaskListName(task) }}
+                </span>
                 <span v-if="!showCompleted" class="meta-badge">
                   {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
                 </span>
@@ -1602,6 +2688,7 @@ onBeforeUnmount(() => {
                 selected: String(task.id) === String(selectedTask?.id || ''),
                 completing: isCompletingTask(task.id),
               }"
+              :style="getTaskListColorStyle(task)"
               draggable="true"
               @dragstart="onQuadrantDragStart(task, $event)"
               @click="emit('select-task', task.id)"
@@ -1646,6 +2733,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <p v-if="calendarLoading && calendarUsesBackend" class="settings-inline-note">正在加载日历...</p>
+
         <template v-if="calendarMode === 'log'">
           <div v-if="logGroups.length" class="calendar-log">
             <section v-for="group in logGroups" :key="group.date" class="log-group">
@@ -1657,6 +2746,7 @@ onBeforeUnmount(() => {
                 v-for="task in group.items"
                 :key="task.id"
                 class="log-item"
+                :style="getTaskListColorStyle(task)"
                 @click="emit('select-task', task.id)"
               >
                 <div>
@@ -1679,6 +2769,7 @@ onBeforeUnmount(() => {
                 :key="task.id"
                 type="button"
                 class="unscheduled-chip"
+                :style="getTaskListColorStyle(task)"
                 @click="emit('select-task', task.id)"
               >
                 {{ task.title }}
@@ -1689,6 +2780,107 @@ onBeforeUnmount(() => {
 
         <template v-else>
           <div
+            v-if="isTimeAxisCalendar"
+            class="time-axis-shell"
+            :class="{
+              week: calendarMode === 'week',
+              three: calendarMode === 'three-day',
+              day: calendarMode === 'day',
+            }"
+          >
+            <div class="time-axis-column">
+              <div class="time-axis-head"></div>
+              <div class="time-axis-slots">
+                <div v-for="slot in calendarTimeSlots" :key="slot.key" class="time-axis-slot">
+                  <span>{{ slot.label }}</span>
+                </div>
+              </div>
+            </div>
+            <article
+              v-for="day in timeAxisDays"
+              :key="day.key"
+              class="time-axis-day"
+              :class="{ today: day.isToday }"
+              :data-time-axis-day-key="day.key"
+              @dragover="onCalendarDayDragOver"
+              @drop="onCalendarDayDrop(day.key, $event)"
+            >
+              <div class="calendar-day-head time-axis-day-head">
+                <strong>{{ formatDateLabel(day.key) }}</strong>
+                <div class="calendar-day-head-actions">
+                  <span>{{ day.tasks.length }}</span>
+                  <button
+                    v-if="selectedListId"
+                    type="button"
+                    class="calendar-day-add"
+                    @click="openCalendarTaskModal(day.key)"
+                  >
+                    ＋
+                  </button>
+                </div>
+              </div>
+              <div class="time-axis-grid">
+                <div v-for="slot in calendarTimeSlots" :key="`${day.key}-${slot.key}`" class="time-axis-grid-line"></div>
+                <div
+                  v-if="timeAxisDrag.active && day.key === timeAxisDrag.dayKey"
+                  class="time-axis-snap-line"
+                  :style="{ top: `${timeAxisDrag.currentTop}px` }"
+                >
+                  <span>{{ formatCalendarDragTime(timeAxisDrag.currentTop) }}</span>
+                </div>
+                <article
+                  v-for="layout in day.layouts"
+                  :key="`${day.key}-task-${layout.task.id}`"
+                  class="time-axis-task"
+                  :class="[
+                    { dragging: layout.isDragging },
+                    `density-${getTimeAxisTaskDensity(layout)}`,
+                  ]"
+                  :style="{
+                    ...getTaskListColorStyle(layout.task),
+                    top: `${layout.top}px`,
+                    height: `${layout.height}px`,
+                    left: layout.left,
+                    width: layout.width,
+                  }"
+                  @pointerdown.stop.prevent="startTimeAxisTaskDrag(layout, day.key, $event)"
+                >
+                  <span
+                    class="time-axis-task-handle top"
+                    @pointerdown.stop.prevent="startTimeAxisTaskDrag(layout, day.key, $event, 'resize-start')"
+                  ></span>
+                  <span class="time-axis-task-title">{{ layout.task.title }}</span>
+                  <small v-if="getTimeAxisTaskTimeLabel(layout.task, getTimeAxisTaskDensity(layout))">
+                    {{ getTimeAxisTaskTimeLabel(layout.task, getTimeAxisTaskDensity(layout)) }}
+                  </small>
+                  <div
+                    v-if="getTimeAxisTaskExtraMeta(layout.task, getTimeAxisTaskDensity(layout)).length"
+                    class="time-axis-task-meta"
+                  >
+                    <span
+                      v-for="item in getTimeAxisTaskExtraMeta(layout.task, getTimeAxisTaskDensity(layout))"
+                      :key="`${layout.task.id}-${item.type}-${item.label}`"
+                      :class="[`meta-${item.type}`, getTimeAxisTaskMetaClass(item, layout.task)]"
+                    >
+                      {{ item.label }}
+                    </span>
+                  </div>
+                  <p
+                    v-if="getTimeAxisTaskDescription(layout.task, getTimeAxisTaskDensity(layout))"
+                    class="time-axis-task-desc"
+                  >
+                    {{ getTimeAxisTaskDescription(layout.task, getTimeAxisTaskDensity(layout)) }}
+                  </p>
+                  <span
+                    class="time-axis-task-handle bottom"
+                    @pointerdown.stop.prevent="startTimeAxisTaskDrag(layout, day.key, $event, 'resize-end')"
+                  ></span>
+                </article>
+              </div>
+            </article>
+          </div>
+          <div
+            v-else
             class="calendar-grid"
             :class="{
               month: calendarMode === 'month',
@@ -1702,10 +2894,22 @@ onBeforeUnmount(() => {
               :key="day.key"
               class="calendar-day"
               :class="{ muted: !day.isCurrentMonth && calendarMode === 'month', today: day.isToday }"
+              @dragover="onCalendarDayDragOver"
+              @drop="onCalendarDayDrop(day.key, $event)"
             >
               <div class="calendar-day-head">
                 <strong>{{ formatDateLabel(day.key) }}</strong>
-                <span>{{ day.tasks.length }}</span>
+                <div class="calendar-day-head-actions">
+                  <span>{{ day.tasks.length }}</span>
+                  <button
+                    v-if="selectedListId"
+                    type="button"
+                    class="calendar-day-add"
+                    @click="openCalendarTaskModal(day.key)"
+                  >
+                    ＋
+                  </button>
+                </div>
               </div>
               <div v-if="day.tasks.length" class="calendar-day-list">
                 <button
@@ -1713,7 +2917,11 @@ onBeforeUnmount(() => {
                   :key="task.id"
                   type="button"
                   class="calendar-task"
-                  @click="emit('select-task', task.id)"
+                  :style="getTaskListColorStyle(task)"
+                  draggable="true"
+                  @dragstart="onCalendarTaskDragStart(task, $event)"
+                  @dragend="onCalendarTaskDragEnd"
+                  @click="openTaskFromCalendar(task.id)"
                 >
                   <span>{{ task.title }}</span>
                   <small>{{ formatDateTimeShort(getTaskCalendarSource(task)) }}</small>
@@ -2094,6 +3302,136 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <div v-if="listCreateModalOpen" class="modal-mask" @click.self="closeCreateListModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>新建清单</h2>
+          <button type="button" class="ghost-button compact" @click="closeCreateListModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>清单名称</span>
+            <input
+              v-model="listCreateName"
+              type="text"
+              placeholder="例如：工作、学习、生活"
+              @keydown.enter.prevent="submitCreateList"
+            />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeCreateListModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!listCreateName.trim()" @click="submitCreateList">创建</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="listMoveModalOpen" class="modal-mask" @click.self="closeMoveListModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>移动到分组</h2>
+          <button type="button" class="ghost-button compact" @click="closeMoveListModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>目标分组</span>
+            <select v-model="listMoveTargetId">
+              <option value="" disabled>请选择分组</option>
+              <option v-for="group in listGroups" :key="group.id" :value="String(group.id)">
+                {{ group.name }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeMoveListModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!listMoveTargetId" @click="submitMoveListToGroup">确认移动</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="calendarTaskModalOpen" class="modal-mask" @click.self="closeCalendarTaskModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>日历创建任务</h2>
+          <button type="button" class="ghost-button compact" @click="closeCalendarTaskModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>标题</span>
+            <input v-model="calendarTaskForm.title" type="text" placeholder="例如：项目评审" @keydown.enter.prevent="submitCalendarTask" />
+          </label>
+          <label class="field-block full">
+            <span>开始时间</span>
+            <input v-model="calendarTaskForm.start_at" type="datetime-local" />
+          </label>
+          <label class="field-block full">
+            <span>结束时间</span>
+            <input v-model="calendarTaskForm.due_date" type="datetime-local" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeCalendarTaskModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!calendarTaskForm.title.trim()" @click="submitCalendarTask">创建</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="renameModalOpen" class="modal-mask" @click.self="closeRenameModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>{{ renameModalTitle }}</h2>
+          <button type="button" class="ghost-button compact" @click="closeRenameModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>名称</span>
+            <input
+              v-model="renameModalValue"
+              type="text"
+              placeholder="请输入名称"
+              @keydown.enter.prevent="submitRename"
+            />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeRenameModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!renameModalValue.trim()" @click="submitRename">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="confirmModalOpen" class="modal-mask" @click.self="closeConfirmDialog">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>{{ confirmModalTitle }}</h2>
+          <button type="button" class="ghost-button compact" @click="closeConfirmDialog">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <p class="settings-inline-note">{{ confirmModalMessage }}</p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeConfirmDialog">取消</button>
+          <button type="button" class="primary-button" @click="submitConfirmDialog">确认</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="noticeModalOpen" class="modal-mask" @click.self="closeNoticeModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>{{ noticeModalTitle }}</h2>
+          <button type="button" class="ghost-button compact" @click="closeNoticeModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <p class="settings-inline-note">{{ noticeModalMessage }}</p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="primary-button" @click="closeNoticeModal">我知道了</button>
+        </div>
+      </div>
+    </div>
+
     <div v-if="postponeModalOpen" class="modal-mask" @click.self="closePostponeModal">
       <div class="modal-panel modal-panel-compact">
         <div class="modal-head">
@@ -2145,7 +3483,7 @@ onBeforeUnmount(() => {
             <select v-model="moveTargetListId">
               <option value="" disabled>请选择清单</option>
               <option v-for="list in moveTaskOptions" :key="list.id" :value="String(list.id)">
-                {{ list.name }}
+                {{ getDisplayListName(list) }}
               </option>
             </select>
           </label>

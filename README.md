@@ -2,7 +2,7 @@
 
 一个单仓库的时间管理应用：后端基于 Flask + SQLite，前端基于 Vue 3 + Vite。开发阶段前后端分离，Docker 部署阶段由单个 Flask 容器同时提供页面和 `/api/*` 接口。
 
-当前版本：`1.6.7`
+当前版本：`1.6.8`
 
 ## 项目概览
 
@@ -18,6 +18,7 @@
 
 - [x] 用户注册 / 登录，基于 JWT 鉴权
 - [x] 任务列表（List）创建 / 查询 / 修改 / 删除
+- [x] 清单分组：支持多个清单归组、组内折叠、顶置与解散
 - [x] 任务创建 / 查询 / 修改 / 删除
 - [x] 任务完成、重开、延期
 - [x] 标签、提醒时间、清单内排序、置顶
@@ -27,7 +28,10 @@
 - [x] `memos` webhook checklist 同步到 task
 - [x] LLM 模块：每周任务总结、未来三日任务安排建议
 - [x] 用户确认后应用 LLM 排期建议
-- [x] 面向周/月的时间视图
+- [x] 面向周 / 月 / 三日 / 日 / 日志的时间视图
+- [x] 前端已接入 `GET /api/tasks/calendar`，统一周 / 月 / 未安排任务聚合逻辑
+- [x] 日历视图支持直接创建任务、跨天拖拽、同日时间轴拖拽与起止时间拉伸
+- [x] 时间轴任务卡支持按清单颜色区分，并随空间自适应展示标题、时间、提醒、重复、标签等信息
 - [x] 四象限与兼容旧三档的任务优先级策略
 - [x] 重复任务：支持每天、每周、工作日、每月 recurrence 规则
 - [x] 子任务：支持 task 下挂可独立完成和排序的子任务
@@ -43,19 +47,17 @@
 - [x] OpenAPI 文档，方便前端集成
 - [x] Postman 导入文件
 - [x] Vue 前端页面：登录、清单切换、任务查看、普通建任务、自然语言建任务
+- [x] 前端左侧清单 / 分组导航、清单颜色标识与全局 / 分组 / 清单范围切换
 - [x] 单容器 Docker 部署：同一端口提供前端页面和 `/api/*` 接口
 
 ## 前端未接入的后端接口
 
-以下清单基于 `2026-03-23` 当前代码状态整理，表示“后端已提供，但 Vue 前端尚未直接调用”的接口。
+以下清单基于 `2026-03-24` 当前代码状态整理，表示“后端已提供，但 Vue 前端尚未直接调用”的接口或能力。
 
 ### 列表与任务
 
 - `GET /api/lists/{list_id}`：单个清单详情
-- `GET /api/tasks/calendar`：后端聚合日历视图
 - `GET /api/tasks/{task_id}`：单个任务详情
-- `POST /api/tasks/{task_id}/postpone`：任务延期
-- `POST /api/tasks/{task_id}/move`：任务跨清单移动 / 重排
 
 ### 子任务
 
@@ -69,8 +71,12 @@
 ### 标签与通知
 
 - `POST /api/tags`：手动创建标签
+- `GET|PUT|DELETE /api/notify-configs/feishu`：飞书通知配置
+- `GET|PUT|DELETE /api/notify-configs/dingtalk`：钉钉通知配置
+- `GET|PUT|DELETE /api/notify-configs/qq`：QQ 机器人通知配置
 - `DELETE /api/notify-configs/{provider}`：删除通知配置
 - `DELETE /api/webhook-configs/{provider}`：删除 webhook 配置
+- `GET /api/webhook-configs`：Webhook 配置列表
 - `POST /api/notifications/process-due`：手动触发到期提醒扫描
 
 ### LLM
@@ -93,10 +99,9 @@
 ### P0：直接补齐现有能力
 
 - `子任务联动`：在任务详情页接入子任务的增删改、完成 / 重开和排序
-- `任务延期与移动`：在任务列表和详情页接入延期、跨清单移动、拖拽重排
-- `后端日历视图接入`：前端改用 `GET /api/tasks/calendar`，统一周 / 月 / 未安排任务的聚合逻辑
 - `通知配置删除入口`：设置页补上删除 / 重置通知配置
 - `Webhook 配置删除入口`：设置页补上 webhook 删除、重建和状态提示
+- `补齐通知 provider`：把飞书、钉钉、QQ 机器人配置页接到现有通知接口
 
 ### P1：增强智能与自动化
 
@@ -107,7 +112,7 @@
 
 ### P2：产品能力继续扩展
 
-- `拖拽式时间块`：像日历一样直接调整任务时间段
+- `更完整的拖拽式时间块`：继续补齐参考线、跨列高亮、更多细粒度交互
 - `专注番茄钟`：记录专注时段和任务实际耗时
 - `任务依赖关系`：支持“先完成 A 才能开始 B”
 - `共享列表 / 团队协作`：支持列表共享、指派、评论和操作记录
@@ -120,10 +125,10 @@
 如果按“已有后端能力可快速变成用户可见功能”的优先级排序，建议先做：
 
 1. 子任务联动
-2. 任务延期与移动
-3. 后端日历视图接入
-4. LLM 排期建议工作流
-5. 标签创建管理
+2. 补齐通知 provider
+3. LLM 排期建议工作流
+4. 标签创建管理
+5. 通用子弹窗 / 表单组件抽离
 
 ## 项目结构
 
@@ -182,7 +187,7 @@ SECRET_KEY=local-dev-secret python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.6.7"
+  "version": "1.6.8"
 }
 ```
 
@@ -219,8 +224,12 @@ SQLite 数据文件会持久化到本地 `instance/` 目录，前端静态资源
 
 ```bash
 PYTHONPATH=. pytest -q
+cd frontend && npm test
 ```
-测试环境会自动使用内置 `test-secret`，无需手动设置 `SECRET_KEY`。
+
+后端测试环境会自动使用内置 `test-secret`，无需手动设置 `SECRET_KEY`。
+
+前端当前包含一个零依赖的时区回归测试，重点覆盖“`+08:00` 数据在非 `Asia/Shanghai` 浏览器时区下的日历渲染与拖拽”。
 
 ## 环境变量速查
 
@@ -249,7 +258,7 @@ PYTHONPATH=. pytest -q
 
 ## 版本规则
 
-项目版本格式采用 `major.minor.patch`，当前版本为 `1.6.7`。
+项目版本格式采用 `major.minor.patch`，当前版本为 `1.6.8`。
 
 - 每次提交代码前，先更新版本号
 - 变更较大时，版本号增加 `0.1.0`
@@ -584,9 +593,3 @@ GET /api/tasks/calendar?view=month&date=2026-04-01&include_unscheduled=false
 2. 再导入 collection
 3. 先执行 `Auth / Login`，它会自动把返回的 JWT 写入 `token`
 4. 再执行 `Create List` 和 `Create Task`，它们会自动更新 `listId`、`taskId`
-
-## 运行测试
-
-```bash
-pytest
-```

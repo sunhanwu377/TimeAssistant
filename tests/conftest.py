@@ -2,7 +2,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
-from app.models import TaskList, User
+from app.models import ListGroup, TaskList, User
 
 
 @pytest.fixture
@@ -54,3 +54,12 @@ def default_list(app, user):
         db.session.add(task_list)
         db.session.commit()
         return task_list.id
+
+
+@pytest.fixture
+def default_group(app, user):
+    with app.app_context():
+        group = ListGroup(name="工作区", description="Default group", user_id=user)
+        db.session.add(group)
+        db.session.commit()
+        return group.id

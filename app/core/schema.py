@@ -7,6 +7,53 @@ def ensure_compatible_schema():
     # Keep old SQLite files bootable by patching additive columns in place.
     inspector = inspect(db.engine)
     tables = inspector.get_table_names()
+    if "list_groups" not in tables:
+        db.session.execute(text(
+            "CREATE TABLE list_groups ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "name VARCHAR(120) NOT NULL, "
+            "description TEXT, "
+            "is_pinned BOOLEAN NOT NULL DEFAULT 0, "
+            "user_id INTEGER NOT NULL, "
+            "created_at DATETIME NOT NULL, "
+            "updated_at DATETIME NOT NULL, "
+            "FOREIGN KEY(user_id) REFERENCES users (id)"
+            ")"
+        ))
+        db.session.commit()
+        inspector = inspect(db.engine)
+        tables = inspector.get_table_names()
+    else:
+        list_group_columns = {
+            column["name"] for column in inspector.get_columns("list_groups")
+        }
+        list_group_ddl_statements = []
+        if "is_pinned" not in list_group_columns:
+            list_group_ddl_statements.append(
+                "ALTER TABLE list_groups ADD COLUMN is_pinned BOOLEAN NOT NULL DEFAULT 0"
+            )
+        for statement in list_group_ddl_statements:
+            db.session.execute(text(statement))
+        if list_group_ddl_statements:
+            db.session.commit()
+
+    if "task_lists" in tables:
+        task_list_columns = {
+            column["name"] for column in inspector.get_columns("task_lists")
+        }
+        task_list_ddl_statements = []
+
+        if "group_id" not in task_list_columns:
+            task_list_ddl_statements.append(
+                "ALTER TABLE task_lists ADD COLUMN group_id INTEGER"
+            )
+
+        for statement in task_list_ddl_statements:
+            db.session.execute(text(statement))
+
+        if task_list_ddl_statements:
+            db.session.commit()
+
     if "tasks" not in tables:
         return
 

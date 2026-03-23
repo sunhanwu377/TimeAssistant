@@ -1,4 +1,5 @@
 from app.models.llm_config import LLMConfig
+from app.models.list_group import ListGroup
 from app.models.mixins import TimestampMixin
 from app.models.notification_config import NotificationConfig
 from app.models.subtask import SubTask
@@ -12,6 +13,7 @@ from app.models.webhook_task_link import WebhookTaskLink
 
 __all__ = [
     "LLMConfig",
+    "ListGroup",
     "NotificationConfig",
     "SubTask",
     "Tag",

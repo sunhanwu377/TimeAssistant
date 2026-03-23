@@ -2,7 +2,7 @@ from flask import Blueprint, g, jsonify, request
 
 from app.common.auth import jwt_required
 from app.extensions import db
-from app.models import TaskList
+from app.models import ListGroup, TaskList
 from app.services.tasks import get_user_list, refresh_user_task_statuses
 
 
@@ -39,10 +39,19 @@ def create_list():
     if not name:
         return jsonify({"message": "List name is required"}), 400
 
+    group_id = payload.get("group_id")
+    if group_id is not None:
+        group = ListGroup.query.filter_by(
+            id=group_id, user_id=g.current_user.id
+        ).first()
+        if group is None:
+            return jsonify({"message": "List group not found"}), 404
+
     task_list = TaskList(
         name=name,
         description=payload.get("description"),
         user_id=g.current_user.id,
+        group_id=group_id,
     )
     db.session.add(task_list)
     db.session.commit()
@@ -74,6 +83,17 @@ def update_list(list_id):
         task_list.name = payload["name"]
     if "description" in payload:
         task_list.description = payload["description"]
+    if "group_id" in payload:
+        if payload["group_id"] in (None, ""):
+            task_list.group_id = None
+        else:
+            group = ListGroup.query.filter_by(
+                id=payload["group_id"],
+                user_id=g.current_user.id,
+            ).first()
+            if group is None:
+                return jsonify({"message": "List group not found"}), 404
+            task_list.group_id = group.id
 
     db.session.commit()
     return jsonify(task_list.to_dict(include_counts=True))
