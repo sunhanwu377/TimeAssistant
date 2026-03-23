@@ -76,6 +76,7 @@ const emit = defineEmits([
   'delete-task',
   'update-task',
   'postpone-task',
+  'move-task',
   'close-task-detail',
   'open-settings',
   'logout',
@@ -97,6 +98,9 @@ const completingTaskIds = ref([])
 const postponeModalOpen = ref(false)
 const postponeTaskId = ref(null)
 const postponeDueDate = ref('')
+const moveModalOpen = ref(false)
+const moveTaskId = ref(null)
+const moveTargetListId = ref('')
 const quickTagInput = ref('')
 const detailTagInput = ref('')
 const advancedForm = reactive({
@@ -597,6 +601,15 @@ const selectedList = computed(() => {
   return props.lists.find((item) => String(item.id) === String(props.selectedListId)) || null
 })
 
+const moveTaskOptions = computed(() => {
+  const taskId = moveTaskId.value || selectedTask.value?.id
+  const task = props.allTasks.find((item) => String(item.id) === String(taskId)) || null
+  if (!task) {
+    return []
+  }
+  return props.lists.filter((item) => String(item.id) !== String(task.list_id))
+})
+
 const enabledNotifyProviders = computed(() => {
   return props.notifyConfigs
     .filter((item) => item?.enabled)
@@ -900,6 +913,20 @@ function promptPostponeTask(task) {
   postponeModalOpen.value = true
 }
 
+function promptMoveTask(task) {
+  openTaskMenuId.value = null
+  if (!task) {
+    return
+  }
+  const options = props.lists.filter((item) => String(item.id) !== String(task.list_id))
+  if (!options.length) {
+    return
+  }
+  moveTaskId.value = task.id
+  moveTargetListId.value = String(options[0].id)
+  moveModalOpen.value = true
+}
+
 function toggleOverdueCleanup(task) {
   openTaskMenuId.value = null
   if (!task || task.status === 'completed') {
@@ -916,12 +943,26 @@ function closePostponeModal() {
   postponeDueDate.value = ''
 }
 
+function closeMoveModal() {
+  moveModalOpen.value = false
+  moveTaskId.value = null
+  moveTargetListId.value = ''
+}
+
 function submitPostponeTask() {
   if (!postponeTaskId.value || !postponeDueDate.value) {
     return
   }
   emit('postpone-task', postponeTaskId.value, postponeDueDate.value)
   closePostponeModal()
+}
+
+function submitMoveTask() {
+  if (!moveTaskId.value || !moveTargetListId.value) {
+    return
+  }
+  emit('move-task', moveTaskId.value, moveTargetListId.value)
+  closeMoveModal()
 }
 
 function isCompletingTask(taskId) {
@@ -1457,6 +1498,9 @@ onBeforeUnmount(() => {
                   <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
                     延期任务
                   </button>
+                  <button v-if="!showCompleted && lists.length > 1" type="button" @click="promptMoveTask(task)">
+                    移动任务
+                  </button>
                   <button v-if="!showCompleted" type="button" @click="toggleOverdueCleanup(task)">
                     {{ task.auto_complete_on_overdue ? '关闭过期清理' : '开启过期清理' }}
                   </button>
@@ -1678,6 +1722,14 @@ onBeforeUnmount(() => {
               @click="promptPostponeTask(selectedTask)"
             >
               ↗ 延期
+            </button>
+            <button
+              v-if="selectedTask.status !== 'completed' && lists.length > 1"
+              type="button"
+              class="status-chip"
+              @click="promptMoveTask(selectedTask)"
+            >
+              ⇄ 移动
             </button>
           </div>
         </div>
@@ -2000,6 +2052,30 @@ onBeforeUnmount(() => {
         <div class="modal-actions">
           <button type="button" class="ghost-button" @click="closePostponeModal">取消</button>
           <button type="button" class="primary-button" :disabled="!postponeDueDate" @click="submitPostponeTask">确认延期</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="moveModalOpen" class="modal-mask" @click.self="closeMoveModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>移动任务</h2>
+          <button type="button" class="ghost-button compact" @click="closeMoveModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>目标清单</span>
+            <select v-model="moveTargetListId">
+              <option value="" disabled>请选择清单</option>
+              <option v-for="list in moveTaskOptions" :key="list.id" :value="String(list.id)">
+                {{ list.name }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeMoveModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!moveTargetListId" @click="submitMoveTask">确认移动</button>
         </div>
       </div>
     </div>

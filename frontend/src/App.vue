@@ -512,6 +512,40 @@ async function postponeTask(taskId, dueDate) {
   }
 }
 
+async function moveTask(taskId, listId) {
+  ui.loading = true
+  try {
+    const currentTask = allTasks.value.find((item) => String(item.id) === String(taskId))
+    const targetListTaskCount = allTasks.value.filter((item) => {
+      if (String(item.id) === String(taskId)) {
+        return false
+      }
+      return String(item.list_id) === String(listId)
+    }).length
+
+    await request(`/api/tasks/${taskId}/move`, {
+      method: 'POST',
+      body: JSON.stringify({
+        list_id: Number(listId),
+        sort_order: targetListTaskCount,
+      }),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    const nextList = lists.value.find((item) => String(item.id) === String(listId))
+    setMessage(`任务已移动到${nextList?.name ? `「${nextList.name}」` : '新清单'}`)
+    if (currentTask && String(ui.selectedListId) === String(currentTask.list_id)) {
+      ui.selectedTaskId = null
+    }
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
 async function deleteTask(taskId) {
   ui.loading = true
   try {
@@ -661,6 +695,7 @@ onMounted(async () => {
     @delete-task="deleteTask"
     @update-task="updateTask"
     @postpone-task="postponeTask"
+    @move-task="moveTask"
     @close-task-detail="ui.selectedTaskId = null"
     @open-settings="ui.page = 'settings'"
     @logout="logout"
