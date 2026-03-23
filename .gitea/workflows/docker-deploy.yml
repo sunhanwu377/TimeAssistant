@@ -12,7 +12,16 @@ jobs:
       - ubuntu-latest
     steps:
       - name: Checkout code
-        uses: https://gitea.com/actions/checkout@v4
+        env:
+          REPO_URL: ${{ gitea.server_url }}/${{ gitea.repository }}.git
+          REPO_SHA: ${{ gitea.sha }}
+          REPO_TOKEN: ${{ gitea.token }}
+        run: |
+          set -eu
+          git init .
+          git remote add origin "$REPO_URL"
+          git -c http.extraHeader="Authorization: token ${REPO_TOKEN}" fetch --depth=1 origin "$REPO_SHA"
+          git checkout --detach FETCH_HEAD
 
       - name: Verify Docker
         run: docker version
