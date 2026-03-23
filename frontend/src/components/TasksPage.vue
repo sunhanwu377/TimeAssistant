@@ -1834,16 +1834,16 @@ onBeforeUnmount(() => {
               <span>{{ detailForm.auto_complete_on_overdue ? '过期自动完成' : '关闭' }}</span>
             </label>
           </div>
-          <div class="detail-time-row">
+          <div class="detail-time-row detail-time-row-top">
             <span class="time-icon">⏰</span>
             <span class="time-label">提醒</span>
             <div class="inline-reminder-editor">
-              <div class="reminder-topline">
-                <label class="inline-check">
-                  <input v-model="detailForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(detailForm)" />
-                  <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
-                </label>
-                <div v-if="detailForm.notify_enabled" class="notify-multi-select">
+              <label class="inline-check reminder-toggle-row">
+                <input v-model="detailForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(detailForm)" />
+                <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
+              </label>
+              <template v-if="detailForm.notify_enabled">
+                <div class="notify-multi-select reminder-select-row">
                   <button type="button" class="notify-select-trigger" @click="toggleNotifyDropdown('detail')">
                     {{ getNotifySummary(detailForm) }}
                   </button>
@@ -1861,8 +1861,6 @@ onBeforeUnmount(() => {
                     </button>
                   </div>
                 </div>
-              </div>
-              <template v-if="detailForm.notify_enabled">
                 <div class="reminder-offset-row">
                   <input
                     v-model="detailForm.notify_offset_minutes"

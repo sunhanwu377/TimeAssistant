@@ -1547,6 +1547,17 @@ select:focus {
   color: #44506a;
 }
 
+.detail-time-row-top {
+  align-items: start;
+}
+
+.detail-time-row-top .time-icon,
+.detail-time-row-top .time-label,
+.detail-repeat-row .time-icon,
+.detail-repeat-row .time-label {
+  padding-top: 6px;
+}
+
 .detail-repeat-row {
   align-items: flex-start;
 }
@@ -1665,18 +1676,18 @@ select:focus {
   gap: 8px;
 }
 
-.reminder-topline {
-  display: grid;
-  grid-template-columns: max-content minmax(180px, 280px);
-  align-items: center;
-  gap: 10px;
-  justify-content: start;
-}
-
 .reminder-offset-row {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.reminder-toggle-row {
+  min-height: 34px;
+}
+
+.reminder-select-row {
+  width: min(280px, 100%);
 }
 
 .reminder-inline-row {
@@ -1708,12 +1719,6 @@ select:focus {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-@media (max-width: 720px) {
-  .reminder-topline {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .notify-select-menu {
