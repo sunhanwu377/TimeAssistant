@@ -629,6 +629,22 @@ select:focus {
   font-size: 13px;
 }
 
+.list-name-with-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.list-color-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 999px;
+  background: var(--list-accent, #9aa6ba);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--list-bg, #ffffff) 72%, white);
+}
+
 .group-pin-icon {
   color: #d18b00;
   opacity: 0.92;
@@ -702,6 +718,11 @@ select:focus {
   background: #eef1f6;
   color: #1f2329;
   box-shadow: inset 0 0 0 1px rgba(182, 190, 201, 0.28);
+}
+
+.list-item.active {
+  background: var(--list-bg, #eef1f6);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--list-accent, rgba(182, 190, 201, 0.28)) 30%, white);
 }
 
 .list-group-row .list-item.active {
@@ -1195,11 +1216,12 @@ select:focus {
 }
 
 .quadrant-item {
-  border: 1px solid #e4e9f3;
+  border: 1px solid var(--list-border, #e4e9f3);
   border-radius: 14px;
-  background: #ffffff;
+  background: linear-gradient(180deg, var(--list-bg, #ffffff) 0%, #ffffff 100%);
   padding: 8px 9px;
   box-shadow: 0 4px 14px rgba(33, 52, 90, 0.05);
+  border-left: 4px solid var(--list-accent, #d9e2f2);
 }
 
 .quadrant-item + .quadrant-item {
@@ -1216,8 +1238,8 @@ select:focus {
 }
 
 .quadrant-item.selected {
-  border-color: #dfe7ff;
-  background: #f5f8ff;
+  border-color: var(--list-accent, #dfe7ff);
+  background: linear-gradient(180deg, var(--list-bg, #f5f8ff) 0%, #ffffff 100%);
 }
 
 .quadrant-item.completing {
@@ -1235,12 +1257,12 @@ select:focus {
   display: block;
   font-size: 13px;
   line-height: 1.35;
-  color: var(--text-main);
+  color: var(--list-strong, var(--text-main));
 }
 
 .quadrant-item p {
   margin: 6px 0 0;
-  color: var(--text-soft);
+  color: var(--list-soft, var(--text-soft));
   font-size: 12px;
   line-height: 1.45;
 }
@@ -1253,7 +1275,7 @@ select:focus {
 }
 
 .quadrant-item-meta span {
-  color: var(--text-soft);
+  color: var(--list-soft, var(--text-soft));
   font-size: 11px;
 }
 
@@ -1422,14 +1444,15 @@ select:focus {
 
 .time-axis-task {
   position: absolute;
-  border: 1px solid #cfd9ff;
+  border: 1px solid var(--list-border, #cfd9ff);
   border-radius: 12px;
-  background: linear-gradient(180deg, #eef3ff 0%, #e7efff 100%);
+  background: linear-gradient(180deg, var(--list-bg, #eef3ff) 0%, #ffffff 100%);
   padding: 6px 8px;
   text-align: left;
   overflow: hidden;
   cursor: grab;
   box-shadow: 0 6px 14px rgba(75, 107, 251, 0.12);
+  border-left-width: 4px;
   transition: top 0.08s ease-out, box-shadow 0.12s ease-out, transform 0.12s ease-out;
 }
 
@@ -1442,7 +1465,7 @@ select:focus {
   line-height: 0;
   height: 6px;
   border-radius: 999px;
-  background: rgba(54, 80, 207, 0.22);
+  background: color-mix(in srgb, var(--list-accent, #3650cf) 22%, transparent);
   opacity: 0;
   transition: opacity 0.12s ease-out, background 0.12s ease-out;
 }
@@ -1465,7 +1488,7 @@ select:focus {
 .time-axis-task-title {
   display: block;
   font-size: 11px;
-  color: #223046;
+  color: var(--list-strong, #223046);
   line-height: 1.35;
 }
 
@@ -1473,7 +1496,7 @@ select:focus {
   display: block;
   margin-top: 2px;
   font-size: 10px;
-  color: #5c6880;
+  color: var(--list-soft, #5c6880);
 }
 
 .time-axis-task-meta {
@@ -1489,8 +1512,8 @@ select:focus {
   max-width: 100%;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.52);
-  color: #6a7892;
+  background: color-mix(in srgb, var(--list-bg, #ffffff) 62%, white);
+  color: var(--list-soft, #6a7892);
   font-size: 9px;
   line-height: 1.4;
   white-space: nowrap;
@@ -1539,7 +1562,7 @@ select:focus {
   margin: 5px 0 0;
   font-size: 10px;
   line-height: 1.35;
-  color: #5b6983;
+  color: var(--list-soft, #5b6983);
 }
 
 .time-axis-task.dragging {
@@ -1547,11 +1570,11 @@ select:focus {
   cursor: grabbing;
   box-shadow: 0 14px 30px rgba(75, 107, 251, 0.24);
   transform: scale(1.015);
-  border-color: rgba(54, 80, 207, 0.72);
+  border-color: var(--list-accent, rgba(54, 80, 207, 0.72));
 }
 
 .time-axis-task.dragging .time-axis-task-handle {
-  background: rgba(54, 80, 207, 0.5);
+  background: color-mix(in srgb, var(--list-accent, #3650cf) 50%, transparent);
 }
 
 .time-axis-task.density-compact {
@@ -1681,11 +1704,12 @@ select:focus {
 .calendar-task,
 .log-item {
   width: 100%;
-  border: 1px solid #e7ebf3;
+  border: 1px solid var(--list-border, #e7ebf3);
   border-radius: 12px;
-  background: #ffffff;
+  background: linear-gradient(180deg, var(--list-bg, #ffffff) 0%, #ffffff 100%);
   padding: 7px 9px;
   text-align: left;
+  border-left: 4px solid var(--list-accent, #d9e2f2);
 }
 
 .calendar-task + .calendar-task,
@@ -1730,7 +1754,7 @@ select:focus {
 .calendar-task span,
 .log-item strong {
   font-size: 11px;
-  color: var(--text-main);
+  color: var(--list-strong, var(--text-main));
   line-height: 1.35;
 }
 
@@ -1738,7 +1762,7 @@ select:focus {
 .log-item span,
 .log-item p,
 .calendar-empty {
-  color: var(--text-soft);
+  color: var(--list-soft, var(--text-soft));
   font-size: 11px;
 }
 
@@ -1779,12 +1803,12 @@ select:focus {
 }
 
 .unscheduled-chip {
-  border: 1px solid var(--border);
+  border: 1px solid var(--list-border, var(--border));
   border-radius: 999px;
-  background: #f3f6fc;
+  background: var(--list-bg, #f3f6fc);
   padding: 6px 9px;
   font-size: 11px;
-  color: #44506a;
+  color: var(--list-strong, #44506a);
 }
 
 .group-head {
@@ -1816,8 +1840,9 @@ select:focus {
   align-items: center;
   padding: 8px 9px;
   border-radius: 12px;
-  border: 1px solid transparent;
-  background: #fff;
+  border: 1px solid var(--list-border, transparent);
+  border-left: 4px solid var(--list-accent, transparent);
+  background: linear-gradient(180deg, var(--list-bg, #fff) 0%, #fff 100%);
 }
 
 .tick-row + .tick-row {
@@ -1834,8 +1859,8 @@ select:focus {
 }
 
 .tick-row.selected {
-  background: #f5f8ff;
-  border-color: #dfe7ff;
+  background: linear-gradient(180deg, var(--list-bg, #f5f8ff) 0%, #fff 100%);
+  border-color: var(--list-accent, #dfe7ff);
 }
 
 .tick-row.done {
@@ -1887,14 +1912,14 @@ select:focus {
   margin-bottom: 2px;
   font-size: 13px;
   line-height: 1.35;
-  color: var(--text-main);
+  color: var(--list-strong, var(--text-main));
 }
 
 .tick-main p {
   margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  color: var(--text-soft);
+  color: var(--list-soft, var(--text-soft));
 }
 
 .tick-meta {
@@ -1918,6 +1943,18 @@ select:focus {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.list-meta-badge {
+  background: var(--list-bg, #f2f5fb) !important;
+  color: var(--list-strong, var(--text-soft)) !important;
+  border: 1px solid var(--list-border, transparent);
+}
+
+.time-axis-task-meta .meta-list {
+  background: var(--list-bg, rgba(255, 255, 255, 0.42));
+  color: var(--list-strong, #72809a);
+  border-color: var(--list-border, rgba(93, 112, 155, 0.12));
 }
 
 .tick-meta .meta-status-pending,

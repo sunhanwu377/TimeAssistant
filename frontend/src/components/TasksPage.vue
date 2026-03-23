@@ -281,6 +281,17 @@ const notifyProviderMeta = {
   gotify: { label: 'Gotify', icon: '📨' },
 }
 
+const listColorPalette = [
+  { accent: '#2a7fff', bg: '#eaf3ff', border: '#bfd9ff', soft: '#5a7fbb', strong: '#215fc0' },
+  { accent: '#1aa772', bg: '#e7f8f1', border: '#b9ead7', soft: '#4f8a74', strong: '#18845b' },
+  { accent: '#e05a33', bg: '#fff0ea', border: '#f4c7b9', soft: '#a46855', strong: '#b94727' },
+  { accent: '#8d5cf6', bg: '#f2edff', border: '#d7c8ff', soft: '#7760b7', strong: '#6e45cf' },
+  { accent: '#cc8a12', bg: '#fff5df', border: '#f0d39a', soft: '#9d7a33', strong: '#a96f0e' },
+  { accent: '#0f9fb3', bg: '#e4f8fb', border: '#b7e7ed', soft: '#4a8790', strong: '#127f91' },
+  { accent: '#d14d8b', bg: '#ffeaf4', border: '#f2bfd6', soft: '#a56784', strong: '#b13e75' },
+  { accent: '#5f6b7a', bg: '#eef2f6', border: '#d0d8e1', soft: '#6f7d8e', strong: '#4f5a67' },
+]
+
 function normalizeQuadrant(priority) {
   if (priority === 'q1' || priority === 'q2' || priority === 'q3' || priority === 'q4') {
     return priority
@@ -434,6 +445,34 @@ function getDisplayListName(list) {
     return '收集箱'
   }
   return list?.name || ''
+}
+
+function getListColorMeta(list) {
+  if (!list) {
+    return listColorPalette[0]
+  }
+  const raw = String(list.id ?? list.name ?? '0')
+  let hash = 0
+  for (const char of raw) {
+    hash = ((hash * 31) + char.charCodeAt(0)) >>> 0
+  }
+  return listColorPalette[hash % listColorPalette.length]
+}
+
+function getListColorStyle(list) {
+  const color = getListColorMeta(list)
+  return {
+    '--list-accent': color.accent,
+    '--list-bg': color.bg,
+    '--list-border': color.border,
+    '--list-soft': color.soft,
+    '--list-strong': color.strong,
+  }
+}
+
+function getTaskListColorStyle(task) {
+  const list = props.lists.find((item) => String(item.id) === String(task?.list_id))
+  return getListColorStyle(list)
 }
 
 function formatMonthLabel(value) {
@@ -2108,12 +2147,16 @@ onBeforeUnmount(() => {
           v-if="inboxList"
           type="button"
           class="shortcut-item"
-          :class="{ active: String(inboxList.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
-          @click="currentView = 'list'; emit('select-list', String(inboxList.id))"
+          :class="{ active: String(inboxList.id) === String(selectedListId) && !selectedTag && !showCompleted }"
+          :style="getListColorStyle(inboxList)"
+          @click="emit('select-list', String(inboxList.id))"
         >
           <span class="shortcut-meta">
             <AppIcon class="shortcut-icon" name="inbox" :size="14" />
-            <span>{{ getDisplayListName(inboxList) }}</span>
+            <span class="list-name-with-dot">
+              <span class="list-color-dot"></span>
+              <span>{{ getDisplayListName(inboxList) }}</span>
+            </span>
           </span>
           <strong>{{ inboxList.pending_task_count }}</strong>
         </button>
@@ -2190,7 +2233,7 @@ onBeforeUnmount(() => {
         <template v-for="group in groupedLists" :key="`group-${group.id}`">
           <article
             class="list-row list-group-row"
-            :class="{ active: String(group.id) === String(selectedGroupId) && currentView === 'list' && !selectedTag }"
+            :class="{ active: String(group.id) === String(selectedGroupId) && !selectedTag && !showCompleted }"
           >
             <div class="group-entry">
               <button type="button" class="group-fold-button" @click="toggleGroupCollapse(group.id)">
@@ -2200,10 +2243,10 @@ onBeforeUnmount(() => {
                 type="button"
                 class="list-item group-item"
                 :class="{
-                  active: String(group.id) === String(selectedGroupId) && currentView === 'list' && !selectedTag,
+                  active: String(group.id) === String(selectedGroupId) && !selectedTag && !showCompleted,
                   pinned: group.is_pinned,
                 }"
-                @click="currentView = 'list'; emit('select-list-group', String(group.id))"
+                @click="emit('select-list-group', String(group.id))"
               >
                 <span class="group-item-main">
                   <span>{{ group.name }}</span>
@@ -2227,15 +2270,19 @@ onBeforeUnmount(() => {
             v-for="list in group.lists"
             :key="list.id"
             class="list-row list-row-nested"
-            :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
+            :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
           >
             <button
               type="button"
               class="list-item"
-              :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
-              @click="currentView = 'list'; emit('select-list', String(list.id))"
+              :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
+              :style="getListColorStyle(list)"
+              @click="emit('select-list', String(list.id))"
             >
-              <span>{{ getDisplayListName(list) }}</span>
+              <span class="list-name-with-dot">
+                <span class="list-color-dot"></span>
+                <span>{{ getDisplayListName(list) }}</span>
+              </span>
               <strong>{{ list.pending_task_count }}</strong>
             </button>
             <div class="list-menu-wrap">
@@ -2253,15 +2300,19 @@ onBeforeUnmount(() => {
           v-for="list in rootLists"
           :key="list.id"
           class="list-row"
-          :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
+          :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
         >
           <button
             type="button"
             class="list-item"
-            :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
-            @click="currentView = 'list'; emit('select-list', String(list.id))"
+            :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
+            :style="getListColorStyle(list)"
+            @click="emit('select-list', String(list.id))"
           >
-            <span>{{ getDisplayListName(list) }}</span>
+            <span class="list-name-with-dot">
+              <span class="list-color-dot"></span>
+              <span>{{ getDisplayListName(list) }}</span>
+            </span>
             <strong>{{ list.pending_task_count }}</strong>
           </button>
           <div class="list-menu-wrap">
@@ -2538,6 +2589,7 @@ onBeforeUnmount(() => {
                 selected: String(task.id) === String(selectedTask?.id || ''),
                 completing: isCompletingTask(task.id),
               }"
+              :style="getTaskListColorStyle(task)"
               @click="emit('select-task', task.id)"
             >
               <button
@@ -2553,7 +2605,7 @@ onBeforeUnmount(() => {
                 <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
               </div>
               <div class="tick-meta">
-                <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge">
+                <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
                   {{ getTaskListName(task) }}
                 </span>
                 <span v-if="!showCompleted" class="meta-badge">
@@ -2627,6 +2679,7 @@ onBeforeUnmount(() => {
                 selected: String(task.id) === String(selectedTask?.id || ''),
                 completing: isCompletingTask(task.id),
               }"
+              :style="getTaskListColorStyle(task)"
               draggable="true"
               @dragstart="onQuadrantDragStart(task, $event)"
               @click="emit('select-task', task.id)"
@@ -2684,6 +2737,7 @@ onBeforeUnmount(() => {
                 v-for="task in group.items"
                 :key="task.id"
                 class="log-item"
+                :style="getTaskListColorStyle(task)"
                 @click="emit('select-task', task.id)"
               >
                 <div>
@@ -2706,6 +2760,7 @@ onBeforeUnmount(() => {
                 :key="task.id"
                 type="button"
                 class="unscheduled-chip"
+                :style="getTaskListColorStyle(task)"
                 @click="emit('select-task', task.id)"
               >
                 {{ task.title }}
@@ -2773,6 +2828,7 @@ onBeforeUnmount(() => {
                     `density-${getTimeAxisTaskDensity(layout)}`,
                   ]"
                   :style="{
+                    ...getTaskListColorStyle(layout.task),
                     top: `${layout.top}px`,
                     height: `${layout.height}px`,
                     left: layout.left,
@@ -2852,6 +2908,7 @@ onBeforeUnmount(() => {
                   :key="task.id"
                   type="button"
                   class="calendar-task"
+                  :style="getTaskListColorStyle(task)"
                   draggable="true"
                   @dragstart="onCalendarTaskDragStart(task, $event)"
                   @dragend="onCalendarTaskDragEnd"
