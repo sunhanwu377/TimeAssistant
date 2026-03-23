@@ -85,6 +85,27 @@ def test_create_task_supports_recurrence_fields(
     assert data["recurrence_end_at"].startswith("2026-04-30T23:59:59")
 
 
+def test_notify_offset_prefers_due_date_over_start_at(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Call customer",
+            "list_id": default_list,
+            "start_at": "2026-03-30T09:00:00",
+            "due_date": "2026-03-30T18:00:00",
+            "notify_enabled": True,
+            "notify_offset_minutes": 30,
+            "notify_channels": ["bark"],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["notify_at"].startswith("2026-03-30T17:30:00")
+
+
 def test_list_tasks_supports_keyword_search(client, auth_headers,
                                             default_list):
     client.post(
