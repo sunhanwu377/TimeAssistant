@@ -36,6 +36,11 @@ def ensure_compatible_schema():
         )
     if "start_at" not in columns:
         ddl_statements.append("ALTER TABLE tasks ADD COLUMN start_at DATETIME")
+    if "auto_complete_on_overdue" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks "
+            "ADD COLUMN auto_complete_on_overdue BOOLEAN NOT NULL DEFAULT 0"
+        )
     if "is_pinned" not in columns:
         ddl_statements.append(
             "ALTER TABLE tasks ADD COLUMN is_pinned BOOLEAN NOT NULL DEFAULT 0"

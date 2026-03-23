@@ -16,6 +16,7 @@ from app.services.tasks.subtasks import (
 from app.services.tasks.statuses import (
     ACTIVE_TASK_STATUSES,
     TASK_STATUSES,
+    complete_task,
     derive_task_status,
     refresh_all_task_statuses,
     refresh_task_status,
@@ -52,6 +53,7 @@ __all__ = [
     "build_priority_ordering",
     "build_task_calendar_view",
     "build_task_search_query",
+    "complete_task",
     "derive_task_status",
     "ensure_user_tags",
     "extract_inline_tags",

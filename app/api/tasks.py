@@ -7,9 +7,9 @@ from app.extensions import db
 from app.models import Task
 from app.services.tasks import (
     build_task_calendar_view,
-    build_next_recurring_task,
     build_task_search_query,
     apply_task_payload,
+    complete_task as complete_task_instance,
     derive_task_status,
     extract_inline_tags,
     get_user_list,
@@ -148,6 +148,7 @@ def create_task_from_natural_language():
         "status",
         "reminder_at",
         "is_pinned",
+        "auto_complete_on_overdue",
         "sort_order",
         "tags",
         "notify_enabled",
@@ -242,11 +243,7 @@ def complete_task(task_id):
     if error:
         return error
 
-    task.status = "completed"
-    task.completed_at = utc_now()
-    next_task = build_next_recurring_task(task)
-    if next_task is not None:
-        db.session.add(next_task)
+    next_task = complete_task_instance(task, completed_at=utc_now())
     db.session.commit()
     payload = {"task": task.to_dict()}
     if next_task is not None:

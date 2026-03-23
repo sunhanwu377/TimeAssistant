@@ -106,6 +106,7 @@ const advancedForm = reactive({
   start_at: '',
   due_date: '',
   reminder_at: '',
+  auto_complete_on_overdue: false,
   tags_text: '',
   notify_enabled: false,
   notify_offset_minutes: 30,
@@ -122,6 +123,7 @@ const detailForm = reactive({
   tags: [],
   start_at: '',
   due_date: '',
+  auto_complete_on_overdue: false,
   notify_enabled: false,
   notify_offset_minutes: 15,
   notify_channels: [],
@@ -402,6 +404,7 @@ function resetAdvancedForm() {
   advancedForm.start_at = ''
   advancedForm.due_date = ''
   advancedForm.reminder_at = ''
+  advancedForm.auto_complete_on_overdue = false
   advancedForm.tags_text = ''
   advancedForm.notify_enabled = false
   advancedForm.notify_offset_minutes = 30
@@ -419,6 +422,7 @@ function openAdvancedModal() {
   advancedForm.start_at = props.taskForm.start_at || ''
   advancedForm.due_date = props.taskForm.due_date || ''
   advancedForm.reminder_at = props.taskForm.reminder_at || ''
+  advancedForm.auto_complete_on_overdue = Boolean(props.taskForm.auto_complete_on_overdue)
   advancedForm.notify_enabled = Boolean(props.taskForm.notify_enabled)
   advancedForm.notify_offset_minutes = props.taskForm.notify_offset_minutes || 30
   advancedForm.notify_channels = Array.isArray(props.taskForm.notify_channels) ? [...props.taskForm.notify_channels] : []
@@ -512,6 +516,7 @@ function submitAdvancedTask() {
     start_at: advancedForm.start_at || null,
     due_date: advancedForm.due_date || null,
     reminder_at: advancedForm.reminder_at || null,
+    auto_complete_on_overdue: advancedForm.auto_complete_on_overdue,
     notify_enabled: advancedForm.notify_enabled,
     notify_offset_minutes: Number(advancedForm.notify_offset_minutes || 30),
     notify_channels: uniqueChannels(advancedForm.notify_channels),
@@ -554,6 +559,7 @@ function syncDetailForm(task) {
   detailForm.tags = Array.isArray(task?.tags) ? [...task.tags] : []
   detailForm.start_at = toDateTimeLocal(task?.start_at)
   detailForm.due_date = toDateTimeLocal(task?.due_date)
+  detailForm.auto_complete_on_overdue = Boolean(task?.auto_complete_on_overdue)
   detailForm.notify_enabled = Boolean(task?.notify_enabled)
   detailForm.notify_offset_minutes = Number(task?.notify_offset_minutes ?? 15)
   detailForm.notify_channels = sanitizeNotifyChannels(Array.isArray(task?.notify_channels) ? [...task.notify_channels] : [])
@@ -761,6 +767,7 @@ watch(
     detailForm.priority,
     detailForm.start_at,
     detailForm.due_date,
+    detailForm.auto_complete_on_overdue,
     detailForm.notify_enabled,
     detailForm.notify_offset_minutes,
     JSON.stringify(detailForm.notify_channels),
@@ -893,6 +900,16 @@ function promptPostponeTask(task) {
   postponeModalOpen.value = true
 }
 
+function toggleOverdueCleanup(task) {
+  openTaskMenuId.value = null
+  if (!task || task.status === 'completed') {
+    return
+  }
+  emit('update-task', task.id, {
+    auto_complete_on_overdue: !task.auto_complete_on_overdue,
+  })
+}
+
 function closePostponeModal() {
   postponeModalOpen.value = false
   postponeTaskId.value = null
@@ -947,6 +964,7 @@ function buildDetailPayload() {
     start_at: detailForm.start_at || null,
     due_date: detailForm.due_date || null,
     reminder_at: null,
+    auto_complete_on_overdue: detailForm.auto_complete_on_overdue,
     notify_enabled: detailForm.notify_enabled,
     notify_offset_minutes: Math.max(0, Math.min(30, Number(detailForm.notify_offset_minutes || 0))),
     notify_channels: uniqueChannels(detailForm.notify_channels),
@@ -1215,6 +1233,14 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="tool-chip"
+            :class="{ active: openQuickPanel === 'cleanup' || taskForm.auto_complete_on_overdue }"
+            @click="toggleQuickPanel('cleanup')"
+          >
+            <span>🧹</span> 清理
+          </button>
+          <button
+            type="button"
+            class="tool-chip"
             :class="{ active: openQuickPanel === 'tags' || (taskForm.tags && taskForm.tags.length) }"
             @click="toggleQuickPanel('tags')"
           >
@@ -1287,6 +1313,17 @@ onBeforeUnmount(() => {
                 </div>
                 <p v-if="!enabledNotifyProviders.length" class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
               </template>
+            </div>
+          </template>
+
+          <template v-else-if="openQuickPanel === 'cleanup'">
+            <div class="quick-reminder-panel">
+              <div class="reminder-topline">
+                <label class="inline-check">
+                  <input v-model="taskForm.auto_complete_on_overdue" type="checkbox" />
+                  <span>{{ taskForm.auto_complete_on_overdue ? '过期后自动完成' : '过期后保留任务' }}</span>
+                </label>
+              </div>
             </div>
           </template>
 
@@ -1419,6 +1456,9 @@ onBeforeUnmount(() => {
                   </button>
                   <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
                     延期任务
+                  </button>
+                  <button v-if="!showCompleted" type="button" @click="toggleOverdueCleanup(task)">
+                    {{ task.auto_complete_on_overdue ? '关闭过期清理' : '开启过期清理' }}
                   </button>
                   <button type="button" @click="handleToggleTask(task)">
                     {{ showCompleted ? '重新打开' : '标记完成' }}
@@ -1676,6 +1716,14 @@ onBeforeUnmount(() => {
             <input v-model="detailForm.due_date" class="inline-time-input" type="datetime-local" step="60" />
           </label>
           <div class="detail-time-row">
+            <span class="time-icon">🧹</span>
+            <span class="time-label">清理</span>
+            <label class="inline-check">
+              <input v-model="detailForm.auto_complete_on_overdue" type="checkbox" />
+              <span>{{ detailForm.auto_complete_on_overdue ? '过期自动完成' : '关闭' }}</span>
+            </label>
+          </div>
+          <div class="detail-time-row">
             <span class="time-icon">⏰</span>
             <span class="time-label">提醒</span>
             <div class="inline-reminder-editor">
@@ -1847,6 +1895,12 @@ onBeforeUnmount(() => {
           <div class="field-block">
             <span>截止时间</span>
             <input v-model="advancedForm.due_date" type="datetime-local" />
+          </div>
+          <div class="field-block full">
+            <label class="inline-check">
+              <input v-model="advancedForm.auto_complete_on_overdue" type="checkbox" />
+              <span>任务过期后自动标记为已完成</span>
+            </label>
           </div>
 
           <div class="field-block full">

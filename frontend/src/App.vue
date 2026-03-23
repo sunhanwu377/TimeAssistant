@@ -30,6 +30,7 @@ const taskForm = reactive({
   start_at: '',
   due_date: '',
   reminder_at: '',
+  auto_complete_on_overdue: false,
   notify_enabled: false,
   notify_offset_minutes: 30,
   notify_channels: [],
@@ -273,6 +274,7 @@ async function createTask() {
       start_at: taskForm.start_at || null,
       due_date: taskForm.due_date || null,
       reminder_at: taskForm.reminder_at || null,
+      auto_complete_on_overdue: taskForm.auto_complete_on_overdue,
       notify_enabled: taskForm.notify_enabled,
       notify_offset_minutes: Number(taskForm.notify_offset_minutes || 30),
       notify_channels: taskForm.notify_channels,
@@ -295,6 +297,7 @@ async function createTask() {
           priority: payload.priority,
           tags: payload.tags,
           reminder_at: payload.reminder_at,
+          auto_complete_on_overdue: payload.auto_complete_on_overdue,
           notify_enabled: payload.notify_enabled,
           notify_offset_minutes: payload.notify_offset_minutes,
           notify_channels: payload.notify_channels,
@@ -321,6 +324,7 @@ async function createTask() {
     taskForm.start_at = ''
     taskForm.due_date = ''
     taskForm.reminder_at = ''
+    taskForm.auto_complete_on_overdue = false
     taskForm.notify_enabled = false
     taskForm.notify_offset_minutes = 30
     taskForm.notify_channels = []
