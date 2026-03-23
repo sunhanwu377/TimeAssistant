@@ -98,6 +98,9 @@ const completingTaskIds = ref([])
 const postponeModalOpen = ref(false)
 const postponeTaskId = ref(null)
 const postponeDueDate = ref('')
+const reopenModalOpen = ref(false)
+const reopenTaskId = ref(null)
+const reopenDueDate = ref('')
 const moveModalOpen = ref(false)
 const moveTaskId = ref(null)
 const moveTargetListId = ref('')
@@ -369,6 +372,12 @@ function toDateTimeLocal(dateText) {
     return ''
   }
   return String(dateText).replace('Z', '').slice(0, 16)
+}
+
+function getNowDateTimeLocal() {
+  const now = new Date()
+  now.setSeconds(0, 0)
+  return toDateTimeLocal(now.toISOString())
 }
 
 function toDateKey(date) {
@@ -913,6 +922,24 @@ function promptPostponeTask(task) {
   postponeModalOpen.value = true
 }
 
+function requiresReopenDueDate(task) {
+  if (!task || task.status !== 'completed' || !task.auto_complete_on_overdue || !task.due_date) {
+    return false
+  }
+  const dueAt = new Date(task.due_date)
+  return !Number.isNaN(dueAt.getTime()) && dueAt.getTime() < Date.now()
+}
+
+function promptReopenTask(task) {
+  openTaskMenuId.value = null
+  if (!task) {
+    return
+  }
+  reopenTaskId.value = task.id
+  reopenDueDate.value = getNowDateTimeLocal()
+  reopenModalOpen.value = true
+}
+
 function promptMoveTask(task) {
   openTaskMenuId.value = null
   if (!task) {
@@ -943,6 +970,12 @@ function closePostponeModal() {
   postponeDueDate.value = ''
 }
 
+function closeReopenModal() {
+  reopenModalOpen.value = false
+  reopenTaskId.value = null
+  reopenDueDate.value = ''
+}
+
 function closeMoveModal() {
   moveModalOpen.value = false
   moveTaskId.value = null
@@ -971,7 +1004,15 @@ function isCompletingTask(taskId) {
 
 function handleToggleTask(task) {
   openTaskMenuId.value = null
-  if (!task || task.status === 'completed') {
+  if (!task) {
+    emit('toggle-task', task)
+    return
+  }
+  if (task.status === 'completed') {
+    if (requiresReopenDueDate(task)) {
+      promptReopenTask(task)
+      return
+    }
     emit('toggle-task', task)
     return
   }
@@ -986,6 +1027,24 @@ function handleToggleTask(task) {
     emit('toggle-task', task)
     completingTaskIds.value = completingTaskIds.value.filter((item) => item !== taskId)
   }, 420)
+}
+
+function submitReopenTask() {
+  if (!reopenTaskId.value || !reopenDueDate.value) {
+    return
+  }
+  const selectedDueAt = new Date(reopenDueDate.value)
+  if (Number.isNaN(selectedDueAt.getTime()) || selectedDueAt.getTime() < Date.now()) {
+    window.alert('新的截止时间不能早于当前时间')
+    return
+  }
+  const task = props.allTasks.find((item) => String(item.id) === String(reopenTaskId.value))
+  if (!task) {
+    closeReopenModal()
+    return
+  }
+  emit('toggle-task', task, { dueDate: reopenDueDate.value })
+  closeReopenModal()
 }
 
 function buildDetailPayload() {
@@ -2052,6 +2111,26 @@ onBeforeUnmount(() => {
         <div class="modal-actions">
           <button type="button" class="ghost-button" @click="closePostponeModal">取消</button>
           <button type="button" class="primary-button" :disabled="!postponeDueDate" @click="submitPostponeTask">确认延期</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="reopenModalOpen" class="modal-mask" @click.self="closeReopenModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>重开任务</h2>
+          <button type="button" class="ghost-button compact" @click="closeReopenModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <p class="settings-inline-note">该任务开启了过期自动清理，请先设置新的截止时间再重开，避免被立即再次清理。</p>
+          <label class="field-block full">
+            <span>新的截止时间</span>
+            <input v-model="reopenDueDate" type="datetime-local" step="60" :min="getNowDateTimeLocal()" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeReopenModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!reopenDueDate" @click="submitReopenTask">确认重开</button>
         </div>
       </div>
     </div>

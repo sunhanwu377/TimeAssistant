@@ -258,6 +258,19 @@ def reopen_task(task_id):
     if error:
         return error
 
+    payload = request.get_json(silent=True) or {}
+    due_date = payload.get("due_date")
+    if due_date:
+        try:
+            task.due_date = parse_iso_datetime(due_date)
+        except ValueError:
+            return jsonify({"message":
+                            "Invalid due_date format, use ISO 8601"}), 400
+        if task.due_date < utc_now():
+            return jsonify({
+                "message": "due_date must be greater than or equal to now"
+            }), 400
+
     task.completed_at = None
     task.status = "pending"
     task.status = derive_task_status(task)

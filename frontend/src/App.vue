@@ -434,23 +434,28 @@ async function deleteList(listId) {
   }
 }
 
-async function toggleTask(task) {
+async function toggleTask(task, options = {}) {
   ui.loading = true
   try {
+    const requestPayload = task.status === 'completed' && options?.dueDate
+      ? { due_date: options.dueDate }
+      : {}
     tasks.value = mergeTaskIntoCollection(tasks.value, task.id, (item) => ({
       ...item,
       status: task.status === 'completed' ? 'pending' : 'completed',
+      due_date: task.status === 'completed' && options?.dueDate ? options.dueDate : item.due_date,
     }))
     allTasks.value = mergeTaskIntoCollection(allTasks.value, task.id, (item) => ({
       ...item,
       status: task.status === 'completed' ? 'pending' : 'completed',
+      due_date: task.status === 'completed' && options?.dueDate ? options.dueDate : item.due_date,
     }))
     const endpoint = task.status === 'completed'
       ? `/api/tasks/${task.id}/reopen`
       : `/api/tasks/${task.id}/complete`
     await request(endpoint, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify(requestPayload),
     })
     await loadLists()
     await loadTagCatalog()

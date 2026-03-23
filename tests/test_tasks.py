@@ -307,6 +307,68 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
     assert task_titles.count("Prepare slides") == 1
 
 
+def test_reopen_completed_overdue_cleanup_task_with_new_due_date(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Follow up invoice",
+            "list_id": default_list,
+            "due_date": "2020-01-01T09:00:00",
+            "auto_complete_on_overdue": True,
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    complete_response = client.post(
+        f"/api/tasks/{task_id}/complete",
+        headers=auth_headers,
+    )
+    assert complete_response.status_code == 200
+    assert complete_response.get_json()["task"]["status"] == "completed"
+
+    reopen_response = client.post(
+        f"/api/tasks/{task_id}/reopen",
+        json={"due_date": "2026-04-01T18:00:00"},
+        headers=auth_headers,
+    )
+    assert reopen_response.status_code == 200
+    assert reopen_response.get_json()["status"] == "in_progress"
+    assert reopen_response.get_json()["due_date"].startswith(
+        "2026-04-01T18:00:00")
+
+
+def test_reopen_rejects_due_date_earlier_than_now(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Retry payment",
+            "list_id": default_list,
+            "due_date": "2020-01-01T09:00:00",
+            "auto_complete_on_overdue": True,
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    client.post(
+        f"/api/tasks/{task_id}/complete",
+        headers=auth_headers,
+    )
+
+    reopen_response = client.post(
+        f"/api/tasks/{task_id}/reopen",
+        json={"due_date": "2020-01-01T10:00:00"},
+        headers=auth_headers,
+    )
+    assert reopen_response.status_code == 400
+    assert reopen_response.get_json()["message"] == (
+        "due_date must be greater than or equal to now"
+    )
+
+
 def test_task_status_derives_from_schedule_fields(client, auth_headers,
                                                   default_list):
     pending_response = client.post(
