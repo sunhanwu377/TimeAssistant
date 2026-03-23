@@ -122,6 +122,36 @@ const openNotifyDropdown = ref('')
 const openGroupMenuId = ref(null)
 const openListMenuId = ref(null)
 const openTaskMenuId = ref(null)
+const mobileSidebarOpen = ref(false)
+const mobileDetailDragY = ref(0)
+const mobileDetailDrag = reactive({
+  active: false,
+  pointerId: null,
+  startY: 0,
+})
+const mobileDetailSections = reactive({
+  summary: true,
+  basics: true,
+  schedule: true,
+  tags: false,
+})
+const mobileSidebarExpanded = ref(false)
+const mobileSidebarDragY = ref(0)
+const mobileSidebarDrag = reactive({
+  active: false,
+  pointerId: null,
+  startY: 0,
+  moved: false,
+  suppressClickUntil: 0,
+})
+const mobileRowSwipe = reactive({
+  activeTaskId: null,
+  pointerId: null,
+  startX: 0,
+  offsetX: 0,
+  dragging: false,
+  suppressClickUntil: 0,
+})
 const collapsedGroupIds = ref([])
 const groupCreatePopoverOpen = ref(false)
 const groupCreateName = ref('')
@@ -1526,7 +1556,246 @@ function getTaskListName(task) {
   return list ? getDisplayListName(list) : ''
 }
 
+function closeMobileSidebar() {
+  mobileSidebarOpen.value = false
+  mobileSidebarExpanded.value = false
+}
+
+function toggleMobileSidebar() {
+  mobileSidebarOpen.value = !mobileSidebarOpen.value
+  if (!mobileSidebarOpen.value) {
+    mobileSidebarExpanded.value = false
+  }
+}
+
+function handleSelectList(listId) {
+  closeMobileSidebar()
+  emit('select-list', listId)
+}
+
+function handleSelectListGroup(groupId) {
+  closeMobileSidebar()
+  emit('select-list-group', groupId)
+}
+
+function handleSelectTag(tagName) {
+  closeMobileSidebar()
+  currentView.value = 'list'
+  emit('select-tag', tagName)
+}
+
+function handleSelectCompleted() {
+  closeMobileSidebar()
+  currentView.value = 'list'
+  emit('select-completed')
+}
+
+function handleSelectGlobalList() {
+  closeMobileSidebar()
+  currentView.value = 'list'
+  emit('select-list', '')
+}
+
+function handleSelectGlobalQuadrant() {
+  closeMobileSidebar()
+  currentView.value = 'quadrant'
+  emit('select-tag', '')
+}
+
+function handleSelectGlobalCalendar() {
+  closeMobileSidebar()
+  currentView.value = 'calendar'
+  emit('select-tag', '')
+}
+
+function handleOpenSettings() {
+  closeMobileSidebar()
+  emit('open-settings')
+}
+
+function isMobileSheetLayout() {
+  return typeof window !== 'undefined' && window.innerWidth <= 760
+}
+
+function toggleMobileSidebarExpanded() {
+  if (!isMobileSheetLayout()) {
+    return
+  }
+  if (Date.now() < mobileSidebarDrag.suppressClickUntil) {
+    return
+  }
+  mobileSidebarExpanded.value = !mobileSidebarExpanded.value
+}
+
+function startMobileSidebarResize(event) {
+  if (!isMobileSheetLayout() || !mobileSidebarOpen.value) {
+    return
+  }
+  event.currentTarget?.setPointerCapture?.(event.pointerId)
+  mobileSidebarDrag.active = true
+  mobileSidebarDrag.pointerId = event.pointerId
+  mobileSidebarDrag.startY = event.clientY
+  mobileSidebarDrag.moved = false
+  mobileSidebarDragY.value = 0
+}
+
+function moveMobileSidebarResize(event) {
+  if (!mobileSidebarDrag.active || mobileSidebarDrag.pointerId !== event.pointerId) {
+    return
+  }
+  mobileSidebarDragY.value = Math.max(-160, Math.min(180, event.clientY - mobileSidebarDrag.startY))
+  if (Math.abs(mobileSidebarDragY.value) > 8) {
+    mobileSidebarDrag.moved = true
+  }
+}
+
+function endMobileSidebarResize(event) {
+  if (!mobileSidebarDrag.active || mobileSidebarDrag.pointerId !== event.pointerId) {
+    return
+  }
+  event.currentTarget?.releasePointerCapture?.(event.pointerId)
+  const delta = mobileSidebarDragY.value
+  const closeThreshold = mobileSidebarExpanded.value ? 132 : 88
+  if (delta <= -42) {
+    mobileSidebarExpanded.value = true
+  } else if (delta >= closeThreshold) {
+    closeMobileSidebar()
+  } else if (delta >= 42) {
+    mobileSidebarExpanded.value = false
+  }
+  if (mobileSidebarDrag.moved) {
+    mobileSidebarDrag.suppressClickUntil = Date.now() + 260
+  }
+  mobileSidebarDrag.active = false
+  mobileSidebarDrag.pointerId = null
+  mobileSidebarDrag.startY = 0
+  mobileSidebarDrag.moved = false
+  mobileSidebarDragY.value = 0
+}
+
+function startMobileRowSwipe(taskId, event) {
+  if (!isMobileSheetLayout() || currentView.value !== 'list') {
+    return
+  }
+  event.currentTarget?.setPointerCapture?.(event.pointerId)
+  mobileRowSwipe.activeTaskId = String(taskId)
+  mobileRowSwipe.pointerId = event.pointerId
+  mobileRowSwipe.startX = event.clientX
+  mobileRowSwipe.offsetX = 0
+  mobileRowSwipe.dragging = false
+}
+
+function moveMobileRowSwipe(taskId, event) {
+  if (mobileRowSwipe.pointerId !== event.pointerId || String(mobileRowSwipe.activeTaskId) !== String(taskId)) {
+    return
+  }
+  const nextOffset = Math.max(-132, Math.min(96, event.clientX - mobileRowSwipe.startX))
+  if (Math.abs(nextOffset) > 8) {
+    mobileRowSwipe.dragging = true
+  }
+  mobileRowSwipe.offsetX = nextOffset
+}
+
+function resetMobileRowSwipe() {
+  mobileRowSwipe.activeTaskId = null
+  mobileRowSwipe.pointerId = null
+  mobileRowSwipe.startX = 0
+  mobileRowSwipe.offsetX = 0
+  mobileRowSwipe.dragging = false
+}
+
+function endMobileRowSwipe(task, event) {
+  if (mobileRowSwipe.pointerId !== event.pointerId || String(mobileRowSwipe.activeTaskId) !== String(task.id)) {
+    return
+  }
+  event.currentTarget?.releasePointerCapture?.(event.pointerId)
+  const offset = mobileRowSwipe.offsetX
+  const wasDragging = mobileRowSwipe.dragging
+  if (offset >= 72 && !showCompleted.value) {
+    resetMobileRowSwipe()
+    mobileRowSwipe.suppressClickUntil = Date.now() + 320
+    handleToggleTask(task)
+    return
+  }
+  if (offset <= -72) {
+    mobileRowSwipe.offsetX = -108
+    mobileRowSwipe.pointerId = null
+    mobileRowSwipe.startX = 0
+    mobileRowSwipe.dragging = false
+    mobileRowSwipe.suppressClickUntil = Date.now() + 320
+    return
+  }
+  resetMobileRowSwipe()
+  if (wasDragging) {
+    mobileRowSwipe.suppressClickUntil = Date.now() + 220
+  }
+}
+
+function getMobileRowOffset(taskId) {
+  return String(mobileRowSwipe.activeTaskId) === String(taskId) ? mobileRowSwipe.offsetX : 0
+}
+
+function isMobileRowActionsOpen(taskId) {
+  return String(mobileRowSwipe.activeTaskId) === String(taskId) && mobileRowSwipe.offsetX <= -72
+}
+
+function handleTaskRowClick(taskId) {
+  if (Date.now() < mobileRowSwipe.suppressClickUntil) {
+    return
+  }
+  emit('select-task', taskId)
+}
+
+function isDetailSectionExpanded(section) {
+  return !isMobileSheetLayout() || mobileDetailSections[section]
+}
+
+function toggleDetailSection(section) {
+  if (!isMobileSheetLayout()) {
+    return
+  }
+  mobileDetailSections[section] = !mobileDetailSections[section]
+}
+
+function startMobileDetailDismiss(event) {
+  if (!selectedTask.value || !isMobileSheetLayout()) {
+    return
+  }
+  event.currentTarget?.setPointerCapture?.(event.pointerId)
+  mobileDetailDrag.active = true
+  mobileDetailDrag.pointerId = event.pointerId
+  mobileDetailDrag.startY = event.clientY
+  mobileDetailDragY.value = 0
+}
+
+function moveMobileDetailDismiss(event) {
+  if (!mobileDetailDrag.active || mobileDetailDrag.pointerId !== event.pointerId) {
+    return
+  }
+  const offset = Math.max(0, event.clientY - mobileDetailDrag.startY)
+  mobileDetailDragY.value = offset
+}
+
+function endMobileDetailDismiss(event) {
+  if (!mobileDetailDrag.active || mobileDetailDrag.pointerId !== event.pointerId) {
+    return
+  }
+  event.currentTarget?.releasePointerCapture?.(event.pointerId)
+  const shouldClose = mobileDetailDragY.value >= 88
+  mobileDetailDrag.active = false
+  mobileDetailDrag.pointerId = null
+  mobileDetailDrag.startY = 0
+  mobileDetailDragY.value = 0
+  if (shouldClose) {
+    emit('close-task-detail')
+  }
+}
+
 watch(selectedTask, (task) => {
+  mobileDetailSections.summary = true
+  mobileDetailSections.basics = true
+  mobileDetailSections.schedule = true
+  mobileDetailSections.tags = false
   if (detailAutoSave.timer) {
     window.clearTimeout(detailAutoSave.timer)
     detailAutoSave.timer = null
@@ -2130,7 +2399,10 @@ onBeforeUnmount(() => {
 <template>
   <main
     class="task-shell"
-    :class="{ 'detail-collapsed': !selectedTask }"
+    :class="{
+      'detail-collapsed': !selectedTask,
+      'mobile-sidebar-open': mobileSidebarOpen,
+    }"
     :style="{
       '--sidebar-width': `${sidebarWidth}px`,
       '--detail-width': `${detailWidth}px`,
@@ -2141,8 +2413,6 @@ onBeforeUnmount(() => {
         <div class="rail-avatar">
           <BrandLogo :size="24" />
         </div>
-        <button type="button" class="rail-icon active"><AppIcon name="check" :size="14" /></button>
-        <button type="button" class="rail-icon" @click="emit('open-settings')"><AppIcon name="settings" :size="14" /></button>
       </div>
 
       <div class="rail-bottom">
@@ -2150,7 +2420,31 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
-    <aside class="task-sidebar">
+    <button type="button" class="mobile-sidebar-handle" @click="toggleMobileSidebar">
+      <AppIcon name="all" :size="15" />
+      <span>清单</span>
+    </button>
+
+    <aside
+      class="task-sidebar"
+      :class="{ expanded: mobileSidebarExpanded, dragging: mobileSidebarDrag.active }"
+      :style="{ '--mobile-sidebar-drag-y': `${mobileSidebarDragY}px` }"
+    >
+      <div class="mobile-sidebar-sheet-head">
+        <button
+          type="button"
+          class="mobile-sidebar-sheet-toggle"
+          @click="toggleMobileSidebarExpanded"
+          @pointerdown="startMobileSidebarResize"
+          @pointermove="moveMobileSidebarResize"
+          @pointerup="endMobileSidebarResize"
+          @pointercancel="endMobileSidebarResize"
+        >
+          <span class="mobile-sidebar-sheet-grip" aria-hidden="true"></span>
+          <strong>清单与分组</strong>
+          <small>{{ mobileSidebarExpanded ? '收起' : '展开' }}</small>
+        </button>
+      </div>
       <div class="sidebar-shortcuts">
         <button
           v-if="inboxList"
@@ -2158,7 +2452,7 @@ onBeforeUnmount(() => {
           class="shortcut-item"
           :class="{ active: String(inboxList.id) === String(selectedListId) && !selectedTag && !showCompleted }"
           :style="getListColorStyle(inboxList)"
-          @click="emit('select-list', String(inboxList.id))"
+          @click="handleSelectList(String(inboxList.id))"
         >
           <span class="shortcut-meta">
             <AppIcon class="shortcut-icon" name="inbox" :size="14" />
@@ -2173,7 +2467,7 @@ onBeforeUnmount(() => {
           type="button"
           class="shortcut-item"
           :class="{ active: !selectedGroupId && !selectedListId && !selectedTag && !showCompleted && currentView === 'list' }"
-          @click="currentView = 'list'; emit('select-list', '')"
+          @click="handleSelectGlobalList"
         >
           <span class="shortcut-meta">
             <AppIcon class="shortcut-icon" name="all" :size="14" />
@@ -2185,7 +2479,7 @@ onBeforeUnmount(() => {
           type="button"
           class="shortcut-item"
           :class="{ active: currentView === 'quadrant' && !selectedListId && !selectedGroupId && !selectedTag }"
-          @click="currentView = 'quadrant'; emit('select-tag', '')"
+          @click="handleSelectGlobalQuadrant"
         >
           <span class="shortcut-meta">
             <AppIcon class="shortcut-icon" name="quadrant" :size="14" />
@@ -2197,7 +2491,7 @@ onBeforeUnmount(() => {
           type="button"
           class="shortcut-item"
           :class="{ active: currentView === 'calendar' && !selectedListId && !selectedGroupId && !selectedTag }"
-          @click="currentView = 'calendar'; emit('select-tag', '')"
+          @click="handleSelectGlobalCalendar"
         >
           <span class="shortcut-meta">
             <AppIcon class="shortcut-icon" name="calendar" :size="14" />
@@ -2209,7 +2503,7 @@ onBeforeUnmount(() => {
           type="button"
           class="shortcut-item"
           :class="{ active: showCompleted && currentView === 'list' }"
-          @click="currentView = 'list'; emit('select-completed')"
+          @click="handleSelectCompleted"
         >
           <span class="shortcut-meta">
             <AppIcon class="shortcut-icon" name="completed" :size="14" />
@@ -2255,7 +2549,7 @@ onBeforeUnmount(() => {
                   active: String(group.id) === String(selectedGroupId) && !selectedTag && !showCompleted,
                   pinned: group.is_pinned,
                 }"
-                @click="emit('select-list-group', String(group.id))"
+                @click="handleSelectListGroup(String(group.id))"
               >
                 <span class="group-item-main">
                   <span>{{ group.name }}</span>
@@ -2286,7 +2580,7 @@ onBeforeUnmount(() => {
               class="list-item"
               :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
               :style="getListColorStyle(list)"
-              @click="emit('select-list', String(list.id))"
+              @click="handleSelectList(String(list.id))"
             >
               <span class="list-name-with-dot">
                 <span class="list-color-dot"></span>
@@ -2316,7 +2610,7 @@ onBeforeUnmount(() => {
             class="list-item"
             :class="{ active: String(list.id) === String(selectedListId) && !selectedTag && !showCompleted }"
             :style="getListColorStyle(list)"
-            @click="emit('select-list', String(list.id))"
+            @click="handleSelectList(String(list.id))"
           >
             <span class="list-name-with-dot">
               <span class="list-color-dot"></span>
@@ -2345,7 +2639,7 @@ onBeforeUnmount(() => {
             class="tag-filter"
             :style="getTagStyle(tag.name)"
             :class="{ active: selectedTag === tag.name }"
-            @click="currentView = 'list'; emit('select-tag', tag.name)"
+            @click="handleSelectTag(tag.name)"
           >
             <span>#{{ tag.name }}</span>
             <strong>{{ tag.count }}</strong>
@@ -2375,7 +2669,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <div v-if="canCreateTaskInCurrentContext" class="quick-entry composer-card">
+      <div v-if="canCreateTaskInCurrentContext" class="quick-entry composer-card desktop-quick-entry">
         <form class="quick-form" @submit.prevent="emit('create-task')">
           <input v-model="taskForm.title" type="text" placeholder="添加任务，例如：整理本周计划" />
           <button class="primary-button compact-button small-add-button" :disabled="loading || !taskForm.title">添加</button>
@@ -2574,6 +2868,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <button
+        v-if="canCreateTaskInCurrentContext"
+        type="button"
+        class="mobile-fab"
+        aria-label="新建任务"
+        @click="openAdvancedModal"
+      >
+        <AppIcon name="plus" :size="20" />
+      </button>
+
       <p v-if="message" class="feedback success slim">{{ message }}</p>
       <p v-if="error" class="feedback error slim">{{ error }}</p>
 
@@ -2597,62 +2901,98 @@ onBeforeUnmount(() => {
                 done: showCompleted,
                 selected: String(task.id) === String(selectedTask?.id || ''),
                 completing: isCompletingTask(task.id),
+                'swipe-open': isMobileRowActionsOpen(task.id),
               }"
               :style="getTaskListColorStyle(task)"
-              @click="emit('select-task', task.id)"
             >
-              <button
-                type="button"
-                class="check-circle"
-                :class="{ checked: showCompleted }"
-                @click.stop="handleToggleTask(task)"
-              >
-                {{ showCompleted ? '✓' : '' }}
-              </button>
-              <div class="tick-main">
-                <strong>{{ task.title }}</strong>
-                <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
+              <div class="mobile-swipe-actions mobile-swipe-actions-left">
+                <button type="button" class="swipe-action swipe-action-complete" @click.stop="handleToggleTask(task)">
+                  {{ showCompleted ? '重开' : '完成' }}
+                </button>
               </div>
-              <div class="tick-meta">
-                <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
-                  {{ getTaskListName(task) }}
-                </span>
-                <span v-if="!showCompleted" class="meta-badge">
-                  {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
-                </span>
-                <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
-                  {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
-                </span>
-                <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
-                  🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
-                </span>
-                <span v-if="task.due_date" class="meta-badge">
-                  📅 {{ formatDate(task.due_date) }}
-                </span>
-                <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
-                <div
-                  v-if="openTaskMenuId === task.id"
-                  class="task-menu"
-                  :class="{ 'task-menu-up': showCompleted }"
-                  @click.stop
+              <div class="mobile-swipe-actions mobile-swipe-actions-right">
+                <button
+                  v-if="!showCompleted"
+                  type="button"
+                  class="swipe-action swipe-action-postpone"
+                  @click.stop="promptPostponeTask(task); resetMobileRowSwipe()"
                 >
-                  <button type="button" @click="openTask(task.id)">查看详情</button>
-                  <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
-                    {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
-                  </button>
-                  <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
-                    延期任务
-                  </button>
-                  <button v-if="!showCompleted && lists.length > 1" type="button" @click="promptMoveTask(task)">
-                    移动任务
-                  </button>
-                  <button v-if="!showCompleted" type="button" @click="toggleOverdueCleanup(task)">
-                    {{ task.auto_complete_on_overdue ? '关闭过期清理' : '开启过期清理' }}
-                  </button>
-                  <button type="button" @click="handleToggleTask(task)">
-                    {{ showCompleted ? '重新打开' : '标记完成' }}
-                  </button>
-                  <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
+                  延期
+                </button>
+                <button
+                  v-if="!showCompleted && lists.length > 1"
+                  type="button"
+                  class="swipe-action swipe-action-move"
+                  @click.stop="promptMoveTask(task); resetMobileRowSwipe()"
+                >
+                  移动
+                </button>
+                <button type="button" class="swipe-action swipe-action-delete" @click.stop="removeTask(task); resetMobileRowSwipe()">
+                  删除
+                </button>
+              </div>
+              <div
+                class="tick-row-card"
+                :style="{ transform: `translateX(${getMobileRowOffset(task.id)}px)` }"
+                @pointerdown="startMobileRowSwipe(task.id, $event)"
+                @pointermove="moveMobileRowSwipe(task.id, $event)"
+                @pointerup="endMobileRowSwipe(task, $event)"
+                @pointercancel="endMobileRowSwipe(task, $event)"
+                @click="handleTaskRowClick(task.id)"
+              >
+                <button
+                  type="button"
+                  class="check-circle"
+                  :class="{ checked: showCompleted }"
+                  @click.stop="handleToggleTask(task)"
+                >
+                  {{ showCompleted ? '✓' : '' }}
+                </button>
+                <div class="tick-main">
+                  <strong>{{ task.title }}</strong>
+                  <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
+                </div>
+                <div class="tick-meta">
+                  <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
+                    {{ getTaskListName(task) }}
+                  </span>
+                  <span v-if="!showCompleted" class="meta-badge">
+                    {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
+                  </span>
+                  <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
+                    {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
+                  </span>
+                  <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
+                    🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
+                  </span>
+                  <span v-if="task.due_date" class="meta-badge">
+                    📅 {{ formatDate(task.due_date) }}
+                  </span>
+                  <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
+                  <div
+                    v-if="openTaskMenuId === task.id"
+                    class="task-menu"
+                    :class="{ 'task-menu-up': showCompleted }"
+                    @click.stop
+                  >
+                    <button type="button" @click="openTask(task.id)">查看详情</button>
+                    <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
+                      {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
+                    </button>
+                    <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
+                      延期任务
+                    </button>
+                    <button v-if="!showCompleted && lists.length > 1" type="button" @click="promptMoveTask(task)">
+                      移动任务
+                    </button>
+                    <button v-if="!showCompleted" type="button" @click="toggleOverdueCleanup(task)">
+                      {{ task.auto_complete_on_overdue ? '关闭过期清理' : '开启过期清理' }}
+                    </button>
+                    <button type="button" @click="handleToggleTask(task)">
+                      {{ showCompleted ? '重新打开' : '标记完成' }}
+                    </button>
+                    <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
+                  </div>
                 </div>
               </div>
             </article>
@@ -2941,9 +3281,30 @@ onBeforeUnmount(() => {
       @pointerdown.prevent="startResize('detail', $event)"
     ></button>
 
-    <aside class="task-detail">
+    <div
+      v-if="selectedTask"
+      class="mobile-detail-scrim"
+      @click="emit('close-task-detail')"
+    ></div>
+
+    <aside
+      class="task-detail"
+      :class="{ 'mobile-dragging': mobileDetailDrag.active }"
+      :style="{ '--mobile-detail-drag-y': `${mobileDetailDragY}px` }"
+    >
       <template v-if="selectedTask">
         <div class="detail-head">
+          <button
+            type="button"
+            class="detail-sheet-drag"
+            aria-label="下滑关闭详情"
+            @pointerdown="startMobileDetailDismiss"
+            @pointermove="moveMobileDetailDismiss"
+            @pointerup="endMobileDetailDismiss"
+            @pointercancel="endMobileDetailDismiss"
+          >
+            <span class="detail-sheet-handle" aria-hidden="true"></span>
+          </button>
           <div class="detail-title-row">
             <button
               type="button"
@@ -2959,206 +3320,237 @@ onBeforeUnmount(() => {
           <button type="button" class="ghost-button compact" @click="emit('close-task-detail')">收起</button>
         </div>
 
-        <div class="detail-block">
-          <span class="detail-label">任务状态</span>
-          <div class="detail-status-display">
-            <span
-              class="status-pill"
-              :class="`status-${getTaskStatusMeta(selectedTask.status).tone}`"
-            >
-              {{ getTaskStatusMeta(selectedTask.status).icon }} {{ getTaskStatusMeta(selectedTask.status).label }}
-            </span>
-          </div>
-        </div>
-
-        <div class="detail-block">
-          <span class="detail-label">任务操作</span>
-          <div class="status-strip">
-            <button
-              type="button"
-              class="status-chip"
-              :class="{ active: selectedTask.status === 'completed' }"
-              @click="selectedTask.status !== 'completed' && handleToggleTask(selectedTask)"
-            >
-              ✓ 已完成
-            </button>
-            <button
-              v-if="selectedTask.status !== 'completed'"
-              type="button"
-              class="status-chip"
-              @click="promptPostponeTask(selectedTask)"
-            >
-              ↗ 延期
-            </button>
-            <button
-              v-if="selectedTask.status !== 'completed' && lists.length > 1"
-              type="button"
-              class="status-chip"
-              @click="promptMoveTask(selectedTask)"
-            >
-              ⇄ 移动
-            </button>
-          </div>
-        </div>
-
-        <div class="detail-block">
-          <span class="detail-label">任务标题</span>
-          <input v-model="detailForm.title" type="text" placeholder="任务标题" />
-        </div>
-
-        <div class="detail-block">
-          <span class="detail-label">任务描述</span>
-          <textarea v-model="detailForm.description" rows="4" placeholder="描述任务背景和说明"></textarea>
-        </div>
-
-        <div class="detail-block">
-          <select
-            v-model="detailForm.priority"
-            class="priority-select"
-            :class="getPrioritySelectClass(detailForm.priority)"
-          >
-            <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
-              {{ option.label }}优先级
-            </option>
-          </select>
-        </div>
-
-        <div class="detail-time-list">
-          <label class="detail-time-row">
-            <span class="time-icon">📅</span>
-            <span class="time-label">开始</span>
-            <input v-model="detailForm.start_at" class="inline-time-input" type="datetime-local" step="60" />
-          </label>
-          <label class="detail-time-row">
-            <span class="time-icon">🗓</span>
-            <span class="time-label">截止</span>
-            <input v-model="detailForm.due_date" class="inline-time-input" type="datetime-local" step="60" />
-          </label>
-          <div class="detail-time-row">
-            <span class="time-icon">🧹</span>
-            <span class="time-label">清理</span>
-            <label class="inline-check">
-              <input v-model="detailForm.auto_complete_on_overdue" type="checkbox" />
-              <span>{{ detailForm.auto_complete_on_overdue ? '过期自动完成' : '关闭' }}</span>
-            </label>
-          </div>
-          <div class="detail-time-row detail-time-row-top">
-            <span class="time-icon">⏰</span>
-            <span class="time-label">提醒</span>
-            <div class="inline-reminder-editor">
-              <label class="inline-check reminder-toggle-row">
-                <input v-model="detailForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(detailForm)" />
-                <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
-              </label>
-              <template v-if="detailForm.notify_enabled">
-                <div class="notify-multi-select reminder-select-row">
-                  <button type="button" class="notify-select-trigger" @click="toggleNotifyDropdown('detail')">
-                    {{ getNotifySummary(detailForm) }}
-                  </button>
-                  <div v-if="openNotifyDropdown === 'detail'" class="notify-select-menu">
-                    <button
-                      v-for="provider in enabledNotifyProviders"
-                      :key="`detail-notify-${provider.value}`"
-                      type="button"
-                      class="notify-select-item"
-                      :class="{ active: hasNotifyChannel(detailForm, provider.value) }"
-                      @click="toggleNotifyChannel(detailForm, provider.value)"
-                    >
-                      <span>{{ provider.icon }} {{ provider.label }}</span>
-                      <strong>{{ hasNotifyChannel(detailForm, provider.value) ? '✓' : '' }}</strong>
-                    </button>
-                  </div>
-                </div>
-                <div class="reminder-offset-row">
-                  <input
-                    v-model="detailForm.notify_offset_minutes"
-                    class="inline-offset-input"
-                    type="number"
-                    min="0"
-                    max="30"
-                    step="1"
-                  />
-                  <span class="time-value">分钟前</span>
-                </div>
-                <p v-if="!enabledNotifyProviders.length" class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
-              </template>
-            </div>
-          </div>
-          <div class="detail-time-row static detail-repeat-row">
-            <span class="time-icon">🔁</span>
-            <span class="time-label">重复</span>
-            <div class="detail-repeat-stack">
-              <div class="detail-repeat-topline">
-                <select v-model="detailForm.recurrence_rule" class="repeat-select">
-                  <option v-for="option in recurrenceOptions" :key="option.value || 'none'" :value="option.value">
-                    {{ option.label }}
-                  </option>
-                </select>
+        <section class="detail-section-card">
+          <button type="button" class="detail-section-toggle" @click="toggleDetailSection('summary')">
+            <span>状态与操作</span>
+            <strong>{{ isDetailSectionExpanded('summary') ? '收起' : '展开' }}</strong>
+          </button>
+          <div v-if="isDetailSectionExpanded('summary')" class="detail-section-body">
+            <div class="detail-block">
+              <span class="detail-label">任务状态</span>
+              <div class="detail-status-display">
+                <span
+                  class="status-pill"
+                  :class="`status-${getTaskStatusMeta(selectedTask.status).tone}`"
+                >
+                  {{ getTaskStatusMeta(selectedTask.status).icon }} {{ getTaskStatusMeta(selectedTask.status).label }}
+                </span>
               </div>
-              <template v-if="detailForm.recurrence_rule">
-                <div class="detail-repeat-editor">
-                  <label class="repeat-inline-field">
-                    <span>间隔</span>
-                    <input v-model="detailForm.recurrence_interval" type="number" min="1" step="1" />
-                  </label>
-                  <label class="repeat-inline-field repeat-end-field">
-                    <span>截止时间</span>
-                    <input v-model="detailForm.recurrence_end_at" type="datetime-local" />
-                  </label>
-                  <label v-if="detailForm.recurrence_rule === 'weekly'" class="repeat-inline-field repeat-days-field">
-                    <span>重复日</span>
-                    <input
-                      v-model="detailForm.recurrence_days_text"
-                      class="repeat-days-input"
-                      type="text"
-                      placeholder="输入 1,3,5 表示周一/三/五"
-                    />
-                  </label>
-                </div>
-              </template>
             </div>
-          </div>
-        </div>
 
-        <div class="detail-block">
-          <span class="detail-label">标签</span>
-          <div class="tag-editor detail-tag-editor">
-            <div v-if="detailForm.tags.length" class="tag-chip-list">
+            <div class="detail-block">
+              <span class="detail-label">任务操作</span>
+              <div class="status-strip">
                 <button
-                  v-for="tag in detailForm.tags"
-                  :key="`detail-${tag}`"
                   type="button"
-                  class="tag-chip editable"
-                  :style="getTagStyle(tag)"
-                  @click="removeTag(detailForm.tags, tag)"
+                  class="status-chip"
+                  :class="{ active: selectedTask.status === 'completed' }"
+                  @click="selectedTask.status !== 'completed' && handleToggleTask(selectedTask)"
                 >
-                <span>#{{ tag }}</span>
-                <strong>×</strong>
-              </button>
-            </div>
-            <div class="tag-input-wrap">
-              <input
-                v-model="detailTagInput"
-                class="tag-input"
-                type="text"
-                placeholder="输入标签后回车"
-                @keydown.enter.prevent="commitDetailTag"
-              />
-              <div v-if="getTagSuggestions(detailTagInput, detailForm.tags).length" class="tag-suggestion-menu">
+                  ✓ 已完成
+                </button>
                 <button
-                  v-for="tag in getTagSuggestions(detailTagInput, detailForm.tags)"
-                  :key="`detail-suggest-${tag.name}`"
+                  v-if="selectedTask.status !== 'completed'"
                   type="button"
-                  class="tag-suggestion-item"
-                  :style="getTagStyle(tag.name)"
-                  @click="addTag(detailForm.tags, tag.name); detailTagInput = ''"
+                  class="status-chip"
+                  @click="promptPostponeTask(selectedTask)"
                 >
-                  #{{ tag.name }}
+                  ↗ 延期
+                </button>
+                <button
+                  v-if="selectedTask.status !== 'completed' && lists.length > 1"
+                  type="button"
+                  class="status-chip"
+                  @click="promptMoveTask(selectedTask)"
+                >
+                  ⇄ 移动
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </section>
+
+        <section class="detail-section-card">
+          <button type="button" class="detail-section-toggle" @click="toggleDetailSection('basics')">
+            <span>基本信息</span>
+            <strong>{{ isDetailSectionExpanded('basics') ? '收起' : '展开' }}</strong>
+          </button>
+          <div v-if="isDetailSectionExpanded('basics')" class="detail-section-body">
+            <div class="detail-block">
+              <span class="detail-label">任务标题</span>
+              <input v-model="detailForm.title" type="text" placeholder="任务标题" />
+            </div>
+
+            <div class="detail-block">
+              <span class="detail-label">任务描述</span>
+              <textarea v-model="detailForm.description" rows="4" placeholder="描述任务背景和说明"></textarea>
+            </div>
+
+            <div class="detail-block">
+              <select
+                v-model="detailForm.priority"
+                class="priority-select"
+                :class="getPrioritySelectClass(detailForm.priority)"
+              >
+                <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
+                  {{ option.label }}优先级
+                </option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <section class="detail-section-card">
+          <button type="button" class="detail-section-toggle" @click="toggleDetailSection('schedule')">
+            <span>时间与提醒</span>
+            <strong>{{ isDetailSectionExpanded('schedule') ? '收起' : '展开' }}</strong>
+          </button>
+          <div v-if="isDetailSectionExpanded('schedule')" class="detail-section-body">
+            <div class="detail-time-list">
+              <label class="detail-time-row">
+                <span class="time-icon">📅</span>
+                <span class="time-label">开始</span>
+                <input v-model="detailForm.start_at" class="inline-time-input" type="datetime-local" step="60" />
+              </label>
+              <label class="detail-time-row">
+                <span class="time-icon">🗓</span>
+                <span class="time-label">截止</span>
+                <input v-model="detailForm.due_date" class="inline-time-input" type="datetime-local" step="60" />
+              </label>
+              <div class="detail-time-row">
+                <span class="time-icon">🧹</span>
+                <span class="time-label">清理</span>
+                <label class="inline-check">
+                  <input v-model="detailForm.auto_complete_on_overdue" type="checkbox" />
+                  <span>{{ detailForm.auto_complete_on_overdue ? '过期自动完成' : '关闭' }}</span>
+                </label>
+              </div>
+              <div class="detail-time-row detail-time-row-top">
+                <span class="time-icon">⏰</span>
+                <span class="time-label">提醒</span>
+                <div class="inline-reminder-editor">
+                  <label class="inline-check reminder-toggle-row">
+                    <input v-model="detailForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(detailForm)" />
+                    <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
+                  </label>
+                  <template v-if="detailForm.notify_enabled">
+                    <div class="notify-multi-select reminder-select-row">
+                      <button type="button" class="notify-select-trigger" @click="toggleNotifyDropdown('detail')">
+                        {{ getNotifySummary(detailForm) }}
+                      </button>
+                      <div v-if="openNotifyDropdown === 'detail'" class="notify-select-menu">
+                        <button
+                          v-for="provider in enabledNotifyProviders"
+                          :key="`detail-notify-${provider.value}`"
+                          type="button"
+                          class="notify-select-item"
+                          :class="{ active: hasNotifyChannel(detailForm, provider.value) }"
+                          @click="toggleNotifyChannel(detailForm, provider.value)"
+                        >
+                          <span>{{ provider.icon }} {{ provider.label }}</span>
+                          <strong>{{ hasNotifyChannel(detailForm, provider.value) ? '✓' : '' }}</strong>
+                        </button>
+                      </div>
+                    </div>
+                    <div class="reminder-offset-row">
+                      <input
+                        v-model="detailForm.notify_offset_minutes"
+                        class="inline-offset-input"
+                        type="number"
+                        min="0"
+                        max="30"
+                        step="1"
+                      />
+                      <span class="time-value">分钟前</span>
+                    </div>
+                    <p v-if="!enabledNotifyProviders.length" class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
+                  </template>
+                </div>
+              </div>
+              <div class="detail-time-row static detail-repeat-row">
+                <span class="time-icon">🔁</span>
+                <span class="time-label">重复</span>
+                <div class="detail-repeat-stack">
+                  <div class="detail-repeat-topline">
+                    <select v-model="detailForm.recurrence_rule" class="repeat-select">
+                      <option v-for="option in recurrenceOptions" :key="option.value || 'none'" :value="option.value">
+                        {{ option.label }}
+                      </option>
+                    </select>
+                  </div>
+                  <template v-if="detailForm.recurrence_rule">
+                    <div class="detail-repeat-editor">
+                      <label class="repeat-inline-field">
+                        <span>间隔</span>
+                        <input v-model="detailForm.recurrence_interval" type="number" min="1" step="1" />
+                      </label>
+                      <label class="repeat-inline-field repeat-end-field">
+                        <span>截止时间</span>
+                        <input v-model="detailForm.recurrence_end_at" type="datetime-local" />
+                      </label>
+                      <label v-if="detailForm.recurrence_rule === 'weekly'" class="repeat-inline-field repeat-days-field">
+                        <span>重复日</span>
+                        <input
+                          v-model="detailForm.recurrence_days_text"
+                          class="repeat-days-input"
+                          type="text"
+                          placeholder="输入 1,3,5 表示周一/三/五"
+                        />
+                      </label>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="detail-section-card">
+          <button type="button" class="detail-section-toggle" @click="toggleDetailSection('tags')">
+            <span>标签</span>
+            <strong>{{ isDetailSectionExpanded('tags') ? '收起' : '展开' }}</strong>
+          </button>
+          <div v-if="isDetailSectionExpanded('tags')" class="detail-section-body">
+            <div class="detail-block">
+              <div class="tag-editor detail-tag-editor">
+                <div v-if="detailForm.tags.length" class="tag-chip-list">
+                  <button
+                    v-for="tag in detailForm.tags"
+                    :key="`detail-${tag}`"
+                    type="button"
+                    class="tag-chip editable"
+                    :style="getTagStyle(tag)"
+                    @click="removeTag(detailForm.tags, tag)"
+                  >
+                    <span>#{{ tag }}</span>
+                    <strong>×</strong>
+                  </button>
+                </div>
+                <div class="tag-input-wrap">
+                  <input
+                    v-model="detailTagInput"
+                    class="tag-input"
+                    type="text"
+                    placeholder="输入标签后回车"
+                    @keydown.enter.prevent="commitDetailTag"
+                  />
+                  <div v-if="getTagSuggestions(detailTagInput, detailForm.tags).length" class="tag-suggestion-menu">
+                    <button
+                      v-for="tag in getTagSuggestions(detailTagInput, detailForm.tags)"
+                      :key="`detail-suggest-${tag.name}`"
+                      type="button"
+                      class="tag-suggestion-item"
+                      :style="getTagStyle(tag.name)"
+                      @click="addTag(detailForm.tags, tag.name); detailTagInput = ''"
+                    >
+                      #{{ tag.name }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </template>
 
       <div v-else class="detail-empty">
@@ -3166,6 +3558,43 @@ onBeforeUnmount(() => {
         <p>点击列表中的任务后，再在这里查看和编辑详情。</p>
       </div>
     </aside>
+
+    <div v-if="mobileSidebarOpen" class="mobile-sidebar-scrim" @click="closeMobileSidebar"></div>
+
+    <nav class="mobile-bottom-nav" aria-label="移动端快捷入口">
+      <button
+        v-if="inboxList"
+        type="button"
+        class="mobile-bottom-item"
+        :class="{ active: String(inboxList.id) === String(selectedListId) && !selectedTag && !showCompleted }"
+        @click="handleSelectList(String(inboxList.id))"
+      >
+        <AppIcon name="inbox" :size="18" />
+      </button>
+      <button
+        type="button"
+        class="mobile-bottom-item"
+        :class="{ active: !selectedGroupId && !selectedListId && !selectedTag && !showCompleted && currentView === 'list' }"
+        @click="handleSelectGlobalList"
+      >
+        <AppIcon name="all" :size="18" />
+      </button>
+      <button
+        type="button"
+        class="mobile-bottom-item"
+        :class="{ active: showCompleted && currentView === 'list' }"
+        @click="handleSelectCompleted"
+      >
+        <AppIcon name="completed" :size="18" />
+      </button>
+      <button
+        type="button"
+        class="mobile-bottom-item"
+        @click="handleOpenSettings"
+      >
+        <AppIcon name="settings" :size="18" />
+      </button>
+    </nav>
 
     <div v-if="advancedModalOpen" class="modal-mask" @click.self="closeAdvancedModal">
       <div class="modal-panel">
