@@ -16,6 +16,16 @@ const loginForm = reactive({
   password: '',
 })
 
+const forgotForm = reactive({
+  email: '',
+})
+
+const resetForm = reactive({
+  token: '',
+  new_password: '',
+  confirm_password: '',
+})
+
 const registerForm = reactive({
   username: '',
   email: '',
@@ -79,6 +89,35 @@ function setMessage(message) {
 function setError(message) {
   ui.error = message
   ui.message = ''
+}
+
+function syncAuthUrl() {
+  const url = new URL(window.location.href)
+  if (ui.authMode === 'reset' && resetForm.token) {
+    url.searchParams.set('auth_mode', 'reset')
+    url.searchParams.set('reset_token', resetForm.token)
+  } else {
+    url.searchParams.delete('auth_mode')
+    url.searchParams.delete('reset_token')
+  }
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+function setAuthMode(mode) {
+  ui.authMode = mode
+  ui.message = ''
+  ui.error = ''
+
+  if (mode !== 'forgot') {
+    forgotForm.email = ''
+  }
+  if (mode !== 'reset') {
+    resetForm.token = ''
+    resetForm.new_password = ''
+    resetForm.confirm_password = ''
+  }
+
+  syncAuthUrl()
 }
 
 function saveAuth(token, user) {
@@ -252,6 +291,57 @@ async function handleRegister() {
     await hydrateApp()
     ui.page = 'tasks'
     setMessage(`注册成功：${data.user.username}`)
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function handleForgotPassword() {
+  if (!forgotForm.email) {
+    setError('请输入注册邮箱')
+    return
+  }
+  ui.loading = true
+  try {
+    const data = await request('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(forgotForm),
+    })
+    forgotForm.email = ''
+    setMessage(data.message || '如果该邮箱已注册，系统会向其发送密码重置邮件')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function handleResetPassword() {
+  if (!resetForm.token) {
+    setError('缺少重置令牌，请重新打开邮件中的链接')
+    return
+  }
+  if (!resetForm.new_password || !resetForm.confirm_password) {
+    setError('请输入并确认新密码')
+    return
+  }
+  if (resetForm.new_password !== resetForm.confirm_password) {
+    setError('两次输入的新密码不一致')
+    return
+  }
+  ui.loading = true
+  try {
+    await request('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        token: resetForm.token,
+        new_password: resetForm.new_password,
+      }),
+    })
+    setAuthMode('login')
+    setMessage('密码已重置，请使用新密码登录')
   } catch (error) {
     setError(error.message)
   } finally {
@@ -434,23 +524,28 @@ async function deleteList(listId) {
   }
 }
 
-async function toggleTask(task) {
+async function toggleTask(task, options = {}) {
   ui.loading = true
   try {
+    const requestPayload = task.status === 'completed' && options?.dueDate
+      ? { due_date: options.dueDate }
+      : {}
     tasks.value = mergeTaskIntoCollection(tasks.value, task.id, (item) => ({
       ...item,
       status: task.status === 'completed' ? 'pending' : 'completed',
+      due_date: task.status === 'completed' && options?.dueDate ? options.dueDate : item.due_date,
     }))
     allTasks.value = mergeTaskIntoCollection(allTasks.value, task.id, (item) => ({
       ...item,
       status: task.status === 'completed' ? 'pending' : 'completed',
+      due_date: task.status === 'completed' && options?.dueDate ? options.dueDate : item.due_date,
     }))
     const endpoint = task.status === 'completed'
       ? `/api/tasks/${task.id}/reopen`
       : `/api/tasks/${task.id}/complete`
     await request(endpoint, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify(requestPayload),
     })
     await loadLists()
     await loadTagCatalog()
@@ -505,6 +600,40 @@ async function postponeTask(taskId, dueDate) {
     await loadAllTasks()
     await loadTasks()
     setMessage('任务已延期')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function moveTask(taskId, listId) {
+  ui.loading = true
+  try {
+    const currentTask = allTasks.value.find((item) => String(item.id) === String(taskId))
+    const targetListTaskCount = allTasks.value.filter((item) => {
+      if (String(item.id) === String(taskId)) {
+        return false
+      }
+      return String(item.list_id) === String(listId)
+    }).length
+
+    await request(`/api/tasks/${taskId}/move`, {
+      method: 'POST',
+      body: JSON.stringify({
+        list_id: Number(listId),
+        sort_order: targetListTaskCount,
+      }),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    const nextList = lists.value.find((item) => String(item.id) === String(listId))
+    setMessage(`任务已移动到${nextList?.name ? `「${nextList.name}」` : '新清单'}`)
+    if (currentTask && String(ui.selectedListId) === String(currentTask.list_id)) {
+      ui.selectedTaskId = null
+    }
   } catch (error) {
     setError(error.message)
   } finally {
@@ -596,6 +725,15 @@ function logout() {
 }
 
 onMounted(async () => {
+  const searchParams = new URLSearchParams(window.location.search)
+  const authMode = searchParams.get('auth_mode')
+  const resetToken = searchParams.get('reset_token')
+  if (!auth.token && authMode === 'reset' && resetToken) {
+    resetForm.token = resetToken
+    ui.authMode = 'reset'
+    syncAuthUrl()
+  }
+
   if (auth.token) {
     try {
       await hydrateApp()
@@ -612,12 +750,16 @@ onMounted(async () => {
     v-if="!isAuthenticated"
     :auth-mode="ui.authMode"
     :login-form="loginForm"
+    :forgot-form="forgotForm"
+    :reset-form="resetForm"
     :register-form="registerForm"
     :loading="ui.loading"
     :message="ui.message"
     :error="ui.error"
-    @switch-mode="ui.authMode = $event"
+    @switch-mode="setAuthMode"
     @login="handleLogin"
+    @forgot-password="handleForgotPassword"
+    @reset-password="handleResetPassword"
     @register="handleRegister"
   />
 
@@ -661,6 +803,7 @@ onMounted(async () => {
     @delete-task="deleteTask"
     @update-task="updateTask"
     @postpone-task="postponeTask"
+    @move-task="moveTask"
     @close-task-detail="ui.selectedTaskId = null"
     @open-settings="ui.page = 'settings'"
     @logout="logout"

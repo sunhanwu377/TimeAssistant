@@ -102,7 +102,7 @@ class Task(TimestampMixin, db.Model):
         if self.reminder_at:
             return self.reminder_at
 
-        reference_time = self.start_at or self.due_date
+        reference_time = self.due_date or self.start_at
         if not reference_time or not self.notify_enabled:
             return None
 

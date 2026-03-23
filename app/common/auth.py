@@ -4,6 +4,7 @@ from collections import defaultdict
 from functools import wraps
 
 import jwt
+from itsdangerous import BadSignature, BadTimeSignature, URLSafeTimedSerializer
 from flask import current_app, g, jsonify, request
 
 from app.common.time import utc_now
@@ -23,6 +24,41 @@ def generate_token(user):
     return jwt.encode(payload,
                       current_app.config["SECRET_KEY"],
                       algorithm="HS256")
+
+
+def _get_password_reset_serializer():
+    return URLSafeTimedSerializer(current_app.config["SECRET_KEY"])
+
+
+def generate_password_reset_token(user):
+    serializer = _get_password_reset_serializer()
+    return serializer.dumps(
+        {
+            "user_id": user.id,
+            "password_hash": user.password_hash,
+        },
+        salt="password-reset",
+    )
+
+
+def verify_password_reset_token(token):
+    serializer = _get_password_reset_serializer()
+    max_age = current_app.config["PASSWORD_RESET_TOKEN_EXPIRES_IN"]
+    try:
+        payload = serializer.loads(
+            token,
+            salt="password-reset",
+            max_age=max_age,
+        )
+    except (BadSignature, BadTimeSignature):
+        return None
+
+    user = db.session.get(User, payload.get("user_id"))
+    if user is None:
+        return None
+    if payload.get("password_hash") != user.password_hash:
+        return None
+    return user
 
 
 # Simple in-memory rate limiter (per-process) to slow brute force attempts.

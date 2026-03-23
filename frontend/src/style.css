@@ -227,6 +227,14 @@ select:focus {
   font-size: 13px;
 }
 
+.auth-inline-actions {
+  flex-wrap: wrap;
+}
+
+.auth-inline-divider {
+  color: #a0a8b8;
+}
+
 .inline-link-button {
   border: 0;
   background: transparent;
@@ -1547,6 +1555,17 @@ select:focus {
   color: #44506a;
 }
 
+.detail-time-row-top {
+  align-items: start;
+}
+
+.detail-time-row-top .time-icon,
+.detail-time-row-top .time-label,
+.detail-repeat-row .time-icon,
+.detail-repeat-row .time-label {
+  padding-top: 6px;
+}
+
 .detail-repeat-row {
   align-items: flex-start;
 }
@@ -1657,6 +1676,7 @@ select:focus {
   display: grid;
   gap: 8px;
   min-width: 0;
+  width: 100%;
 }
 
 .quick-reminder-panel {
@@ -1664,17 +1684,18 @@ select:focus {
   gap: 8px;
 }
 
-.reminder-topline {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
 .reminder-offset-row {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.reminder-toggle-row {
+  min-height: 34px;
+}
+
+.reminder-select-row {
+  width: min(280px, 100%);
 }
 
 .reminder-inline-row {
@@ -1686,12 +1707,16 @@ select:focus {
 
 .notify-multi-select {
   position: relative;
-  min-width: 180px;
+  width: 100%;
+  min-width: 0;
   max-width: 280px;
 }
 
 .notify-select-trigger {
   width: 100%;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
   border: 1px solid var(--border);
   background: #fff;
   color: #223046;
@@ -2308,6 +2333,10 @@ select:focus {
 .settings-panel-head h2 {
   margin: 6px 0 0;
   font-size: 20px;
+}
+
+.settings-subsection-head {
+  margin-top: 18px;
 }
 
 .settings-form-grid,

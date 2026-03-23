@@ -76,6 +76,7 @@ const emit = defineEmits([
   'delete-task',
   'update-task',
   'postpone-task',
+  'move-task',
   'close-task-detail',
   'open-settings',
   'logout',
@@ -97,6 +98,12 @@ const completingTaskIds = ref([])
 const postponeModalOpen = ref(false)
 const postponeTaskId = ref(null)
 const postponeDueDate = ref('')
+const reopenModalOpen = ref(false)
+const reopenTaskId = ref(null)
+const reopenDueDate = ref('')
+const moveModalOpen = ref(false)
+const moveTaskId = ref(null)
+const moveTargetListId = ref('')
 const quickTagInput = ref('')
 const detailTagInput = ref('')
 const advancedForm = reactive({
@@ -367,6 +374,12 @@ function toDateTimeLocal(dateText) {
   return String(dateText).replace('Z', '').slice(0, 16)
 }
 
+function getNowDateTimeLocal() {
+  const now = new Date()
+  now.setSeconds(0, 0)
+  return toDateTimeLocal(now.toISOString())
+}
+
 function toDateKey(date) {
   return [
     date.getFullYear(),
@@ -595,6 +608,15 @@ function formatReminderSummary(task) {
 
 const selectedList = computed(() => {
   return props.lists.find((item) => String(item.id) === String(props.selectedListId)) || null
+})
+
+const moveTaskOptions = computed(() => {
+  const taskId = moveTaskId.value || selectedTask.value?.id
+  const task = props.allTasks.find((item) => String(item.id) === String(taskId)) || null
+  if (!task) {
+    return []
+  }
+  return props.lists.filter((item) => String(item.id) !== String(task.list_id))
 })
 
 const enabledNotifyProviders = computed(() => {
@@ -900,6 +922,38 @@ function promptPostponeTask(task) {
   postponeModalOpen.value = true
 }
 
+function requiresReopenDueDate(task) {
+  if (!task || task.status !== 'completed' || !task.auto_complete_on_overdue || !task.due_date) {
+    return false
+  }
+  const dueAt = new Date(task.due_date)
+  return !Number.isNaN(dueAt.getTime()) && dueAt.getTime() < Date.now()
+}
+
+function promptReopenTask(task) {
+  openTaskMenuId.value = null
+  if (!task) {
+    return
+  }
+  reopenTaskId.value = task.id
+  reopenDueDate.value = getNowDateTimeLocal()
+  reopenModalOpen.value = true
+}
+
+function promptMoveTask(task) {
+  openTaskMenuId.value = null
+  if (!task) {
+    return
+  }
+  const options = props.lists.filter((item) => String(item.id) !== String(task.list_id))
+  if (!options.length) {
+    return
+  }
+  moveTaskId.value = task.id
+  moveTargetListId.value = String(options[0].id)
+  moveModalOpen.value = true
+}
+
 function toggleOverdueCleanup(task) {
   openTaskMenuId.value = null
   if (!task || task.status === 'completed') {
@@ -916,6 +970,18 @@ function closePostponeModal() {
   postponeDueDate.value = ''
 }
 
+function closeReopenModal() {
+  reopenModalOpen.value = false
+  reopenTaskId.value = null
+  reopenDueDate.value = ''
+}
+
+function closeMoveModal() {
+  moveModalOpen.value = false
+  moveTaskId.value = null
+  moveTargetListId.value = ''
+}
+
 function submitPostponeTask() {
   if (!postponeTaskId.value || !postponeDueDate.value) {
     return
@@ -924,13 +990,29 @@ function submitPostponeTask() {
   closePostponeModal()
 }
 
+function submitMoveTask() {
+  if (!moveTaskId.value || !moveTargetListId.value) {
+    return
+  }
+  emit('move-task', moveTaskId.value, moveTargetListId.value)
+  closeMoveModal()
+}
+
 function isCompletingTask(taskId) {
   return completingTaskIds.value.includes(String(taskId))
 }
 
 function handleToggleTask(task) {
   openTaskMenuId.value = null
-  if (!task || task.status === 'completed') {
+  if (!task) {
+    emit('toggle-task', task)
+    return
+  }
+  if (task.status === 'completed') {
+    if (requiresReopenDueDate(task)) {
+      promptReopenTask(task)
+      return
+    }
     emit('toggle-task', task)
     return
   }
@@ -945,6 +1027,24 @@ function handleToggleTask(task) {
     emit('toggle-task', task)
     completingTaskIds.value = completingTaskIds.value.filter((item) => item !== taskId)
   }, 420)
+}
+
+function submitReopenTask() {
+  if (!reopenTaskId.value || !reopenDueDate.value) {
+    return
+  }
+  const selectedDueAt = new Date(reopenDueDate.value)
+  if (Number.isNaN(selectedDueAt.getTime()) || selectedDueAt.getTime() < Date.now()) {
+    window.alert('新的截止时间不能早于当前时间')
+    return
+  }
+  const task = props.allTasks.find((item) => String(item.id) === String(reopenTaskId.value))
+  if (!task) {
+    closeReopenModal()
+    return
+  }
+  emit('toggle-task', task, { dueDate: reopenDueDate.value })
+  closeReopenModal()
 }
 
 function buildDetailPayload() {
@@ -1457,6 +1557,9 @@ onBeforeUnmount(() => {
                   <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
                     延期任务
                   </button>
+                  <button v-if="!showCompleted && lists.length > 1" type="button" @click="promptMoveTask(task)">
+                    移动任务
+                  </button>
                   <button v-if="!showCompleted" type="button" @click="toggleOverdueCleanup(task)">
                     {{ task.auto_complete_on_overdue ? '关闭过期清理' : '开启过期清理' }}
                   </button>
@@ -1679,6 +1782,14 @@ onBeforeUnmount(() => {
             >
               ↗ 延期
             </button>
+            <button
+              v-if="selectedTask.status !== 'completed' && lists.length > 1"
+              type="button"
+              class="status-chip"
+              @click="promptMoveTask(selectedTask)"
+            >
+              ⇄ 移动
+            </button>
           </div>
         </div>
 
@@ -1723,16 +1834,16 @@ onBeforeUnmount(() => {
               <span>{{ detailForm.auto_complete_on_overdue ? '过期自动完成' : '关闭' }}</span>
             </label>
           </div>
-          <div class="detail-time-row">
+          <div class="detail-time-row detail-time-row-top">
             <span class="time-icon">⏰</span>
             <span class="time-label">提醒</span>
             <div class="inline-reminder-editor">
-              <div class="reminder-topline">
-                <label class="inline-check">
-                  <input v-model="detailForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(detailForm)" />
-                  <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
-                </label>
-                <div v-if="detailForm.notify_enabled" class="notify-multi-select">
+              <label class="inline-check reminder-toggle-row">
+                <input v-model="detailForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(detailForm)" />
+                <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
+              </label>
+              <template v-if="detailForm.notify_enabled">
+                <div class="notify-multi-select reminder-select-row">
                   <button type="button" class="notify-select-trigger" @click="toggleNotifyDropdown('detail')">
                     {{ getNotifySummary(detailForm) }}
                   </button>
@@ -1750,8 +1861,6 @@ onBeforeUnmount(() => {
                     </button>
                   </div>
                 </div>
-              </div>
-              <template v-if="detailForm.notify_enabled">
                 <div class="reminder-offset-row">
                   <input
                     v-model="detailForm.notify_offset_minutes"
@@ -2000,6 +2109,50 @@ onBeforeUnmount(() => {
         <div class="modal-actions">
           <button type="button" class="ghost-button" @click="closePostponeModal">取消</button>
           <button type="button" class="primary-button" :disabled="!postponeDueDate" @click="submitPostponeTask">确认延期</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="reopenModalOpen" class="modal-mask" @click.self="closeReopenModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>重开任务</h2>
+          <button type="button" class="ghost-button compact" @click="closeReopenModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <p class="settings-inline-note">该任务开启了过期自动清理，请先设置新的截止时间再重开，避免被立即再次清理。</p>
+          <label class="field-block full">
+            <span>新的截止时间</span>
+            <input v-model="reopenDueDate" type="datetime-local" step="60" :min="getNowDateTimeLocal()" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeReopenModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!reopenDueDate" @click="submitReopenTask">确认重开</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="moveModalOpen" class="modal-mask" @click.self="closeMoveModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>移动任务</h2>
+          <button type="button" class="ghost-button compact" @click="closeMoveModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>目标清单</span>
+            <select v-model="moveTargetListId">
+              <option value="" disabled>请选择清单</option>
+              <option v-for="list in moveTaskOptions" :key="list.id" :value="String(list.id)">
+                {{ list.name }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeMoveModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!moveTargetListId" @click="submitMoveTask">确认移动</button>
         </div>
       </div>
     </div>

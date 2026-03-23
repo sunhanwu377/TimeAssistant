@@ -22,10 +22,20 @@ class Config(object):
     TESTING = False
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
     APP_TIMEZONE = os.getenv("TZ", "Asia/Shanghai")
+    APP_BASE_URL = os.getenv("APP_BASE_URL", "http://localhost:5001")
     LOG_DIR = os.getenv("LOG_DIR", os.path.join(BASE_DIR, "instance", "logs"))
     LOG_FILE_NAME = os.getenv("LOG_FILE_NAME", "time_assistant.log")
     LOG_MAX_BYTES = int(os.getenv("LOG_MAX_BYTES", str(5 * 1024 * 1024)))
     LOG_BACKUP_COUNT = int(os.getenv("LOG_BACKUP_COUNT", "5"))
+    PASSWORD_RESET_TOKEN_EXPIRES_IN = int(
+        os.getenv("PASSWORD_RESET_TOKEN_EXPIRES_IN", "1800")
+    )
+    AUTH_EMAIL_HOST = os.getenv("AUTH_EMAIL_HOST", "")
+    AUTH_EMAIL_PORT = int(os.getenv("AUTH_EMAIL_PORT", "587"))
+    AUTH_EMAIL_USERNAME = os.getenv("AUTH_EMAIL_USERNAME", "")
+    AUTH_EMAIL_PASSWORD = os.getenv("AUTH_EMAIL_PASSWORD", "")
+    AUTH_EMAIL_SENDER = os.getenv("AUTH_EMAIL_SENDER", "")
+    AUTH_EMAIL_USE_TLS = os.getenv("AUTH_EMAIL_USE_TLS", "true").lower() == "true"
     ENABLE_SCHEDULER = os.getenv("ENABLE_SCHEDULER", "true").lower() == "true"
     CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS",
                                      "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080")
