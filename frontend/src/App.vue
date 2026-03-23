@@ -884,6 +884,7 @@ onMounted(async () => {
   <TasksPage
     v-else
     :user="auth.user"
+    :token="auth.token"
     :list-groups="listGroups"
     :lists="lists"
     :tasks="tasks"

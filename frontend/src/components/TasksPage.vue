@@ -2,11 +2,26 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import BrandLogo from './BrandLogo.vue'
+import {
+  addDaysToDateTime,
+  addMinutesToDateTime,
+  buildWallClockDate,
+  formatWallClockDate,
+  getDayOffset,
+  getTaskRangeForDay,
+  parseDateParts,
+} from '../utils/calendarDateTime.js'
+
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
 const props = defineProps({
   user: {
     type: Object,
     default: null,
+  },
+  token: {
+    type: String,
+    default: '',
   },
   listGroups: {
     type: Array,
@@ -116,6 +131,38 @@ const listCreateGroupId = ref(null)
 const listMoveModalOpen = ref(false)
 const listMoveTargetId = ref('')
 const listMoveSourceId = ref(null)
+const calendarLoading = ref(false)
+const calendarData = ref(null)
+const draggedCalendarTask = ref(null)
+const suppressTaskOpenUntil = ref(0)
+const timeAxisDrag = reactive({
+  active: false,
+  hasMoved: false,
+  mode: 'move',
+  taskId: null,
+  dayKey: '',
+  sourceDayKey: '',
+  pointerId: null,
+  pendingTaskId: null,
+  pendingDayKey: '',
+  pendingMode: 'move',
+  startY: 0,
+  startX: 0,
+  originalTop: 0,
+  currentTop: 0,
+  height: 0,
+  currentHeight: 0,
+  width: '100%',
+  left: '0px',
+  minuteOffset: 0,
+  edgeMinuteOffset: 0,
+})
+const calendarTaskModalOpen = ref(false)
+const calendarTaskForm = reactive({
+  title: '',
+  start_at: '',
+  due_date: '',
+})
 const renameModalOpen = ref(false)
 const renameModalTitle = ref('')
 const renameModalValue = ref('')
@@ -366,10 +413,11 @@ function formatDate(dateText) {
 }
 
 function formatDateLabel(value) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) {
+  const parts = parseDateParts(value)
+  if (!parts) {
     return value
   }
+  const date = new Date(parts.year, parts.month - 1, parts.day)
   return date.toLocaleDateString('zh-CN', {
     month: 'numeric',
     day: 'numeric',
@@ -389,7 +437,10 @@ function getDisplayListName(list) {
 }
 
 function formatMonthLabel(value) {
-  const date = new Date(value)
+  const parts = parseDateParts(value)
+  const date = parts
+    ? new Date(parts.year, parts.month - 1, parts.day || 1)
+    : new Date(value)
   return date.toLocaleDateString('zh-CN', {
     year: 'numeric',
     month: 'long',
@@ -400,16 +451,11 @@ function formatDateTimeShort(dateText) {
   if (!dateText) {
     return ''
   }
-  const date = new Date(dateText)
-  if (Number.isNaN(date.getTime())) {
+  const parts = parseDateParts(dateText)
+  if (!parts) {
     return formatDate(dateText)
   }
-  return date.toLocaleString('zh-CN', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return `${parts.month}/${parts.day} ${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
 }
 
 function toDateTimeLocal(dateText) {
@@ -422,7 +468,23 @@ function toDateTimeLocal(dateText) {
 function getNowDateTimeLocal() {
   const now = new Date()
   now.setSeconds(0, 0)
-  return toDateTimeLocal(now.toISOString())
+  return [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-') + `T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+function toCalendarDateTime(dateKey, hours = 9, minutes = 0) {
+  return `${dateKey}T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+function getCalendarPixelsPerMinute() {
+  return 56 / 60
+}
+
+function getCalendarSnapMinutes() {
+  return 5
 }
 
 function toDateKey(date) {
@@ -776,6 +838,11 @@ const selectedScopeHint = computed(() => {
   return ''
 })
 
+const showTaskListNameInRows = computed(() => {
+  return currentView.value === 'list'
+    && !props.selectedListId
+})
+
 const canCreateTaskInCurrentContext = computed(() => {
   return currentView.value === 'list'
     && !props.showCompleted
@@ -792,6 +859,19 @@ const showEmptyGroupState = computed(() => {
     && !props.tasks.length
 })
 
+const calendarUsesBackend = computed(() => ['month', 'week'].includes(calendarMode.value))
+
+const groupScopedListIds = computed(() => {
+  if (!props.selectedGroupId) {
+    return null
+  }
+  return new Set(
+    props.lists
+      .filter((item) => String(item.group_id) === String(props.selectedGroupId))
+      .map((item) => String(item.id)),
+  )
+})
+
 const scheduledTasks = computed(() => {
   return activeTasks.value
     .filter((task) => Boolean(getTaskCalendarSource(task)))
@@ -802,7 +882,47 @@ const scheduledTasks = computed(() => {
     .sort((a, b) => String(getTaskCalendarSource(a)).localeCompare(String(getTaskCalendarSource(b))))
 })
 
-const unscheduledTasks = computed(() => activeTasks.value.filter((task) => !getTaskCalendarSource(task)))
+const backendCalendarDays = computed(() => {
+  if (!calendarData.value?.days) {
+    return []
+  }
+  const listIdSet = groupScopedListIds.value
+  return calendarData.value.days.map((day) => {
+    const parts = parseDateParts(day.date)
+    const date = parts ? new Date(parts.year, parts.month - 1, parts.day) : new Date(`${day.date}T00:00:00`)
+    return {
+      key: day.date,
+      date,
+      tasks: (day.tasks || []).filter((task) => {
+        if (task.status === 'completed') {
+          return false
+        }
+        if (!listIdSet) {
+          return true
+        }
+        return listIdSet.has(String(task.list_id))
+      }),
+      isCurrentMonth: date.getMonth() === calendarAnchor.value.getMonth(),
+      isToday: day.date === toDateKey(new Date()),
+    }
+  })
+})
+
+const unscheduledTasks = computed(() => {
+  if (calendarUsesBackend.value && calendarData.value?.unscheduled_tasks) {
+    const listIdSet = groupScopedListIds.value
+    return calendarData.value.unscheduled_tasks.filter((task) => {
+      if (task.status === 'completed') {
+        return false
+      }
+      if (!listIdSet) {
+        return true
+      }
+      return listIdSet.has(String(task.list_id))
+    })
+  }
+  return activeTasks.value.filter((task) => !getTaskCalendarSource(task))
+})
 
 const calendarHeaderLabel = computed(() => {
   if (calendarMode.value === 'month') {
@@ -824,6 +944,9 @@ const calendarHeaderLabel = computed(() => {
 })
 
 const visibleCalendarDays = computed(() => {
+  if (calendarUsesBackend.value) {
+    return backendCalendarDays.value
+  }
   if (calendarMode.value === 'log') {
     return []
   }
@@ -857,6 +980,46 @@ const visibleCalendarDays = computed(() => {
   })
 })
 
+const isTimeAxisCalendar = computed(() => ['week', 'three-day', 'day'].includes(calendarMode.value))
+
+const calendarTimeSlots = computed(() => {
+  return Array.from({ length: 24 }, (_, hour) => ({
+    key: `slot-${hour}`,
+    hour,
+    label: `${String(hour).padStart(2, '0')}:00`,
+  }))
+})
+
+const timeAxisDays = computed(() => {
+  return visibleCalendarDays.value.map((day) => {
+    const layouts = buildTimeAxisTaskLayouts(day.tasks || [], day.key)
+      .filter((layout) => !(timeAxisDrag.active && String(layout.task.id) === String(timeAxisDrag.taskId)))
+      .map((layout) => ({
+        ...layout,
+        isDragging: false,
+      }))
+
+    if (timeAxisDrag.active && day.key === timeAxisDrag.dayKey) {
+      const task = props.allTasks.find((item) => String(item.id) === String(timeAxisDrag.taskId))
+      if (task) {
+        layouts.push({
+          task,
+          top: timeAxisDrag.currentTop,
+          height: timeAxisDrag.currentHeight,
+          left: timeAxisDrag.left,
+          width: timeAxisDrag.width,
+          isDragging: true,
+        })
+      }
+    }
+
+    return {
+      ...day,
+      layouts,
+    }
+  })
+})
+
 const logGroups = computed(() => {
   const groups = new Map()
   for (const task of [...scheduledTasks.value].sort((a, b) => String(getTaskCalendarSource(b)).localeCompare(String(getTaskCalendarSource(a))))) {
@@ -869,6 +1032,452 @@ const logGroups = computed(() => {
   return Array.from(groups.entries()).map(([date, items]) => ({ date, items }))
 })
 
+async function requestCalendarView() {
+  if (!props.token || currentView.value !== 'calendar' || !calendarUsesBackend.value) {
+    return
+  }
+  calendarLoading.value = true
+  try {
+    const params = new URLSearchParams({
+      view: calendarMode.value,
+      date: toDateKey(calendarAnchor.value),
+      include_unscheduled: 'true',
+    })
+    if (props.selectedListId) {
+      params.set('list_id', props.selectedListId)
+    }
+    if (props.selectedTag) {
+      params.set('tag', props.selectedTag)
+    }
+    const response = await fetch(`${apiBase}/api/tasks/calendar?${params.toString()}`, {
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+      },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || 'Calendar request failed')
+    }
+    calendarData.value = data
+  } catch (error) {
+    calendarData.value = null
+  } finally {
+    calendarLoading.value = false
+  }
+}
+
+function openCalendarTaskModal(dayKey) {
+  if (!props.selectedListId || isTaskOpenSuppressed()) {
+    return
+  }
+  calendarTaskForm.title = ''
+  calendarTaskForm.start_at = toCalendarDateTime(dayKey, 9, 0)
+  calendarTaskForm.due_date = toCalendarDateTime(dayKey, 10, 0)
+  calendarTaskModalOpen.value = true
+}
+
+function closeCalendarTaskModal() {
+  calendarTaskModalOpen.value = false
+  calendarTaskForm.title = ''
+  calendarTaskForm.start_at = ''
+  calendarTaskForm.due_date = ''
+}
+
+function submitCalendarTask() {
+  const title = String(calendarTaskForm.title || '').trim()
+  if (!title || !props.selectedListId) {
+    return
+  }
+  emit('create-advanced-task', {
+    title,
+    description: null,
+    priority: 'medium',
+    start_at: calendarTaskForm.start_at || null,
+    due_date: calendarTaskForm.due_date || null,
+  })
+  closeCalendarTaskModal()
+}
+
+function onCalendarTaskDragStart(task, event) {
+  suppressTaskOpenUntil.value = Date.now() + 300
+  draggedCalendarTask.value = task
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', String(task.id))
+}
+
+function onCalendarTaskDragEnd() {
+  suppressTaskOpenUntil.value = Date.now() + 300
+  draggedCalendarTask.value = null
+}
+
+function onCalendarDayDragOver(event) {
+  event.preventDefault()
+}
+
+function getTimeAxisDayKeyFromPointer(event) {
+  const hovered = document.elementFromPoint(event.clientX, event.clientY)
+  const dayElement = hovered?.closest?.('[data-time-axis-day-key]')
+  return dayElement?.dataset?.timeAxisDayKey || ''
+}
+
+function toCalendarDateTimeByMinutes(dayKey, totalMinutes) {
+  const safeMinutes = Math.max(0, Math.min((24 * 60) - getCalendarSnapMinutes(), totalMinutes))
+  const hours = Math.floor(safeMinutes / 60)
+  const minutes = safeMinutes % 60
+  return toCalendarDateTime(dayKey, hours, minutes)
+}
+
+function buildTimeAxisTaskLayouts(tasks, dayKey) {
+  const candidates = tasks
+    .map((task) => {
+      const range = getTaskRangeForDay(task, dayKey)
+      if (!range) {
+        return null
+      }
+      return { task, ...range }
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.startMinutes - b.startMinutes || a.endMinutes - b.endMinutes)
+
+  const lanes = []
+  for (const item of candidates) {
+    let laneIndex = 0
+    while (laneIndex < lanes.length && item.startMinutes < lanes[laneIndex]) {
+      laneIndex += 1
+    }
+    lanes[laneIndex] = item.endMinutes
+    item.laneIndex = laneIndex
+  }
+
+  const laneCount = Math.max(1, lanes.length)
+  return candidates.map((item) => {
+    const top = (item.startMinutes / 60) * 56
+    const height = Math.max(28, ((item.endMinutes - item.startMinutes) / 60) * 56)
+    const width = `calc(${100 / laneCount}% - 6px)`
+    const left = `calc(${(100 / laneCount) * item.laneIndex}% + 3px)`
+    return {
+      task: item.task,
+      top,
+      height,
+      left,
+      width,
+    }
+  })
+}
+
+function onCalendarDayDrop(dayKey, event) {
+  event.preventDefault()
+  const task = draggedCalendarTask.value
+  suppressTaskOpenUntil.value = Date.now() + 300
+  draggedCalendarTask.value = null
+  if (!task) {
+    return
+  }
+  const sourceText = task.start_at || task.due_date
+  if (!sourceText) {
+    return
+  }
+  const sourceDate = buildWallClockDate(parseDateParts(sourceText))
+  const targetDate = buildWallClockDate(parseDateParts(`${dayKey}T00:00:00`))
+  if (!sourceDate || !targetDate || Number.isNaN(sourceDate.getTime()) || Number.isNaN(targetDate.getTime())) {
+    return
+  }
+  const sourceDay = new Date(Date.UTC(
+    sourceDate.getUTCFullYear(),
+    sourceDate.getUTCMonth(),
+    sourceDate.getUTCDate(),
+  ))
+  const offsetDays = Math.round((targetDate.getTime() - sourceDay.getTime()) / 86400000)
+  if (!offsetDays) {
+    return
+  }
+  emit('update-task', task.id, {
+    start_at: addDaysToDateTime(task.start_at, offsetDays),
+    due_date: addDaysToDateTime(task.due_date, offsetDays),
+    reminder_at: addDaysToDateTime(task.reminder_at, offsetDays),
+  })
+}
+
+function stopTimeAxisTaskDrag() {
+  timeAxisDrag.active = false
+  timeAxisDrag.hasMoved = false
+  timeAxisDrag.mode = 'move'
+  timeAxisDrag.taskId = null
+  timeAxisDrag.dayKey = ''
+  timeAxisDrag.sourceDayKey = ''
+  timeAxisDrag.pointerId = null
+  timeAxisDrag.pendingTaskId = null
+  timeAxisDrag.pendingDayKey = ''
+  timeAxisDrag.pendingMode = 'move'
+  timeAxisDrag.startY = 0
+  timeAxisDrag.startX = 0
+  timeAxisDrag.originalTop = 0
+  timeAxisDrag.currentTop = 0
+  timeAxisDrag.height = 0
+  timeAxisDrag.currentHeight = 0
+  timeAxisDrag.width = '100%'
+  timeAxisDrag.left = '0px'
+  timeAxisDrag.minuteOffset = 0
+  timeAxisDrag.edgeMinuteOffset = 0
+  window.removeEventListener('pointermove', onTimeAxisTaskDragMove)
+  window.removeEventListener('pointerup', onTimeAxisTaskDragEnd)
+  window.removeEventListener('pointercancel', onTimeAxisTaskDragEnd)
+}
+
+function onTimeAxisTaskDragMove(event) {
+  if (!timeAxisDrag.pendingTaskId && !timeAxisDrag.active) {
+    return
+  }
+  if (!timeAxisDrag.active) {
+    const deltaY = Math.abs(event.clientY - timeAxisDrag.startY)
+    const deltaX = Math.abs(event.clientX - timeAxisDrag.startX)
+    if (Math.max(deltaY, deltaX) < 4) {
+      return
+    }
+    timeAxisDrag.active = true
+    timeAxisDrag.hasMoved = true
+    timeAxisDrag.mode = timeAxisDrag.pendingMode
+    timeAxisDrag.taskId = timeAxisDrag.pendingTaskId
+    timeAxisDrag.sourceDayKey = timeAxisDrag.pendingDayKey
+    timeAxisDrag.dayKey = timeAxisDrag.pendingDayKey
+    suppressTaskOpenUntil.value = Date.now() + 300
+  }
+  const pixelsPerMinute = getCalendarPixelsPerMinute()
+  const snapMinutes = getCalendarSnapMinutes()
+  const snapPx = pixelsPerMinute * snapMinutes
+  const minHeight = snapPx
+  const dayHeight = 24 * 56
+
+  if (timeAxisDrag.mode === 'resize-start') {
+    const maxTop = (timeAxisDrag.originalTop + timeAxisDrag.height) - minHeight
+    const rawTop = timeAxisDrag.originalTop + (event.clientY - timeAxisDrag.startY)
+    const snappedTop = Math.round(rawTop / snapPx) * snapPx
+    const clampedTop = Math.max(0, Math.min(maxTop, snappedTop))
+    timeAxisDrag.currentTop = clampedTop
+    timeAxisDrag.currentHeight = (timeAxisDrag.originalTop + timeAxisDrag.height) - clampedTop
+    timeAxisDrag.minuteOffset = Math.round((clampedTop - timeAxisDrag.originalTop) / pixelsPerMinute)
+    timeAxisDrag.edgeMinuteOffset = 0
+    return
+  }
+
+  if (timeAxisDrag.mode === 'resize-end') {
+    const maxHeight = dayHeight - timeAxisDrag.originalTop
+    const rawHeight = timeAxisDrag.height + (event.clientY - timeAxisDrag.startY)
+    const snappedHeight = Math.round(rawHeight / snapPx) * snapPx
+    const clampedHeight = Math.max(minHeight, Math.min(maxHeight, snappedHeight))
+    timeAxisDrag.currentTop = timeAxisDrag.originalTop
+    timeAxisDrag.currentHeight = clampedHeight
+    timeAxisDrag.minuteOffset = 0
+    timeAxisDrag.edgeMinuteOffset = Math.round((clampedHeight - timeAxisDrag.height) / pixelsPerMinute)
+    return
+  }
+
+  const hoveredDayKey = getTimeAxisDayKeyFromPointer(event)
+  if (hoveredDayKey) {
+    timeAxisDrag.dayKey = hoveredDayKey
+  }
+  const maxTop = dayHeight - timeAxisDrag.height
+  const rawTop = timeAxisDrag.originalTop + (event.clientY - timeAxisDrag.startY)
+  const snappedTop = Math.round(rawTop / snapPx) * snapPx
+  const clampedTop = Math.max(0, Math.min(maxTop, snappedTop))
+  timeAxisDrag.currentTop = clampedTop
+  timeAxisDrag.currentHeight = timeAxisDrag.height
+  timeAxisDrag.minuteOffset = Math.round((clampedTop - timeAxisDrag.originalTop) / pixelsPerMinute)
+  timeAxisDrag.edgeMinuteOffset = 0
+}
+
+function onTimeAxisTaskDragEnd() {
+  if (!timeAxisDrag.pendingTaskId && !timeAxisDrag.active) {
+    return
+  }
+  if (!timeAxisDrag.active) {
+    const taskId = timeAxisDrag.pendingTaskId
+    stopTimeAxisTaskDrag()
+    if (taskId) {
+      emit('select-task', taskId)
+    }
+    return
+  }
+  const taskId = timeAxisDrag.taskId
+  const dragMode = timeAxisDrag.mode
+  const minuteOffset = timeAxisDrag.minuteOffset
+  const edgeMinuteOffset = timeAxisDrag.edgeMinuteOffset
+  const finalTop = timeAxisDrag.currentTop
+  const finalHeight = timeAxisDrag.currentHeight
+  const dragDayKey = timeAxisDrag.dayKey
+  const sourceDayKey = timeAxisDrag.sourceDayKey
+  suppressTaskOpenUntil.value = Date.now() + 300
+  stopTimeAxisTaskDrag()
+  if (!taskId) {
+    return
+  }
+  const task = props.allTasks.find((item) => String(item.id) === String(taskId))
+  if (!task) {
+    return
+  }
+  if (dragMode === 'resize-start' || dragMode === 'resize-end') {
+    const pixelsPerMinute = getCalendarPixelsPerMinute()
+    const startMinutes = Math.round(finalTop / pixelsPerMinute)
+    const endMinutes = Math.max(startMinutes + getCalendarSnapMinutes(), Math.round((finalTop + finalHeight) / pixelsPerMinute))
+    const nextStartAt = toCalendarDateTimeByMinutes(dragDayKey, startMinutes)
+    const nextDueDate = toCalendarDateTimeByMinutes(dragDayKey, endMinutes)
+    const payload = {
+      start_at: nextStartAt,
+      due_date: nextDueDate,
+    }
+    if (dragMode === 'resize-start' && task.reminder_at) {
+      payload.reminder_at = addMinutesToDateTime(task.reminder_at, minuteOffset)
+    }
+    emit('update-task', task.id, payload)
+    return
+  }
+  if (!minuteOffset && !edgeMinuteOffset) {
+    const dayOffset = getDayOffset(sourceDayKey, dragDayKey)
+    if (!dayOffset) {
+      return
+    }
+  }
+  const dayOffset = getDayOffset(sourceDayKey, dragDayKey)
+  emit('update-task', task.id, {
+    start_at: addMinutesToDateTime(addDaysToDateTime(task.start_at, dayOffset), minuteOffset),
+    due_date: addMinutesToDateTime(addDaysToDateTime(task.due_date, dayOffset), minuteOffset),
+    reminder_at: addMinutesToDateTime(addDaysToDateTime(task.reminder_at, dayOffset), minuteOffset),
+  })
+}
+
+function startTimeAxisTaskDrag(layout, dayKey, event, mode = 'move') {
+  if (event.button !== 0) {
+    return
+  }
+  timeAxisDrag.active = false
+  timeAxisDrag.hasMoved = false
+  timeAxisDrag.mode = 'move'
+  timeAxisDrag.taskId = null
+  timeAxisDrag.dayKey = ''
+  timeAxisDrag.pointerId = event.pointerId
+  timeAxisDrag.pendingTaskId = layout.task.id
+  timeAxisDrag.pendingDayKey = dayKey
+  timeAxisDrag.pendingMode = mode
+  timeAxisDrag.startY = event.clientY
+  timeAxisDrag.startX = event.clientX
+  timeAxisDrag.originalTop = layout.top
+  timeAxisDrag.currentTop = layout.top
+  timeAxisDrag.height = layout.height
+  timeAxisDrag.currentHeight = layout.height
+  timeAxisDrag.width = layout.width
+  timeAxisDrag.left = layout.left
+  timeAxisDrag.minuteOffset = 0
+  timeAxisDrag.edgeMinuteOffset = 0
+  window.addEventListener('pointermove', onTimeAxisTaskDragMove)
+  window.addEventListener('pointerup', onTimeAxisTaskDragEnd)
+  window.addEventListener('pointercancel', onTimeAxisTaskDragEnd)
+}
+
+function isTaskOpenSuppressed() {
+  return Date.now() < suppressTaskOpenUntil.value
+}
+
+function openTaskFromCalendar(taskId) {
+  if (!taskId || isTaskOpenSuppressed()) {
+    return
+  }
+  emit('select-task', taskId)
+}
+
+function formatCalendarDragTime(top) {
+  const totalMinutes = Math.max(0, Math.round(top / getCalendarPixelsPerMinute()))
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
+function getTimeAxisTaskDensity(layout) {
+  if ((layout.height || 0) < 44) {
+    return 'compact'
+  }
+  if ((layout.height || 0) < 72) {
+    return 'medium'
+  }
+  return 'full'
+}
+
+function getTimeAxisTaskTimeLabel(task, density) {
+  const startText = task.start_at ? formatDateTimeShort(task.start_at) : ''
+  const dueText = task.due_date ? formatDateTimeShort(task.due_date) : ''
+  if (density === 'compact') {
+    return ''
+  }
+  if (density === 'medium') {
+    return startText || dueText
+  }
+  if (startText && dueText) {
+    return `${startText} - ${dueText}`
+  }
+  return startText || dueText
+}
+
+function getTimeAxisTaskExtraMeta(task, density) {
+  if (density !== 'full' || !task) {
+    return []
+  }
+  const meta = []
+  if (task.priority) {
+    meta.push({
+      type: 'priority',
+      label: getPriorityMeta(task.priority).label,
+    })
+  }
+  const list = props.lists.find((item) => String(item.id) === String(task.list_id))
+  if (list) {
+    meta.push({
+      type: 'list',
+      label: getDisplayListName(list),
+    })
+  }
+  if (task.notify_enabled || task.reminder_at) {
+    meta.push({
+      type: 'reminder',
+      label: formatReminderSummary(task),
+    })
+  }
+  if (task.recurrence_rule) {
+    meta.push({
+      type: 'repeat',
+      label: getRecurrenceLabel(task.recurrence_rule),
+    })
+  }
+  const taskTags = uniqueTags(task.tags).slice(0, 2)
+  for (const tag of taskTags) {
+    meta.push({
+      type: 'tag',
+      label: `#${tag}`,
+    })
+  }
+  return meta.slice(0, 6)
+}
+
+function getTimeAxisTaskDescription(task, density) {
+  if (density !== 'full') {
+    return ''
+  }
+  return String(task?.description || '').trim()
+}
+
+function getTimeAxisTaskMetaClass(item, task) {
+  if (!item?.type) {
+    return ''
+  }
+  if (item.type === 'priority') {
+    return `meta-priority-${toDisplayPriority(task?.priority)}`
+  }
+  return ''
+}
+
+function getTaskListName(task) {
+  const list = props.lists.find((item) => String(item.id) === String(task?.list_id))
+  return list ? getDisplayListName(list) : ''
+}
+
 watch(selectedTask, (task) => {
   if (detailAutoSave.timer) {
     window.clearTimeout(detailAutoSave.timer)
@@ -880,6 +1489,31 @@ watch(selectedTask, (task) => {
 watch(enabledNotifyProviderValues, () => {
   syncNotifyTargetsWithEnabledProviders()
 })
+
+watch(
+  () => [currentView.value, calendarMode.value],
+  () => {
+    if (timeAxisDrag.active) {
+      stopTimeAxisTaskDrag()
+    }
+  },
+)
+
+watch(
+  () => [
+    currentView.value,
+    calendarMode.value,
+    toDateKey(calendarAnchor.value),
+    props.selectedListId,
+    props.selectedGroupId,
+    props.selectedTag,
+    props.allTasks.map((item) => `${item.id}:${item.updated_at || ''}:${item.start_at || ''}:${item.due_date || ''}`).join('|'),
+  ],
+  () => {
+    requestCalendarView().catch(() => {})
+  },
+  { immediate: true },
+)
 
 watch(
   () => [
@@ -1438,6 +2072,9 @@ onBeforeUnmount(() => {
   if (detailAutoSave.feedbackTimer) {
     window.clearTimeout(detailAutoSave.feedbackTimer)
   }
+  if (timeAxisDrag.active) {
+    stopTimeAxisTaskDrag()
+  }
   stopResize()
 })
 </script>
@@ -1916,6 +2553,9 @@ onBeforeUnmount(() => {
                 <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
               </div>
               <div class="tick-meta">
+                <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge">
+                  {{ getTaskListName(task) }}
+                </span>
                 <span v-if="!showCompleted" class="meta-badge">
                   {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
                 </span>
@@ -2031,6 +2671,8 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <p v-if="calendarLoading && calendarUsesBackend" class="settings-inline-note">正在加载日历...</p>
+
         <template v-if="calendarMode === 'log'">
           <div v-if="logGroups.length" class="calendar-log">
             <section v-for="group in logGroups" :key="group.date" class="log-group">
@@ -2074,6 +2716,106 @@ onBeforeUnmount(() => {
 
         <template v-else>
           <div
+            v-if="isTimeAxisCalendar"
+            class="time-axis-shell"
+            :class="{
+              week: calendarMode === 'week',
+              three: calendarMode === 'three-day',
+              day: calendarMode === 'day',
+            }"
+          >
+            <div class="time-axis-column">
+              <div class="time-axis-head"></div>
+              <div class="time-axis-slots">
+                <div v-for="slot in calendarTimeSlots" :key="slot.key" class="time-axis-slot">
+                  <span>{{ slot.label }}</span>
+                </div>
+              </div>
+            </div>
+            <article
+              v-for="day in timeAxisDays"
+              :key="day.key"
+              class="time-axis-day"
+              :class="{ today: day.isToday }"
+              :data-time-axis-day-key="day.key"
+              @dragover="onCalendarDayDragOver"
+              @drop="onCalendarDayDrop(day.key, $event)"
+            >
+              <div class="calendar-day-head time-axis-day-head">
+                <strong>{{ formatDateLabel(day.key) }}</strong>
+                <div class="calendar-day-head-actions">
+                  <span>{{ day.tasks.length }}</span>
+                  <button
+                    v-if="selectedListId"
+                    type="button"
+                    class="calendar-day-add"
+                    @click="openCalendarTaskModal(day.key)"
+                  >
+                    ＋
+                  </button>
+                </div>
+              </div>
+              <div class="time-axis-grid">
+                <div v-for="slot in calendarTimeSlots" :key="`${day.key}-${slot.key}`" class="time-axis-grid-line"></div>
+                <div
+                  v-if="timeAxisDrag.active && day.key === timeAxisDrag.dayKey"
+                  class="time-axis-snap-line"
+                  :style="{ top: `${timeAxisDrag.currentTop}px` }"
+                >
+                  <span>{{ formatCalendarDragTime(timeAxisDrag.currentTop) }}</span>
+                </div>
+                <article
+                  v-for="layout in day.layouts"
+                  :key="`${day.key}-task-${layout.task.id}`"
+                  class="time-axis-task"
+                  :class="[
+                    { dragging: layout.isDragging },
+                    `density-${getTimeAxisTaskDensity(layout)}`,
+                  ]"
+                  :style="{
+                    top: `${layout.top}px`,
+                    height: `${layout.height}px`,
+                    left: layout.left,
+                    width: layout.width,
+                  }"
+                  @pointerdown.stop.prevent="startTimeAxisTaskDrag(layout, day.key, $event)"
+                >
+                  <span
+                    class="time-axis-task-handle top"
+                    @pointerdown.stop.prevent="startTimeAxisTaskDrag(layout, day.key, $event, 'resize-start')"
+                  ></span>
+                  <span class="time-axis-task-title">{{ layout.task.title }}</span>
+                  <small v-if="getTimeAxisTaskTimeLabel(layout.task, getTimeAxisTaskDensity(layout))">
+                    {{ getTimeAxisTaskTimeLabel(layout.task, getTimeAxisTaskDensity(layout)) }}
+                  </small>
+                  <div
+                    v-if="getTimeAxisTaskExtraMeta(layout.task, getTimeAxisTaskDensity(layout)).length"
+                    class="time-axis-task-meta"
+                  >
+                    <span
+                      v-for="item in getTimeAxisTaskExtraMeta(layout.task, getTimeAxisTaskDensity(layout))"
+                      :key="`${layout.task.id}-${item.type}-${item.label}`"
+                      :class="[`meta-${item.type}`, getTimeAxisTaskMetaClass(item, layout.task)]"
+                    >
+                      {{ item.label }}
+                    </span>
+                  </div>
+                  <p
+                    v-if="getTimeAxisTaskDescription(layout.task, getTimeAxisTaskDensity(layout))"
+                    class="time-axis-task-desc"
+                  >
+                    {{ getTimeAxisTaskDescription(layout.task, getTimeAxisTaskDensity(layout)) }}
+                  </p>
+                  <span
+                    class="time-axis-task-handle bottom"
+                    @pointerdown.stop.prevent="startTimeAxisTaskDrag(layout, day.key, $event, 'resize-end')"
+                  ></span>
+                </article>
+              </div>
+            </article>
+          </div>
+          <div
+            v-else
             class="calendar-grid"
             :class="{
               month: calendarMode === 'month',
@@ -2087,10 +2829,22 @@ onBeforeUnmount(() => {
               :key="day.key"
               class="calendar-day"
               :class="{ muted: !day.isCurrentMonth && calendarMode === 'month', today: day.isToday }"
+              @dragover="onCalendarDayDragOver"
+              @drop="onCalendarDayDrop(day.key, $event)"
             >
               <div class="calendar-day-head">
                 <strong>{{ formatDateLabel(day.key) }}</strong>
-                <span>{{ day.tasks.length }}</span>
+                <div class="calendar-day-head-actions">
+                  <span>{{ day.tasks.length }}</span>
+                  <button
+                    v-if="selectedListId"
+                    type="button"
+                    class="calendar-day-add"
+                    @click="openCalendarTaskModal(day.key)"
+                  >
+                    ＋
+                  </button>
+                </div>
               </div>
               <div v-if="day.tasks.length" class="calendar-day-list">
                 <button
@@ -2098,7 +2852,10 @@ onBeforeUnmount(() => {
                   :key="task.id"
                   type="button"
                   class="calendar-task"
-                  @click="emit('select-task', task.id)"
+                  draggable="true"
+                  @dragstart="onCalendarTaskDragStart(task, $event)"
+                  @dragend="onCalendarTaskDragEnd"
+                  @click="openTaskFromCalendar(task.id)"
                 >
                   <span>{{ task.title }}</span>
                   <small>{{ formatDateTimeShort(getTaskCalendarSource(task)) }}</small>
@@ -2523,6 +3280,33 @@ onBeforeUnmount(() => {
         <div class="modal-actions">
           <button type="button" class="ghost-button" @click="closeMoveListModal">取消</button>
           <button type="button" class="primary-button" :disabled="!listMoveTargetId" @click="submitMoveListToGroup">确认移动</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="calendarTaskModalOpen" class="modal-mask" @click.self="closeCalendarTaskModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>日历创建任务</h2>
+          <button type="button" class="ghost-button compact" @click="closeCalendarTaskModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>标题</span>
+            <input v-model="calendarTaskForm.title" type="text" placeholder="例如：项目评审" @keydown.enter.prevent="submitCalendarTask" />
+          </label>
+          <label class="field-block full">
+            <span>开始时间</span>
+            <input v-model="calendarTaskForm.start_at" type="datetime-local" />
+          </label>
+          <label class="field-block full">
+            <span>结束时间</span>
+            <input v-model="calendarTaskForm.due_date" type="datetime-local" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeCalendarTaskModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!calendarTaskForm.title.trim()" @click="submitCalendarTask">创建</button>
         </div>
       </div>
     </div>
