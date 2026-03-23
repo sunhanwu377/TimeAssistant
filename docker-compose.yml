@@ -10,7 +10,9 @@ services:
       SECRET_KEY: ${SECRET_KEY}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-86400}
       DATABASE_URL: sqlite:////app/instance/time_assistant.db
+      TZ: ${TZ:-Asia/Shanghai}
       ENABLE_SCHEDULER: "${ENABLE_SCHEDULER:-true}"
+      SCHEDULER_TIMEZONE: ${SCHEDULER_TIMEZONE:-Asia/Shanghai}
       SCHEDULER_NOTIFICATION_INTERVAL_SECONDS: ${SCHEDULER_NOTIFICATION_INTERVAL_SECONDS:-60}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5001,http://127.0.0.1:5001}
     volumes:

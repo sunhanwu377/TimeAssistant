@@ -1,3 +1,4 @@
+from app.common.time import serialize_datetime
 from app.extensions import db
 from app.models.mixins import TimestampMixin
 
@@ -33,7 +34,7 @@ class SubTask(TimestampMixin, db.Model):
             "status":
             self.status,
             "completed_at":
-            self.completed_at.isoformat() + "Z" if self.completed_at else None,
+            serialize_datetime(self.completed_at),
             "sort_order":
             self.sort_order,
             "user_id":
@@ -41,7 +42,7 @@ class SubTask(TimestampMixin, db.Model):
             "task_id":
             self.task_id,
             "created_at":
-            self.created_at.isoformat() + "Z",
+            serialize_datetime(self.created_at),
             "updated_at":
-            self.updated_at.isoformat() + "Z",
+            serialize_datetime(self.updated_at),
         }

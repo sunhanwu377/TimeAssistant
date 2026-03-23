@@ -1,5 +1,4 @@
-from datetime import datetime
-
+from app.common.time import utc_now
 from app.extensions import db
 from app.models import Task, User
 
@@ -9,7 +8,7 @@ TASK_STATUSES = ACTIVE_TASK_STATUSES + ("completed", )
 
 def derive_task_status(task, now=None):
     """Derive one non-completed task status from its schedule fields."""
-    now = now or datetime.now()
+    now = now or utc_now()
 
     if task.status == "completed":
         return "completed"
@@ -25,7 +24,7 @@ def derive_task_status(task, now=None):
 
 def refresh_task_status(task, now=None):
     """Refresh one task in-place and return whether the status changed."""
-    now = now or datetime.now()
+    now = now or utc_now()
     if task.status == "completed":
         return False
 
@@ -39,7 +38,7 @@ def refresh_task_status(task, now=None):
 
 def refresh_user_task_statuses(user_id, now=None):
     """Refresh all non-completed task statuses for one user."""
-    now = now or datetime.now()
+    now = now or utc_now()
     tasks = Task.query.filter(
         Task.user_id == user_id,
         Task.status != "completed",
@@ -58,7 +57,7 @@ def refresh_user_task_statuses(user_id, now=None):
 
 def refresh_all_task_statuses(now=None):
     """Refresh all non-completed task statuses for every user."""
-    now = now or datetime.now()
+    now = now or utc_now()
     changed_task_ids = []
     for user in User.query.all():
         changed_task_ids.extend(refresh_user_task_statuses(user.id, now=now))

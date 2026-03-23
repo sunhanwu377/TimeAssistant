@@ -2,7 +2,7 @@
 
 一个单仓库的时间管理应用：后端基于 Flask + SQLite，前端基于 Vue 3 + Vite。开发阶段前后端分离，Docker 部署阶段由单个 Flask 容器同时提供页面和 `/api/*` 接口。
 
-当前版本：`1.6.6`
+当前版本：`1.6.7`
 
 ## 项目概览
 
@@ -182,7 +182,7 @@ SECRET_KEY=local-dev-secret python run.py
 ```json
 {
   "status": "ok",
-  "version": "1.6.6"
+  "version": "1.6.7"
 }
 ```
 
@@ -191,6 +191,7 @@ SECRET_KEY=local-dev-secret python run.py
 ```bash
 cp .env.example .env
 # 填入强随机 SECRET_KEY 后执行
+# 默认容器时区为 UTC+8（Asia/Shanghai），可按需修改 TZ / SCHEDULER_TIMEZONE
 docker compose up --build -d
 ```
 
@@ -227,7 +228,8 @@ PYTHONPATH=. pytest -q
 - `JWT_EXPIRES_IN`：JWT 过期秒数，默认 86400。
 - `LOG_LEVEL`：日志级别，默认 INFO。
 - `ENABLE_SCHEDULER`：是否启用定时任务，默认 true。
-- `SCHEDULER_TIMEZONE`：定时任务时区，默认 UTC。
+- `TZ`：容器系统时区，默认 `Asia/Shanghai`（UTC+8）。
+- `SCHEDULER_TIMEZONE`：定时任务时区，默认 `Asia/Shanghai`。
 - `DATABASE_URL`：数据库连接串，未设置时使用内置 SQLite。
 - `HEALTH_EXPOSE_DETAIL`：是否在 `/health` 输出主机指标，默认 true。
 - `CORS_ALLOWED_ORIGINS`：允许访问后端 API 的前端来源列表。
@@ -247,7 +249,7 @@ PYTHONPATH=. pytest -q
 
 ## 版本规则
 
-项目版本格式采用 `major.minor.patch`，当前版本为 `1.6.6`。
+项目版本格式采用 `major.minor.patch`，当前版本为 `1.6.7`。
 
 - 每次提交代码前，先更新版本号
 - 变更较大时，版本号增加 `0.1.0`

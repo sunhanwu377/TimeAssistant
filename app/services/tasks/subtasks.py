@@ -1,5 +1,4 @@
-from datetime import datetime
-
+from app.common.time import utc_now
 from app.models import SubTask, Task
 
 
@@ -72,9 +71,7 @@ def apply_subtask_payload(user_id, subtask, payload, partial=True):
         subtask.title = payload["title"]
     if "status" in payload:
         subtask.status = payload["status"]
-        subtask.completed_at = (
-            datetime.utcnow() if subtask.status == "completed" else None
-        )
+        subtask.completed_at = utc_now() if subtask.status == "completed" else None
     if sort_order is not None:
         subtask.sort_order = sort_order
     elif not partial and not subtask.sort_order:

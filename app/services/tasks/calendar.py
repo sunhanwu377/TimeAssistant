@@ -1,5 +1,6 @@
 from datetime import datetime, time, timedelta
 
+from app.common.time import local_date, local_now, serialize_local_datetime
 from app.models import Task
 from app.services.tasks.query import build_task_search_query
 from app.services.tasks.service import normalize_priority
@@ -11,12 +12,12 @@ VALID_CALENDAR_VIEWS = ("week", "month")
 def parse_calendar_date(value, parse_iso_datetime):
     """Parse a calendar anchor date from `YYYY-MM-DD` or ISO datetime text."""
     if not value:
-        return datetime.utcnow().date()
+        return local_now().date()
 
     normalized = value.strip()
     try:
         if "T" in normalized:
-            return parse_iso_datetime(normalized).date()
+            return local_date(parse_iso_datetime(normalized))
         return datetime.strptime(normalized, "%Y-%m-%d").date()
     except ValueError:
         raise ValueError("Invalid date format, use YYYY-MM-DD or ISO 8601")
@@ -47,8 +48,8 @@ def get_calendar_range(view, anchor_date):
 
 def task_calendar_dates(task, range_start, range_end):
     """Expand one task into the calendar dates it should appear on."""
-    start_value = task.start_at.date() if task.start_at else None
-    due_value = task.due_date.date() if task.due_date else None
+    start_value = local_date(task.start_at) if task.start_at else None
+    due_value = local_date(task.due_date) if task.due_date else None
 
     if start_value and due_value:
         event_start = min(start_value, due_value)
@@ -77,7 +78,7 @@ def build_calendar_task_payload(task):
     """Return task data enriched for calendar rendering."""
     payload = task.to_dict()
     payload["calendar_date"] = (
-        (task.start_at or task.due_date).date().isoformat()
+        local_date(task.start_at or task.due_date).isoformat()
         if (task.start_at or task.due_date)
         else None
     )
@@ -87,7 +88,7 @@ def build_calendar_task_payload(task):
         if (
             task.start_at
             and task.due_date
-            and task.start_at.date() != task.due_date.date()
+            and local_date(task.start_at) != local_date(task.due_date)
         )
         else "single_day"
     )
@@ -167,13 +168,10 @@ def build_task_calendar_view(user_id, filters, parse_iso_datetime):
     return {
         "view": view,
         "anchor_date": anchor_date.isoformat(),
-        "range_start": datetime.combine(
-            range_start, time.min
-        ).isoformat() + "Z",
-        "range_end": datetime.combine(
-            range_end,
-            time.max.replace(microsecond=0),
-        ).isoformat() + "Z",
+        "range_start": serialize_local_datetime(datetime.combine(range_start, time.min)),
+        "range_end": serialize_local_datetime(
+            datetime.combine(range_end, time.max.replace(microsecond=0))
+        ),
         "days": days,
         "unscheduled_tasks": unscheduled_tasks,
         "summary": {

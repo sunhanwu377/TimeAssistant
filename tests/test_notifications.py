@@ -454,23 +454,6 @@ def test_process_due_notifications_uses_local_now_when_now_is_omitted(
         client, auth_headers, default_list, monkeypatch):
     sent = []
 
-    class FakeDateTime:
-        @staticmethod
-        def now():
-            return real_datetime.strptime(
-                "2026-03-30T08:58:00", "%Y-%m-%dT%H:%M:%S"
-            )
-
-        @staticmethod
-        def utcnow():
-            return real_datetime.strptime(
-                "2026-03-30T00:58:00", "%Y-%m-%dT%H:%M:%S"
-            )
-
-        @staticmethod
-        def strptime(*args, **kwargs):
-            return real_datetime.strptime(*args, **kwargs)
-
     def fake_send_notification(provider, task, config, notify_at):
         sent.append({
             "provider": provider,
@@ -478,7 +461,13 @@ def test_process_due_notifications_uses_local_now_when_now_is_omitted(
             "notify_at": notify_at.isoformat() + "Z",
         })
 
-    monkeypatch.setattr(notifications_module, "datetime", FakeDateTime)
+    monkeypatch.setattr(
+        notifications_module,
+        "utc_now",
+        lambda: real_datetime.strptime(
+            "2026-03-30T00:58:00", "%Y-%m-%dT%H:%M:%S"
+        ),
+    )
     monkeypatch.setattr(notifications_module, "send_notification",
                         fake_send_notification)
 

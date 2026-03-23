@@ -1,3 +1,4 @@
+from app.common.time import serialize_datetime
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app.extensions import db
@@ -52,5 +53,5 @@ class User(TimestampMixin, db.Model):
             "id": self.id,
             "username": self.username,
             "email": self.email,
-            "created_at": self.created_at.isoformat() + "Z",
+            "created_at": serialize_datetime(self.created_at),
         }
