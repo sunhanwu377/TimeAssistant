@@ -9,7 +9,7 @@ jobs:
   deploy:
     name: Build image and restart container
     runs-on:
-      - linux_amd64:host
+      - ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
