@@ -191,6 +191,7 @@ SECRET_KEY=local-dev-secret python run.py
 ```bash
 cp .env.example .env
 # 填入强随机 SECRET_KEY 后执行
+# 默认容器时区为 UTC+8（Asia/Shanghai），可按需修改 TZ / SCHEDULER_TIMEZONE
 docker compose up --build -d
 ```
 
@@ -227,7 +228,8 @@ PYTHONPATH=. pytest -q
 - `JWT_EXPIRES_IN`：JWT 过期秒数，默认 86400。
 - `LOG_LEVEL`：日志级别，默认 INFO。
 - `ENABLE_SCHEDULER`：是否启用定时任务，默认 true。
-- `SCHEDULER_TIMEZONE`：定时任务时区，默认 UTC。
+- `TZ`：容器系统时区，默认 `Asia/Shanghai`（UTC+8）。
+- `SCHEDULER_TIMEZONE`：定时任务时区，默认 `Asia/Shanghai`。
 - `DATABASE_URL`：数据库连接串，未设置时使用内置 SQLite。
 - `HEALTH_EXPOSE_DETAIL`：是否在 `/health` 输出主机指标，默认 true。
 - `CORS_ALLOWED_ORIGINS`：允许访问后端 API 的前端来源列表。
