@@ -1,0 +1,664 @@
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import AuthPage from './components/AuthPage.vue'
+import SettingsPage from './components/SettingsPage.vue'
+import TasksPage from './components/TasksPage.vue'
+
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
+const auth = reactive({
+  token: localStorage.getItem('time_assistant_token') || '',
+  user: JSON.parse(localStorage.getItem('time_assistant_user') || 'null'),
+})
+
+const loginForm = reactive({
+  email: '',
+  password: '',
+})
+
+const registerForm = reactive({
+  username: '',
+  email: '',
+  password: '',
+})
+
+const taskForm = reactive({
+  title: '',
+  description: '',
+  priority: 'medium',
+  tags: [],
+  start_at: '',
+  due_date: '',
+  reminder_at: '',
+  notify_enabled: false,
+  notify_offset_minutes: 30,
+  notify_channels: [],
+  recurrence_rule: '',
+  recurrence_interval: 1,
+  recurrence_end_at: '',
+})
+
+const ui = reactive({
+  loading: false,
+  authMode: 'login',
+  message: '',
+  error: '',
+  selectedListId: '',
+  selectedTag: '',
+  selectedTaskId: null,
+  page: 'tasks',
+  showCompleted: false,
+})
+
+const lists = ref([])
+const tasks = ref([])
+const allTasks = ref([])
+const tagCatalog = ref([])
+const notifyConfigs = ref([])
+const isAuthenticated = computed(() => Boolean(auth.token))
+
+function mergeTaskIntoCollection(collection, taskId, updater) {
+  return collection.map((item) => {
+    if (String(item.id) !== String(taskId)) {
+      return item
+    }
+    return updater(item)
+  })
+}
+
+function removeTaskFromCollection(collection, taskId) {
+  return collection.filter((item) => String(item.id) !== String(taskId))
+}
+
+function setMessage(message) {
+  ui.message = message
+  ui.error = ''
+}
+
+function setError(message) {
+  ui.error = message
+  ui.message = ''
+}
+
+function saveAuth(token, user) {
+  auth.token = token
+  auth.user = user
+  localStorage.setItem('time_assistant_token', token)
+  localStorage.setItem('time_assistant_user', JSON.stringify(user))
+}
+
+function clearAuth() {
+  auth.token = ''
+  auth.user = null
+  lists.value = []
+  tasks.value = []
+  allTasks.value = []
+  notifyConfigs.value = []
+  tagCatalog.value = []
+  ui.selectedListId = ''
+  ui.selectedTag = ''
+  ui.selectedTaskId = null
+  ui.showCompleted = false
+  ui.page = 'tasks'
+  localStorage.removeItem('time_assistant_token')
+  localStorage.removeItem('time_assistant_user')
+}
+
+async function request(path, options = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  }
+  if (auth.token) {
+    headers.Authorization = `Bearer ${auth.token}`
+  }
+
+  const response = await fetch(`${apiBase}${path}`, {
+    ...options,
+    headers,
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(data.message || 'Request failed')
+  }
+  return data
+}
+
+async function loadLists() {
+  const data = await request('/api/lists')
+  lists.value = data
+  if (!ui.selectedListId && !ui.selectedTag && !ui.showCompleted && data.length) {
+    const inbox = data.find((item) => String(item.name || '').trim().toLowerCase() === 'inbox')
+    ui.selectedListId = String((inbox || data[0]).id)
+  }
+}
+
+async function loadAllTasks() {
+  allTasks.value = await request('/api/tasks')
+}
+
+async function loadTagCatalog() {
+  tagCatalog.value = await request('/api/tags')
+}
+
+async function loadNotifyConfigs() {
+  notifyConfigs.value = await request('/api/notify-configs')
+}
+
+async function loadTasks() {
+  const params = new URLSearchParams()
+  if (ui.showCompleted) {
+    params.set('status', 'completed')
+  } else if (ui.selectedTag) {
+    params.set('tag', ui.selectedTag)
+  } else if (ui.selectedListId) {
+    params.set('list_id', ui.selectedListId)
+  }
+  const query = params.toString() ? `?${params.toString()}` : ''
+  const data = await request(`/api/tasks${query}`)
+  tasks.value = data
+  if (!data.find((item) => String(item.id) === String(ui.selectedTaskId))) {
+    ui.selectedTaskId = null
+  }
+}
+
+async function ensureStarterList() {
+  const currentLists = await request('/api/lists')
+  if (currentLists.length > 0) {
+    return
+  }
+  await request('/api/lists', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'Inbox',
+      description: '前端首次登录自动创建',
+    }),
+  })
+}
+
+async function hydrateApp() {
+  await Promise.all([loadLists(), loadNotifyConfigs(), loadTagCatalog()])
+  await loadAllTasks()
+  await loadTasks()
+}
+
+function getEnabledNotifyChannels() {
+  return notifyConfigs.value
+    .filter((item) => item?.enabled)
+    .map((item) => item.provider)
+    .filter(Boolean)
+}
+
+function prepareTaskPayload(payload, currentTask = null) {
+  const nextPayload = { ...payload }
+  const finalNotifyEnabled = typeof nextPayload.notify_enabled === 'boolean'
+    ? nextPayload.notify_enabled
+    : Boolean(currentTask?.notify_enabled)
+
+  if (!finalNotifyEnabled) {
+    if ('notify_enabled' in nextPayload) {
+      nextPayload.notify_channels = []
+    }
+    return nextPayload
+  }
+
+  const currentChannels = Array.isArray(currentTask?.notify_channels)
+    ? currentTask.notify_channels
+    : []
+  const hasExplicitChannels = Object.prototype.hasOwnProperty.call(nextPayload, 'notify_channels')
+  const requestedChannels = hasExplicitChannels
+    ? (Array.isArray(nextPayload.notify_channels) ? nextPayload.notify_channels : [])
+    : currentChannels
+  const resolvedChannels = requestedChannels.length
+    ? requestedChannels
+    : (hasExplicitChannels ? [] : getEnabledNotifyChannels())
+
+  if (!resolvedChannels.length) {
+    throw new Error('已开启提醒，但还没有选择通知方式。请先在设置页启用通知组件，并至少选择一个通道。')
+  }
+
+  nextPayload.notify_channels = resolvedChannels
+  return nextPayload
+}
+
+async function handleLogin() {
+  ui.loading = true
+  try {
+    const data = await request('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(loginForm),
+    })
+    saveAuth(data.token, data.user)
+    await hydrateApp()
+    ui.page = 'tasks'
+    setMessage(`已登录：${data.user.username}`)
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function handleRegister() {
+  ui.loading = true
+  try {
+    const data = await request('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(registerForm),
+    })
+    saveAuth(data.token, data.user)
+    await ensureStarterList()
+    await hydrateApp()
+    ui.page = 'tasks'
+    setMessage(`注册成功：${data.user.username}`)
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function createTask() {
+  if (!taskForm.title) {
+    setError('任务标题不能为空')
+    return
+  }
+  ui.loading = true
+  try {
+    const payload = prepareTaskPayload({
+      title: taskForm.title,
+      description: taskForm.description,
+      priority: taskForm.priority,
+      tags: taskForm.tags,
+      start_at: taskForm.start_at || null,
+      due_date: taskForm.due_date || null,
+      reminder_at: taskForm.reminder_at || null,
+      notify_enabled: taskForm.notify_enabled,
+      notify_offset_minutes: Number(taskForm.notify_offset_minutes || 30),
+      notify_channels: taskForm.notify_channels,
+      list_id: Number(ui.selectedListId),
+    })
+    if (taskForm.recurrence_rule) {
+      payload.recurrence_rule = taskForm.recurrence_rule
+      payload.recurrence_interval = Number(taskForm.recurrence_interval || 1)
+      if (taskForm.recurrence_end_at) {
+        payload.recurrence_end_at = taskForm.recurrence_end_at
+      }
+    }
+    try {
+      await request('/api/tasks/natural-language', {
+        method: 'POST',
+        body: JSON.stringify({
+          text: taskForm.title,
+          list_id: Number(ui.selectedListId),
+          description: payload.description,
+          priority: payload.priority,
+          tags: payload.tags,
+          reminder_at: payload.reminder_at,
+          notify_enabled: payload.notify_enabled,
+          notify_offset_minutes: payload.notify_offset_minutes,
+          notify_channels: payload.notify_channels,
+          recurrence_rule: payload.recurrence_rule,
+          recurrence_interval: payload.recurrence_interval,
+          recurrence_end_at: payload.recurrence_end_at,
+        }),
+      })
+      setMessage('任务已通过自然语言创建')
+    } catch (error) {
+      if (!String(error.message).includes('Unable to parse time from text')) {
+        throw error
+      }
+      await request('/api/tasks', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      setMessage('任务已创建')
+    }
+    taskForm.title = ''
+    taskForm.description = ''
+    taskForm.priority = 'medium'
+    taskForm.tags = []
+    taskForm.start_at = ''
+    taskForm.due_date = ''
+    taskForm.reminder_at = ''
+    taskForm.notify_enabled = false
+    taskForm.notify_offset_minutes = 30
+    taskForm.notify_channels = []
+    taskForm.recurrence_rule = ''
+    taskForm.recurrence_interval = 1
+    taskForm.recurrence_end_at = ''
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function createAdvancedTask(payload) {
+  if (!ui.selectedListId) {
+    setError('请先创建或选择清单')
+    return
+  }
+  ui.loading = true
+  try {
+    const requestPayload = prepareTaskPayload({
+      ...payload,
+      list_id: Number(ui.selectedListId),
+    })
+    await request('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(requestPayload),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('完整任务已创建')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function createList() {
+  ui.loading = true
+  try {
+    const data = await request('/api/lists', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: `清单 ${lists.value.length + 1}`,
+        description: '由前端页面快速创建',
+      }),
+    })
+    ui.selectedListId = String(data.id)
+    ui.selectedTag = ''
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('清单已创建')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function updateList(listId, payload) {
+  ui.loading = true
+  try {
+    await request(`/api/lists/${listId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    setMessage('清单已更新')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function deleteList(listId) {
+  ui.loading = true
+  try {
+    await request(`/api/lists/${listId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+    if (String(ui.selectedListId) === String(listId)) {
+      ui.selectedListId = ''
+      ui.selectedTag = ''
+      ui.selectedTaskId = null
+    }
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('清单已删除')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function toggleTask(task) {
+  ui.loading = true
+  try {
+    tasks.value = mergeTaskIntoCollection(tasks.value, task.id, (item) => ({
+      ...item,
+      status: task.status === 'completed' ? 'pending' : 'completed',
+    }))
+    allTasks.value = mergeTaskIntoCollection(allTasks.value, task.id, (item) => ({
+      ...item,
+      status: task.status === 'completed' ? 'pending' : 'completed',
+    }))
+    const endpoint = task.status === 'completed'
+      ? `/api/tasks/${task.id}/reopen`
+      : `/api/tasks/${task.id}/complete`
+    await request(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage(task.status === 'completed' ? '任务已重开' : '任务已完成')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function updateTask(taskId, payload) {
+  ui.loading = true
+  try {
+    const currentTask = allTasks.value.find((item) => String(item.id) === String(taskId))
+    const requestPayload = prepareTaskPayload(payload, currentTask)
+    tasks.value = mergeTaskIntoCollection(tasks.value, taskId, (item) => ({
+      ...item,
+      ...requestPayload,
+    }))
+    allTasks.value = mergeTaskIntoCollection(allTasks.value, taskId, (item) => ({
+      ...item,
+      ...requestPayload,
+    }))
+    await request(`/api/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(requestPayload),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('任务已更新')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function postponeTask(taskId, dueDate) {
+  ui.loading = true
+  try {
+    await request(`/api/tasks/${taskId}/postpone`, {
+      method: 'POST',
+      body: JSON.stringify({ due_date: dueDate }),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('任务已延期')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function deleteTask(taskId) {
+  ui.loading = true
+  try {
+    tasks.value = removeTaskFromCollection(tasks.value, taskId)
+    allTasks.value = removeTaskFromCollection(allTasks.value, taskId)
+    await request(`/api/tasks/${taskId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+    if (String(ui.selectedTaskId) === String(taskId)) {
+      ui.selectedTaskId = null
+    }
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('任务已删除')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function togglePinTask(task) {
+  ui.loading = true
+  try {
+    tasks.value = mergeTaskIntoCollection(tasks.value, task.id, (item) => ({
+      ...item,
+      is_pinned: !task.is_pinned,
+    }))
+    allTasks.value = mergeTaskIntoCollection(allTasks.value, task.id, (item) => ({
+      ...item,
+      is_pinned: !task.is_pinned,
+    }))
+    await request(`/api/tasks/${task.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        is_pinned: !task.is_pinned,
+      }),
+    })
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage(task.is_pinned ? '已取消置顶' : '任务已置顶')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+function selectList(listId) {
+  ui.selectedListId = listId
+  ui.selectedTag = ''
+  ui.showCompleted = false
+  loadTasks().catch((error) => setError(error.message))
+}
+
+function selectTag(tag) {
+  ui.selectedTag = tag
+  ui.selectedListId = ''
+  ui.showCompleted = false
+  loadTasks().catch((error) => setError(error.message))
+}
+
+function selectCompleted() {
+  ui.selectedTag = ''
+  ui.selectedListId = ''
+  ui.showCompleted = true
+  loadTasks().catch((error) => setError(error.message))
+}
+
+function selectTask(taskId) {
+  ui.selectedTaskId = ui.selectedTaskId === taskId ? null : taskId
+}
+
+function logout() {
+  clearAuth()
+  setMessage('已退出登录')
+}
+
+onMounted(async () => {
+  if (auth.token) {
+    try {
+      await hydrateApp()
+    } catch (error) {
+      clearAuth()
+      setError('登录态失效，请重新登录')
+    }
+  }
+})
+</script>
+
+<template>
+  <AuthPage
+    v-if="!isAuthenticated"
+    :auth-mode="ui.authMode"
+    :login-form="loginForm"
+    :register-form="registerForm"
+    :loading="ui.loading"
+    :message="ui.message"
+    :error="ui.error"
+    @switch-mode="ui.authMode = $event"
+    @login="handleLogin"
+    @register="handleRegister"
+  />
+
+  <SettingsPage
+    v-else-if="ui.page === 'settings'"
+    :user="auth.user"
+    :token="auth.token"
+    :lists="lists"
+    @back="ui.page = 'tasks'"
+    @configs-updated="loadNotifyConfigs().catch((error) => setError(error.message))"
+    @logout="logout"
+  />
+
+  <TasksPage
+    v-else
+    :user="auth.user"
+    :lists="lists"
+    :tasks="tasks"
+    :all-tasks="allTasks"
+    :notify-configs="notifyConfigs"
+    :tags="tagCatalog"
+    :selected-list-id="ui.selectedListId"
+    :selected-task-id="ui.selectedTaskId"
+    :selected-tag="ui.selectedTag"
+    :show-completed="ui.showCompleted"
+    :task-form="taskForm"
+    :loading="ui.loading"
+    :message="ui.message"
+    :error="ui.error"
+    @select-list="selectList"
+    @select-tag="selectTag"
+    @select-completed="selectCompleted"
+    @select-task="selectTask"
+    @create-list="createList"
+    @update-list="updateList"
+    @delete-list="deleteList"
+    @create-task="createTask"
+    @create-advanced-task="createAdvancedTask"
+    @toggle-task="toggleTask"
+    @toggle-pin-task="togglePinTask"
+    @delete-task="deleteTask"
+    @update-task="updateTask"
+    @postpone-task="postponeTask"
+    @close-task-detail="ui.selectedTaskId = null"
+    @open-settings="ui.page = 'settings'"
+    @logout="logout"
+  />
+</template>

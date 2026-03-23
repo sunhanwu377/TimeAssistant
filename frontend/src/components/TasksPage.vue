@@ -1,0 +1,1953 @@
+<script setup>
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import BrandLogo from './BrandLogo.vue'
+
+const props = defineProps({
+  user: {
+    type: Object,
+    default: null,
+  },
+  lists: {
+    type: Array,
+    required: true,
+  },
+  tasks: {
+    type: Array,
+    required: true,
+  },
+  allTasks: {
+    type: Array,
+    required: true,
+  },
+  notifyConfigs: {
+    type: Array,
+    default: () => [],
+  },
+  tags: {
+    type: Array,
+    default: () => [],
+  },
+  selectedListId: {
+    type: String,
+    default: '',
+  },
+  selectedTaskId: {
+    type: [String, Number, null],
+    default: null,
+  },
+  selectedTag: {
+    type: String,
+    default: '',
+  },
+  showCompleted: {
+    type: Boolean,
+    default: false,
+  },
+  taskForm: {
+    type: Object,
+    required: true,
+  },
+  loading: {
+    type: Boolean,
+    required: true,
+  },
+  message: {
+    type: String,
+    default: '',
+  },
+  error: {
+    type: String,
+    default: '',
+  },
+})
+
+const emit = defineEmits([
+  'select-list',
+  'select-tag',
+  'select-completed',
+  'select-task',
+  'create-list',
+  'update-list',
+  'delete-list',
+  'create-task',
+  'create-advanced-task',
+  'toggle-task',
+  'toggle-pin-task',
+  'delete-task',
+  'update-task',
+  'postpone-task',
+  'close-task-detail',
+  'open-settings',
+  'logout',
+])
+
+const currentView = ref('list')
+const calendarMode = ref('log')
+const calendarAnchor = ref(new Date())
+const advancedModalOpen = ref(false)
+const sidebarWidth = ref(210)
+const detailWidth = ref(300)
+const activeResize = ref(null)
+const openQuickPanel = ref('')
+const openNotifyDropdown = ref('')
+const openListMenuId = ref(null)
+const openTaskMenuId = ref(null)
+const dragOverQuadrant = ref('')
+const completingTaskIds = ref([])
+const postponeModalOpen = ref(false)
+const postponeTaskId = ref(null)
+const postponeDueDate = ref('')
+const quickTagInput = ref('')
+const detailTagInput = ref('')
+const advancedForm = reactive({
+  title: '',
+  description: '',
+  priority: 'medium',
+  start_at: '',
+  due_date: '',
+  reminder_at: '',
+  tags_text: '',
+  notify_enabled: false,
+  notify_offset_minutes: 30,
+  notify_channels: [],
+  recurrence_rule: '',
+  recurrence_interval: 1,
+  recurrence_days_text: '',
+  recurrence_end_at: '',
+})
+const detailForm = reactive({
+  title: '',
+  description: '',
+  priority: 'medium',
+  tags: [],
+  start_at: '',
+  due_date: '',
+  notify_enabled: false,
+  notify_offset_minutes: 15,
+  notify_channels: [],
+  recurrence_rule: '',
+  recurrence_interval: 1,
+  recurrence_end_at: '',
+  recurrence_days_text: '',
+})
+const detailAutoSave = reactive({
+  isSyncing: false,
+  lastSnapshot: '',
+  timer: null,
+  feedbackVisible: false,
+  feedbackTimer: null,
+})
+
+const quadrantMeta = {
+  q1: { title: '重要且紧急', tone: 'q1' },
+  q2: { title: '重要不紧急', tone: 'q2' },
+  q3: { title: '不重要但紧急', tone: 'q3' },
+  q4: { title: '不重要不紧急', tone: 'q4' },
+}
+
+const priorityOptions = [
+  { value: 'high', label: '高', icon: '🔴' },
+  { value: 'medium', label: '中', icon: '🟡' },
+  { value: 'low', label: '低', icon: '🟢' },
+]
+
+const recurrenceOptions = [
+  { value: '', label: '不重复', icon: '·' },
+  { value: 'daily', label: '每天', icon: '日' },
+  { value: 'weekly', label: '每周', icon: '周' },
+  { value: 'weekdays', label: '工作日', icon: '工' },
+  { value: 'monthly', label: '每月', icon: '月' },
+]
+
+const reminderPresets = [
+  { label: '准时', minutes: 0 },
+  { label: '提前 15 分钟', minutes: 15 },
+  { label: '提前 30 分钟', minutes: 30 },
+  { label: '提前 1 小时', minutes: 60 },
+]
+
+const calendarModeOptions = [
+  { value: 'log', label: '日志' },
+  { value: 'month', label: '月' },
+  { value: 'week', label: '周' },
+  { value: 'three-day', label: '三日' },
+  { value: 'day', label: '日' },
+]
+
+const taskStatusMeta = {
+  pending: { label: '待办', icon: '○', tone: 'pending' },
+  not_started: { label: '未开始', icon: '◔', tone: 'not-started' },
+  in_progress: { label: '进行中', icon: '◑', tone: 'in-progress' },
+  overdue: { label: '已过期', icon: '⚠', tone: 'overdue' },
+  completed: { label: '已完成', icon: '✓', tone: 'completed' },
+}
+
+const notifyProviderMeta = {
+  bark: { label: 'Bark', icon: '📱' },
+  email: { label: '邮箱', icon: '✉️' },
+  feishu: { label: '飞书', icon: '💬' },
+  dingtalk: { label: '钉钉', icon: '🔔' },
+  qq: { label: 'QQ', icon: '🐧' },
+  gotify: { label: 'Gotify', icon: '📨' },
+}
+
+function normalizeQuadrant(priority) {
+  if (priority === 'q1' || priority === 'q2' || priority === 'q3' || priority === 'q4') {
+    return priority
+  }
+  if (priority === 'high') {
+    return 'q1'
+  }
+  if (priority === 'medium') {
+    return 'q2'
+  }
+  if (priority === 'low') {
+    return 'q4'
+  }
+  return 'q4'
+}
+
+function toDisplayPriority(priority) {
+  if (priority === 'q1' || priority === 'q2' || priority === 'high') {
+    return 'high'
+  }
+  if (priority === 'q3' || priority === 'medium') {
+    return 'medium'
+  }
+  return 'low'
+}
+
+function getPriorityMeta(priority) {
+  return priorityOptions.find((item) => item.value === toDisplayPriority(priority)) || priorityOptions[1]
+}
+
+function getPrioritySelectClass(priority) {
+  return `priority-${toDisplayPriority(priority)}`
+}
+
+function getRecurrenceLabel(rule) {
+  return recurrenceOptions.find((item) => item.value === rule)?.label || '不重复'
+}
+
+function getTaskStatusMeta(status) {
+  return taskStatusMeta[status] || taskStatusMeta.pending
+}
+
+function normalizeTagName(value) {
+  return String(value || '').trim().replace(/^#+/, '').toLowerCase()
+}
+
+function uniqueTags(tags) {
+  const seen = new Set()
+  const result = []
+  for (const item of Array.isArray(tags) ? tags : []) {
+    const cleaned = normalizeTagName(item)
+    if (!cleaned || seen.has(cleaned)) {
+      continue
+    }
+    seen.add(cleaned)
+    result.push(cleaned)
+  }
+  return result
+}
+
+function uniqueChannels(channels) {
+  const seen = new Set()
+  const result = []
+  for (const item of Array.isArray(channels) ? channels : []) {
+    const cleaned = String(item || '').trim().toLowerCase()
+    if (!cleaned || seen.has(cleaned)) {
+      continue
+    }
+    seen.add(cleaned)
+    result.push(cleaned)
+  }
+  return result
+}
+
+function addTag(target, rawValue) {
+  const nextTag = normalizeTagName(rawValue)
+  if (!nextTag) {
+    return
+  }
+  target.splice(0, target.length, ...uniqueTags([...target, nextTag]))
+}
+
+function removeTag(target, tag) {
+  const normalized = normalizeTagName(tag)
+  target.splice(0, target.length, ...target.filter((item) => item !== normalized))
+}
+
+function getTagSuggestions(inputValue, selectedTags) {
+  const keyword = normalizeTagName(inputValue)
+  if (!keyword) {
+    return []
+  }
+  const selected = new Set(uniqueTags(selectedTags))
+  return props.tags
+    .filter((item) => item.name.includes(keyword) && !selected.has(item.name))
+    .slice(0, 6)
+}
+
+function getTagMeta(tagName) {
+  return props.tags.find((item) => item.name === normalizeTagName(tagName)) || null
+}
+
+function getTagStyle(tagName) {
+  const color = getTagMeta(tagName)?.color
+  if (!color) {
+    return {}
+  }
+  return {
+    '--tag-accent': color,
+    '--tag-bg': `${color}18`,
+    '--tag-border': `${color}55`,
+  }
+}
+
+function commitQuickTag() {
+  addTag(props.taskForm.tags, quickTagInput.value)
+  quickTagInput.value = ''
+}
+
+function commitDetailTag() {
+  addTag(detailForm.tags, detailTagInput.value)
+  detailTagInput.value = ''
+}
+
+function formatDate(dateText) {
+  if (!dateText) {
+    return '-'
+  }
+  return String(dateText).split('T')[0]
+}
+
+function formatDateLabel(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return value
+  }
+  return date.toLocaleDateString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    weekday: 'short',
+  })
+}
+
+function formatMonthLabel(value) {
+  const date = new Date(value)
+  return date.toLocaleDateString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+  })
+}
+
+function formatDateTimeShort(dateText) {
+  if (!dateText) {
+    return ''
+  }
+  const date = new Date(dateText)
+  if (Number.isNaN(date.getTime())) {
+    return formatDate(dateText)
+  }
+  return date.toLocaleString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function toDateTimeLocal(dateText) {
+  if (!dateText || dateText === '-') {
+    return ''
+  }
+  return String(dateText).replace('Z', '').slice(0, 16)
+}
+
+function toDateKey(date) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+function addDays(base, offset) {
+  const date = new Date(base)
+  date.setDate(date.getDate() + offset)
+  return date
+}
+
+function startOfWeek(base) {
+  const date = new Date(base)
+  const day = date.getDay()
+  const diff = day === 0 ? -6 : 1 - day
+  return addDays(date, diff)
+}
+
+function startOfMonthGrid(base) {
+  const date = new Date(base.getFullYear(), base.getMonth(), 1)
+  return startOfWeek(date)
+}
+
+function getTaskCalendarSource(task) {
+  return task.start_at || task.due_date || task.reminder_at || null
+}
+
+function resetAdvancedForm() {
+  advancedForm.title = ''
+  advancedForm.description = ''
+  advancedForm.priority = 'medium'
+  advancedForm.start_at = ''
+  advancedForm.due_date = ''
+  advancedForm.reminder_at = ''
+  advancedForm.tags_text = ''
+  advancedForm.notify_enabled = false
+  advancedForm.notify_offset_minutes = 30
+  advancedForm.notify_channels = []
+  advancedForm.recurrence_rule = ''
+  advancedForm.recurrence_interval = 1
+  advancedForm.recurrence_days_text = ''
+  advancedForm.recurrence_end_at = ''
+}
+
+function openAdvancedModal() {
+  advancedForm.title = props.taskForm.title || ''
+  advancedForm.description = props.taskForm.description || ''
+  advancedForm.priority = props.taskForm.priority || 'medium'
+  advancedForm.start_at = props.taskForm.start_at || ''
+  advancedForm.due_date = props.taskForm.due_date || ''
+  advancedForm.reminder_at = props.taskForm.reminder_at || ''
+  advancedForm.notify_enabled = Boolean(props.taskForm.notify_enabled)
+  advancedForm.notify_offset_minutes = props.taskForm.notify_offset_minutes || 30
+  advancedForm.notify_channels = Array.isArray(props.taskForm.notify_channels) ? [...props.taskForm.notify_channels] : []
+  advancedForm.recurrence_rule = props.taskForm.recurrence_rule || ''
+  advancedForm.recurrence_interval = props.taskForm.recurrence_interval || 1
+  advancedForm.recurrence_days_text = Array.isArray(props.taskForm.recurrence_days)
+    ? props.taskForm.recurrence_days.join(', ')
+    : ''
+  advancedForm.recurrence_end_at = props.taskForm.recurrence_end_at || ''
+  advancedModalOpen.value = true
+}
+
+function closeAdvancedModal() {
+  advancedModalOpen.value = false
+}
+
+function setQuickPriority(value) {
+  props.taskForm.priority = value
+}
+
+function setAdvancedPriority(value) {
+  advancedForm.priority = value
+}
+
+function setDetailPriority(value) {
+  detailForm.priority = value
+}
+
+function toggleQuickPanel(panel) {
+  openQuickPanel.value = openQuickPanel.value === panel ? '' : panel
+}
+
+function applyReminderPreset(target, minutes) {
+  target.notify_enabled = true
+  target.notify_offset_minutes = minutes
+  if (!target.reminder_at) {
+    target.reminder_at = target.due_date || target.start_at || ''
+  }
+}
+
+function clearReminder(target) {
+  target.notify_enabled = false
+  target.notify_offset_minutes = 30
+  target.reminder_at = ''
+  if (Array.isArray(target.notify_channels)) {
+    target.notify_channels = []
+  }
+}
+
+function ensureNotifyChannels(target) {
+  if (!target.notify_enabled || !Array.isArray(target.notify_channels)) {
+    return
+  }
+  target.notify_channels = sanitizeNotifyChannels(target.notify_channels)
+  if (!target.notify_channels.length) {
+    if (enabledNotifyProviderValues.value.includes('bark')) {
+      target.notify_channels = ['bark']
+      return
+    }
+    target.notify_channels = enabledNotifyProviders.value[0]
+      ? [enabledNotifyProviders.value[0].value]
+      : []
+  }
+}
+
+function toggleNotifyChannel(target, provider) {
+  if (!Array.isArray(target.notify_channels)) {
+    target.notify_channels = []
+  }
+  if (!enabledNotifyProviderValues.value.includes(provider)) {
+    return
+  }
+  const current = new Set(uniqueChannels(target.notify_channels))
+  if (current.has(provider)) {
+    current.delete(provider)
+  } else {
+    current.add(provider)
+  }
+  target.notify_channels = Array.from(current)
+}
+
+function hasNotifyChannel(target, provider) {
+  return sanitizeNotifyChannels(target.notify_channels).includes(provider)
+}
+
+function submitAdvancedTask() {
+  const payload = {
+    title: advancedForm.title,
+    description: advancedForm.description || null,
+    priority: advancedForm.priority,
+    start_at: advancedForm.start_at || null,
+    due_date: advancedForm.due_date || null,
+    reminder_at: advancedForm.reminder_at || null,
+    notify_enabled: advancedForm.notify_enabled,
+    notify_offset_minutes: Number(advancedForm.notify_offset_minutes || 30),
+    notify_channels: uniqueChannels(advancedForm.notify_channels),
+    recurrence_rule: advancedForm.recurrence_rule || null,
+    recurrence_interval: Number(advancedForm.recurrence_interval || 1),
+  }
+
+  const tags = advancedForm.tags_text
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+  if (tags.length) {
+    payload.tags = tags
+  }
+
+  const recurrenceDays = advancedForm.recurrence_days_text
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => Number(item))
+    .filter((item) => Number.isInteger(item))
+  if (recurrenceDays.length) {
+    payload.recurrence_days = recurrenceDays
+  }
+
+  if (advancedForm.recurrence_end_at) {
+    payload.recurrence_end_at = advancedForm.recurrence_end_at
+  }
+
+  emit('create-advanced-task', payload)
+  closeAdvancedModal()
+  resetAdvancedForm()
+}
+
+function syncDetailForm(task) {
+  detailAutoSave.isSyncing = true
+  detailForm.title = task?.title || ''
+  detailForm.description = task?.description || ''
+  detailForm.priority = toDisplayPriority(task?.priority || 'medium')
+  detailForm.tags = Array.isArray(task?.tags) ? [...task.tags] : []
+  detailForm.start_at = toDateTimeLocal(task?.start_at)
+  detailForm.due_date = toDateTimeLocal(task?.due_date)
+  detailForm.notify_enabled = Boolean(task?.notify_enabled)
+  detailForm.notify_offset_minutes = Number(task?.notify_offset_minutes ?? 15)
+  detailForm.notify_channels = sanitizeNotifyChannels(Array.isArray(task?.notify_channels) ? [...task.notify_channels] : [])
+  detailForm.recurrence_rule = task?.recurrence_rule || ''
+  detailForm.recurrence_interval = Number(task?.recurrence_interval || 1)
+  detailForm.recurrence_end_at = toDateTimeLocal(task?.recurrence_end_at)
+  detailForm.recurrence_days_text = Array.isArray(task?.recurrence_days) ? task.recurrence_days.join(', ') : ''
+  detailTagInput.value = ''
+  detailAutoSave.lastSnapshot = task ? buildDetailSnapshot() : ''
+  window.setTimeout(() => {
+    detailAutoSave.isSyncing = false
+  }, 0)
+}
+
+function formatReminderSummary(task) {
+  if (!task?.notify_enabled && !task?.reminder_at) {
+    return '不提醒'
+  }
+
+  if (typeof task?.notify_offset_minutes === 'number') {
+    const minutes = task.notify_offset_minutes
+    if (minutes === 0) {
+      return '任务时间到时提醒'
+    }
+    if (minutes % 60 === 0) {
+      return `任务时间前 ${minutes / 60} 小时提醒`
+    }
+    return `任务时间前 ${minutes} 分钟提醒`
+  }
+
+  return task?.reminder_at ? formatDateTimeShort(task.reminder_at) : '不提醒'
+}
+
+const selectedList = computed(() => {
+  return props.lists.find((item) => String(item.id) === String(props.selectedListId)) || null
+})
+
+const enabledNotifyProviders = computed(() => {
+  return props.notifyConfigs
+    .filter((item) => item?.enabled)
+    .map((item) => ({
+      value: item.provider,
+      label: notifyProviderMeta[item.provider]?.label || item.provider,
+      icon: notifyProviderMeta[item.provider]?.icon || '🔔',
+    }))
+})
+
+const enabledNotifyProviderValues = computed(() => {
+  return enabledNotifyProviders.value.map((item) => item.value)
+})
+
+function sanitizeNotifyChannels(channels) {
+  const allowed = new Set(enabledNotifyProviderValues.value)
+  return uniqueChannels(channels).filter((item) => allowed.has(item))
+}
+
+const allTags = computed(() => {
+  const counts = new Map()
+  for (const task of props.allTasks) {
+    for (const tag of Array.isArray(task.tags) ? task.tags : []) {
+      const key = normalizeTagName(tag)
+      if (!key) {
+        continue
+      }
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+  }
+  return props.tags.map((tag) => ({
+    ...tag,
+    count: counts.get(tag.name) || 0,
+  }))
+})
+
+const pendingTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
+const completedTasks = computed(() => props.tasks.filter((item) => item.status === 'completed'))
+const completedTaskCount = computed(() => props.allTasks.filter((item) => item.status === 'completed').length)
+const selectedTask = computed(() => {
+  return props.tasks.find((item) => String(item.id) === String(props.selectedTaskId)) || null
+})
+const activeTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
+const quadrantGroups = computed(() => {
+  const groups = {
+    q1: [],
+    q2: [],
+    q3: [],
+    q4: [],
+  }
+
+  for (const task of activeTasks.value) {
+    groups[normalizeQuadrant(task.priority)].push(task)
+  }
+
+  return groups
+})
+
+const boardTitle = computed(() => {
+  if (props.showCompleted) {
+    return '已完成'
+  }
+  if (props.selectedTag) {
+    return `#${props.selectedTag}`
+  }
+  if (currentView.value === 'quadrant') {
+    return '四象限'
+  }
+  if (currentView.value === 'calendar') {
+    return '日历'
+  }
+  return selectedList.value?.name || '所有'
+})
+
+const scheduledTasks = computed(() => {
+  return activeTasks.value
+    .filter((task) => Boolean(getTaskCalendarSource(task)))
+    .map((task) => ({
+      ...task,
+      calendarDate: formatDate(getTaskCalendarSource(task)),
+    }))
+    .sort((a, b) => String(getTaskCalendarSource(a)).localeCompare(String(getTaskCalendarSource(b))))
+})
+
+const unscheduledTasks = computed(() => activeTasks.value.filter((task) => !getTaskCalendarSource(task)))
+
+const calendarHeaderLabel = computed(() => {
+  if (calendarMode.value === 'month') {
+    return formatMonthLabel(calendarAnchor.value)
+  }
+  if (calendarMode.value === 'week') {
+    const start = startOfWeek(calendarAnchor.value)
+    const end = addDays(start, 6)
+    return `${formatDateLabel(toDateKey(start))} - ${formatDateLabel(toDateKey(end))}`
+  }
+  if (calendarMode.value === 'three-day') {
+    const end = addDays(calendarAnchor.value, 2)
+    return `${formatDateLabel(toDateKey(calendarAnchor.value))} - ${formatDateLabel(toDateKey(end))}`
+  }
+  if (calendarMode.value === 'day') {
+    return formatDateLabel(toDateKey(calendarAnchor.value))
+  }
+  return '按时间顺序查看'
+})
+
+const visibleCalendarDays = computed(() => {
+  if (calendarMode.value === 'log') {
+    return []
+  }
+
+  let start
+  let count
+  if (calendarMode.value === 'month') {
+    start = startOfMonthGrid(calendarAnchor.value)
+    count = 42
+  } else if (calendarMode.value === 'week') {
+    start = startOfWeek(calendarAnchor.value)
+    count = 7
+  } else if (calendarMode.value === 'three-day') {
+    start = new Date(calendarAnchor.value)
+    count = 3
+  } else {
+    start = new Date(calendarAnchor.value)
+    count = 1
+  }
+
+  return Array.from({ length: count }, (_, index) => {
+    const date = addDays(start, index)
+    const key = toDateKey(date)
+    return {
+      key,
+      date,
+      tasks: scheduledTasks.value.filter((task) => task.calendarDate === key),
+      isCurrentMonth: date.getMonth() === calendarAnchor.value.getMonth(),
+      isToday: key === toDateKey(new Date()),
+    }
+  })
+})
+
+const logGroups = computed(() => {
+  const groups = new Map()
+  for (const task of [...scheduledTasks.value].sort((a, b) => String(getTaskCalendarSource(b)).localeCompare(String(getTaskCalendarSource(a))))) {
+    const key = task.calendarDate
+    if (!groups.has(key)) {
+      groups.set(key, [])
+    }
+    groups.get(key).push(task)
+  }
+  return Array.from(groups.entries()).map(([date, items]) => ({ date, items }))
+})
+
+watch(selectedTask, (task) => {
+  if (detailAutoSave.timer) {
+    window.clearTimeout(detailAutoSave.timer)
+    detailAutoSave.timer = null
+  }
+  syncDetailForm(task)
+}, { immediate: true })
+
+watch(enabledNotifyProviderValues, () => {
+  syncNotifyTargetsWithEnabledProviders()
+})
+
+watch(
+  () => [
+    detailForm.title,
+    detailForm.description,
+    detailForm.priority,
+    detailForm.start_at,
+    detailForm.due_date,
+    detailForm.notify_enabled,
+    detailForm.notify_offset_minutes,
+    JSON.stringify(detailForm.notify_channels),
+    detailForm.recurrence_rule,
+    detailForm.recurrence_interval,
+    detailForm.recurrence_end_at,
+    detailForm.recurrence_days_text,
+    JSON.stringify(detailForm.tags),
+  ],
+  () => {
+    if (!selectedTask.value || detailAutoSave.isSyncing) {
+      return
+    }
+    if (detailAutoSave.timer) {
+      window.clearTimeout(detailAutoSave.timer)
+    }
+    detailAutoSave.timer = window.setTimeout(() => {
+      submitDetailUpdate({ silent: true })
+    }, 450)
+  },
+)
+
+function startResize(target, event) {
+  activeResize.value = {
+    target,
+    startX: event.clientX,
+    sidebarWidth: sidebarWidth.value,
+    detailWidth: detailWidth.value,
+  }
+  window.addEventListener('pointermove', onResizeMove)
+  window.addEventListener('pointerup', stopResize)
+}
+
+function onResizeMove(event) {
+  if (!activeResize.value) {
+    return
+  }
+
+  const delta = event.clientX - activeResize.value.startX
+  if (activeResize.value.target === 'sidebar') {
+    sidebarWidth.value = Math.min(280, Math.max(160, activeResize.value.sidebarWidth + delta))
+  }
+  if (activeResize.value.target === 'detail') {
+    detailWidth.value = Math.min(380, Math.max(220, activeResize.value.detailWidth - delta))
+  }
+}
+
+function stopResize() {
+  activeResize.value = null
+  window.removeEventListener('pointermove', onResizeMove)
+  window.removeEventListener('pointerup', stopResize)
+}
+
+function toggleListMenu(listId) {
+  openListMenuId.value = openListMenuId.value === listId ? null : listId
+}
+
+function toggleTaskMenu(taskId) {
+  openTaskMenuId.value = openTaskMenuId.value === taskId ? null : taskId
+}
+
+function toggleNotifyDropdown(name) {
+  openNotifyDropdown.value = openNotifyDropdown.value === name ? '' : name
+}
+
+function getNotifySummary(target) {
+  const channels = sanitizeNotifyChannels(target?.notify_channels)
+  if (!channels.length) {
+    return '选择通知组件'
+  }
+  return channels.map((item) => notifyProviderMeta[item]?.label || item).join('、')
+}
+
+function syncNotifyTargetsWithEnabledProviders() {
+  props.taskForm.notify_channels = sanitizeNotifyChannels(props.taskForm.notify_channels)
+  detailForm.notify_channels = sanitizeNotifyChannels(detailForm.notify_channels)
+  advancedForm.notify_channels = sanitizeNotifyChannels(advancedForm.notify_channels)
+}
+
+function closeMenusOnOutsideClick(event) {
+  const target = event.target
+  if (!(target instanceof Element)) {
+    return
+  }
+
+  if (!target.closest('.list-menu-wrap, .task-menu, .row-menu-trigger, .menu-trigger')) {
+    openListMenuId.value = null
+    openTaskMenuId.value = null
+  }
+  if (!target.closest('.notify-multi-select')) {
+    openNotifyDropdown.value = ''
+  }
+}
+
+function renameList(list) {
+  openListMenuId.value = null
+  const name = window.prompt('修改清单名称', list.name)
+  if (!name || name.trim() === list.name) {
+    return
+  }
+  emit('update-list', list.id, { name: name.trim() })
+}
+
+function removeList(list) {
+  openListMenuId.value = null
+  if (window.confirm(`确定删除清单「${list.name}」吗？`)) {
+    emit('delete-list', list.id)
+  }
+}
+
+function openTask(taskId) {
+  openTaskMenuId.value = null
+  emit('select-task', taskId)
+}
+
+function removeTask(task) {
+  openTaskMenuId.value = null
+  if (window.confirm(`确定删除任务「${task.title}」吗？`)) {
+    emit('delete-task', task.id)
+  }
+}
+
+function promptPostponeTask(task) {
+  openTaskMenuId.value = null
+  if (!task) {
+    return
+  }
+  postponeTaskId.value = task.id
+  postponeDueDate.value = toDateTimeLocal(task.due_date || task.start_at || '')
+  postponeModalOpen.value = true
+}
+
+function closePostponeModal() {
+  postponeModalOpen.value = false
+  postponeTaskId.value = null
+  postponeDueDate.value = ''
+}
+
+function submitPostponeTask() {
+  if (!postponeTaskId.value || !postponeDueDate.value) {
+    return
+  }
+  emit('postpone-task', postponeTaskId.value, postponeDueDate.value)
+  closePostponeModal()
+}
+
+function isCompletingTask(taskId) {
+  return completingTaskIds.value.includes(String(taskId))
+}
+
+function handleToggleTask(task) {
+  openTaskMenuId.value = null
+  if (!task || task.status === 'completed') {
+    emit('toggle-task', task)
+    return
+  }
+
+  const taskId = String(task.id)
+  if (isCompletingTask(taskId)) {
+    return
+  }
+
+  completingTaskIds.value = [...completingTaskIds.value, taskId]
+  window.setTimeout(() => {
+    emit('toggle-task', task)
+    completingTaskIds.value = completingTaskIds.value.filter((item) => item !== taskId)
+  }, 420)
+}
+
+function buildDetailPayload() {
+  const tags = uniqueTags(detailForm.tags)
+
+  const recurrenceDays = detailForm.recurrence_days_text
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => Number(item))
+    .filter((item) => Number.isInteger(item) && item >= 0 && item <= 6)
+
+  const payload = {
+    title: detailForm.title,
+    description: detailForm.description || null,
+    priority: detailForm.priority,
+    start_at: detailForm.start_at || null,
+    due_date: detailForm.due_date || null,
+    reminder_at: null,
+    notify_enabled: detailForm.notify_enabled,
+    notify_offset_minutes: Math.max(0, Math.min(30, Number(detailForm.notify_offset_minutes || 0))),
+    notify_channels: uniqueChannels(detailForm.notify_channels),
+    tags,
+  }
+
+  if (detailForm.recurrence_rule) {
+    payload.recurrence_rule = detailForm.recurrence_rule
+    payload.recurrence_interval = Math.max(1, Number(detailForm.recurrence_interval || 1))
+    if (detailForm.recurrence_end_at) {
+      payload.recurrence_end_at = detailForm.recurrence_end_at
+    }
+    if (detailForm.recurrence_rule === 'weekly' && recurrenceDays.length) {
+      payload.recurrence_days = recurrenceDays
+    }
+  } else {
+    payload.recurrence_rule = null
+  }
+
+  return payload
+}
+
+function buildDetailSnapshot() {
+  return JSON.stringify(buildDetailPayload())
+}
+
+function submitDetailUpdate(options = {}) {
+  if (!selectedTask.value) {
+    return
+  }
+
+  const snapshot = buildDetailSnapshot()
+  if (snapshot === detailAutoSave.lastSnapshot) {
+    return
+  }
+
+  detailAutoSave.lastSnapshot = snapshot
+  emit('update-task', selectedTask.value.id, buildDetailPayload())
+  if (detailAutoSave.feedbackTimer) {
+    window.clearTimeout(detailAutoSave.feedbackTimer)
+  }
+  detailAutoSave.feedbackVisible = true
+  detailAutoSave.feedbackTimer = window.setTimeout(() => {
+    detailAutoSave.feedbackVisible = false
+    detailAutoSave.feedbackTimer = null
+  }, options.silent ? 900 : 1200)
+}
+
+function onQuadrantDragStart(task, event) {
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', String(task.id))
+}
+
+function onQuadrantDragOver(quadrantKey, event) {
+  event.preventDefault()
+  dragOverQuadrant.value = quadrantKey
+}
+
+function onQuadrantDrop(quadrantKey, event) {
+  event.preventDefault()
+  dragOverQuadrant.value = ''
+  const taskId = Number(event.dataTransfer.getData('text/plain'))
+  const task = props.tasks.find((item) => item.id === taskId)
+  if (!task || normalizeQuadrant(task.priority) === quadrantKey) {
+    return
+  }
+  emit('update-task', taskId, { priority: quadrantKey })
+}
+
+function navigateCalendar(step) {
+  if (calendarMode.value === 'month') {
+    calendarAnchor.value = new Date(calendarAnchor.value.getFullYear(), calendarAnchor.value.getMonth() + step, 1)
+    return
+  }
+  const offset = calendarMode.value === 'week' ? 7 : calendarMode.value === 'three-day' ? 3 : 1
+  calendarAnchor.value = addDays(calendarAnchor.value, step * offset)
+}
+
+function resetCalendarToToday() {
+  calendarAnchor.value = new Date()
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', closeMenusOnOutsideClick)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', closeMenusOnOutsideClick)
+  if (detailAutoSave.timer) {
+    window.clearTimeout(detailAutoSave.timer)
+  }
+  if (detailAutoSave.feedbackTimer) {
+    window.clearTimeout(detailAutoSave.feedbackTimer)
+  }
+  stopResize()
+})
+</script>
+
+<template>
+  <main
+    class="task-shell"
+    :class="{ 'detail-collapsed': !selectedTask }"
+    :style="{
+      '--sidebar-width': `${sidebarWidth}px`,
+      '--detail-width': `${detailWidth}px`,
+    }"
+  >
+    <aside class="task-rail">
+      <div class="rail-top">
+        <div class="rail-avatar">
+          <BrandLogo :size="24" />
+        </div>
+        <button type="button" class="rail-icon active">✓</button>
+        <button type="button" class="rail-icon" @click="emit('open-settings')">⚙</button>
+      </div>
+
+      <div class="rail-bottom">
+        <button type="button" class="rail-icon subtle" @click="emit('logout')">⎋</button>
+      </div>
+    </aside>
+
+    <aside class="task-sidebar">
+      <div class="sidebar-head">
+        <h2>清单</h2>
+        <button type="button" class="ghost-button compact" :disabled="loading" @click="emit('create-list')">新建</button>
+      </div>
+
+      <div class="sidebar-section">
+        <button
+          type="button"
+          class="smart-item"
+          :class="{ active: !selectedListId && !selectedTag && !showCompleted && currentView === 'list' }"
+          @click="currentView = 'list'; emit('select-list', '')"
+        >
+          <span>所有任务</span>
+          <strong>{{ pendingTasks.length }}</strong>
+        </button>
+        <button
+          type="button"
+          class="smart-item"
+          :class="{ active: currentView === 'quadrant' }"
+          @click="currentView = 'quadrant'; emit('select-tag', '')"
+        >
+          <span>四象限</span>
+          <strong>{{ activeTasks.length }}</strong>
+        </button>
+        <button
+          type="button"
+          class="smart-item"
+          :class="{ active: currentView === 'calendar' }"
+          @click="currentView = 'calendar'; emit('select-tag', '')"
+        >
+          <span>日历</span>
+          <strong>{{ scheduledTasks.length }}</strong>
+        </button>
+      </div>
+
+      <div class="sidebar-section">
+        <p class="section-label">我的清单</p>
+        <article
+          v-for="list in lists"
+          :key="list.id"
+          class="list-row"
+          :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
+        >
+          <button
+            type="button"
+            class="list-item"
+            :class="{ active: String(list.id) === String(selectedListId) && currentView === 'list' && !selectedTag }"
+            @click="currentView = 'list'; emit('select-list', String(list.id))"
+          >
+            <span>{{ list.name }}</span>
+            <strong>{{ list.pending_task_count }}</strong>
+          </button>
+          <div class="list-menu-wrap">
+            <button type="button" class="menu-trigger" @click.stop="toggleListMenu(list.id)">⋯</button>
+            <div v-if="openListMenuId === list.id" class="list-menu">
+              <button type="button" @click="renameList(list)">重命名</button>
+              <button type="button" class="danger" @click="removeList(list)">删除清单</button>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="sidebar-section">
+        <p class="section-label">标签</p>
+        <div class="sidebar-tags">
+          <button
+            v-for="tag in allTags"
+            :key="tag.name"
+            type="button"
+            class="tag-filter"
+            :style="getTagStyle(tag.name)"
+            :class="{ active: selectedTag === tag.name }"
+            @click="currentView = 'list'; emit('select-tag', tag.name)"
+          >
+            <span>#{{ tag.name }}</span>
+            <strong>{{ tag.count }}</strong>
+          </button>
+          <p v-if="!allTags.length" class="sidebar-empty-tip">暂无标签</p>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <button
+          type="button"
+          class="smart-item"
+          :class="{ active: showCompleted && currentView === 'list' }"
+          @click="currentView = 'list'; emit('select-completed')"
+        >
+          <span>已完成</span>
+          <strong>{{ completedTaskCount }}</strong>
+        </button>
+      </div>
+    </aside>
+
+    <button type="button" class="resize-handle resize-left" @pointerdown.prevent="startResize('sidebar', $event)"></button>
+
+    <section class="task-board">
+      <header class="board-header">
+        <div>
+          <p class="board-caption">任务</p>
+          <h1>{{ boardTitle }}</h1>
+        </div>
+        <div class="board-actions">
+          <div v-if="!showCompleted" class="view-switch">
+            <button type="button" :class="{ active: currentView === 'list' }" @click="currentView = 'list'">列表</button>
+            <button type="button" :class="{ active: currentView === 'quadrant' }" @click="currentView = 'quadrant'">四象限</button>
+            <button type="button" :class="{ active: currentView === 'calendar' }" @click="currentView = 'calendar'">日历</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="quick-entry composer-card">
+        <form class="quick-form" @submit.prevent="emit('create-task')">
+          <input v-model="taskForm.title" type="text" placeholder="添加任务，例如：整理本周计划" />
+          <button class="primary-button compact-button small-add-button" :disabled="loading || !taskForm.title">添加</button>
+          <button type="button" class="ghost-button compact full-task-button" @click="openAdvancedModal">完整任务</button>
+        </form>
+
+        <div class="composer-tools">
+          <button
+            type="button"
+            class="tool-chip"
+            :class="{ active: openQuickPanel === 'schedule' || taskForm.start_at || taskForm.due_date }"
+            @click="toggleQuickPanel('schedule')"
+          >
+            <span>📅</span> 时间
+          </button>
+          <button
+            type="button"
+            class="tool-chip"
+            :class="{ active: openQuickPanel === 'reminder' || taskForm.notify_enabled }"
+            @click="toggleQuickPanel('reminder')"
+          >
+            <span>⏰</span> 提醒
+          </button>
+          <button
+            type="button"
+            class="tool-chip"
+            :class="{ active: openQuickPanel === 'repeat' || taskForm.recurrence_rule }"
+            @click="toggleQuickPanel('repeat')"
+          >
+            <span>🔁</span> 重复
+          </button>
+          <button
+            type="button"
+            class="tool-chip"
+            :class="{ active: openQuickPanel === 'tags' || (taskForm.tags && taskForm.tags.length) }"
+            @click="toggleQuickPanel('tags')"
+          >
+            <span>#</span> 标签
+          </button>
+          <label class="priority-select-wrap">
+            <select
+              v-model="taskForm.priority"
+              class="priority-select compact-select"
+              :class="getPrioritySelectClass(taskForm.priority)"
+            >
+              <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
+                {{ option.label }}优先级
+              </option>
+            </select>
+          </label>
+        </div>
+
+        <div v-if="openQuickPanel" class="composer-panel">
+          <template v-if="openQuickPanel === 'schedule'">
+            <div class="schedule-row">
+              <label class="mini-field schedule-mini-field">
+                <span>开始</span>
+                <input v-model="taskForm.start_at" type="datetime-local" />
+              </label>
+              <label class="mini-field schedule-mini-field">
+                <span>截止</span>
+                <input v-model="taskForm.due_date" type="datetime-local" />
+              </label>
+            </div>
+          </template>
+
+          <template v-else-if="openQuickPanel === 'reminder'">
+            <div class="quick-reminder-panel">
+              <div class="reminder-topline">
+                <label class="inline-check">
+                  <input v-model="taskForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(taskForm)" />
+                  <span>{{ taskForm.notify_enabled ? '已开启提醒' : '不提醒' }}</span>
+                </label>
+              </div>
+              <template v-if="taskForm.notify_enabled">
+                <div class="reminder-inline-row">
+                  <div class="notify-multi-select">
+                    <button type="button" class="notify-select-trigger" @click="toggleNotifyDropdown('quick')">
+                      {{ getNotifySummary(taskForm) }}
+                    </button>
+                    <div v-if="openNotifyDropdown === 'quick'" class="notify-select-menu">
+                      <button
+                        v-for="provider in enabledNotifyProviders"
+                        :key="`quick-notify-${provider.value}`"
+                        type="button"
+                        class="notify-select-item"
+                        :class="{ active: hasNotifyChannel(taskForm, provider.value) }"
+                        @click="toggleNotifyChannel(taskForm, provider.value)"
+                      >
+                        <span>{{ provider.icon }} {{ provider.label }}</span>
+                        <strong>{{ hasNotifyChannel(taskForm, provider.value) ? '✓' : '' }}</strong>
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    v-model="taskForm.notify_offset_minutes"
+                    class="inline-offset-input"
+                    type="number"
+                    min="0"
+                    max="30"
+                    step="1"
+                  />
+                  <span class="time-value">分钟前</span>
+                </div>
+                <p v-if="!enabledNotifyProviders.length" class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
+              </template>
+            </div>
+          </template>
+
+          <template v-else-if="openQuickPanel === 'repeat'">
+            <div class="quick-repeat-panel">
+              <div class="repeat-row">
+                <div class="repeat-strip">
+                  <button
+                    v-for="option in recurrenceOptions"
+                    :key="option.value || 'none'"
+                    type="button"
+                    class="repeat-chip"
+                    :class="{ active: taskForm.recurrence_rule === option.value }"
+                    @click="taskForm.recurrence_rule = option.value"
+                  >
+                    <span>{{ option.label }}</span>
+                  </button>
+                </div>
+                <div v-if="taskForm.recurrence_rule" class="repeat-advanced-inline">
+                  <label class="mini-field repeat-mini-field">
+                    <span>间隔</span>
+                    <input v-model="taskForm.recurrence_interval" type="number" min="1" step="1" />
+                  </label>
+                  <label class="mini-field repeat-mini-field">
+                    <span>截止</span>
+                    <input v-model="taskForm.recurrence_end_at" type="datetime-local" />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </template>
+
+          <template v-else-if="openQuickPanel === 'tags'">
+            <div class="tag-editor">
+              <div v-if="taskForm.tags && taskForm.tags.length" class="tag-chip-list">
+                <button
+                  v-for="tag in taskForm.tags"
+                  :key="`quick-${tag}`"
+                  type="button"
+                  class="tag-chip editable"
+                  :style="getTagStyle(tag)"
+                  @click="removeTag(taskForm.tags, tag)"
+                >
+                  <span>#{{ tag }}</span>
+                  <strong>×</strong>
+                </button>
+              </div>
+              <div class="tag-input-wrap">
+                <input
+                  v-model="quickTagInput"
+                  class="tag-input"
+                  type="text"
+                  placeholder="输入标签后回车，例如 work"
+                  @keydown.enter.prevent="commitQuickTag"
+                />
+                <div v-if="getTagSuggestions(quickTagInput, taskForm.tags).length" class="tag-suggestion-menu">
+                  <button
+                    v-for="tag in getTagSuggestions(quickTagInput, taskForm.tags)"
+                    :key="`quick-suggest-${tag.name}`"
+                    type="button"
+                    class="tag-suggestion-item"
+                    :style="getTagStyle(tag.name)"
+                    @click="addTag(taskForm.tags, tag.name); quickTagInput = ''"
+                  >
+                    #{{ tag.name }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <p v-if="message" class="feedback success slim">{{ message }}</p>
+      <p v-if="error" class="feedback error slim">{{ error }}</p>
+
+      <template v-if="currentView === 'list'">
+        <div class="task-group">
+          <div class="group-head">
+            <h3>{{ showCompleted ? '已完成' : '待办' }}</h3>
+            <span>{{ showCompleted ? completedTasks.length : pendingTasks.length }}</span>
+          </div>
+          <div v-if="showCompleted ? completedTasks.length : pendingTasks.length" class="tick-list">
+            <article
+              v-for="task in (showCompleted ? completedTasks : pendingTasks)"
+              :key="task.id"
+              class="tick-row"
+              :class="{
+                done: showCompleted,
+                selected: String(task.id) === String(selectedTask?.id || ''),
+                completing: isCompletingTask(task.id),
+              }"
+              @click="emit('select-task', task.id)"
+            >
+              <button
+                type="button"
+                class="check-circle"
+                :class="{ checked: showCompleted }"
+                @click.stop="handleToggleTask(task)"
+              >
+                {{ showCompleted ? '✓' : '' }}
+              </button>
+              <div class="tick-main">
+                <strong>{{ task.title }}</strong>
+                <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
+              </div>
+              <div class="tick-meta">
+                <span v-if="!showCompleted" class="meta-badge">
+                  {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
+                </span>
+                <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
+                  {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
+                </span>
+                <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
+                  🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
+                </span>
+                <span v-if="task.due_date" class="meta-badge">
+                  📅 {{ formatDate(task.due_date) }}
+                </span>
+                <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
+                <div
+                  v-if="openTaskMenuId === task.id"
+                  class="task-menu"
+                  :class="{ 'task-menu-up': showCompleted }"
+                  @click.stop
+                >
+                  <button type="button" @click="openTask(task.id)">查看详情</button>
+                  <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
+                    {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
+                  </button>
+                  <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
+                    延期任务
+                  </button>
+                  <button type="button" @click="handleToggleTask(task)">
+                    {{ showCompleted ? '重新打开' : '标记完成' }}
+                  </button>
+                  <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
+                </div>
+              </div>
+            </article>
+          </div>
+          <p v-else class="empty-text">{{ showCompleted ? '当前没有已完成任务。' : '当前没有待办任务。' }}</p>
+        </div>
+      </template>
+
+      <section v-else-if="currentView === 'quadrant'" class="quadrant-board">
+        <article
+          v-for="quadrantKey in ['q1', 'q2', 'q3', 'q4']"
+          :key="quadrantKey"
+          class="quadrant-card"
+          :class="[
+            `quadrant-${quadrantMeta[quadrantKey].tone}`,
+            { 'drag-over': dragOverQuadrant === quadrantKey },
+          ]"
+          @dragover="onQuadrantDragOver(quadrantKey, $event)"
+          @dragleave="dragOverQuadrant = ''"
+          @drop="onQuadrantDrop(quadrantKey, $event)"
+        >
+          <div class="quadrant-head">
+            <h3>{{ quadrantMeta[quadrantKey].title }}</h3>
+            <span>{{ quadrantGroups[quadrantKey].length }}</span>
+          </div>
+
+          <div v-if="quadrantGroups[quadrantKey].length" class="quadrant-list">
+            <article
+              v-for="task in quadrantGroups[quadrantKey]"
+              :key="task.id"
+              class="quadrant-item"
+              :class="{
+                selected: String(task.id) === String(selectedTask?.id || ''),
+                completing: isCompletingTask(task.id),
+              }"
+              draggable="true"
+              @dragstart="onQuadrantDragStart(task, $event)"
+              @click="emit('select-task', task.id)"
+            >
+              <div class="quadrant-item-top">
+                <button
+                  type="button"
+                  class="check-circle"
+                  @click.stop="handleToggleTask(task)"
+                ></button>
+                <strong>{{ task.title }}</strong>
+              </div>
+              <p>{{ task.description || '未填写描述' }}</p>
+              <div class="quadrant-item-meta">
+                <span v-if="task.due_date">📅 {{ formatDate(task.due_date) }}</span>
+              </div>
+            </article>
+          </div>
+
+          <p v-else class="empty-text quadrant-empty">拖动任务到这里</p>
+        </article>
+      </section>
+
+      <section v-else class="calendar-board">
+        <div class="calendar-toolbar">
+          <div class="calendar-mode-switch">
+            <button
+              v-for="option in calendarModeOptions"
+              :key="option.value"
+              type="button"
+              :class="{ active: calendarMode === option.value }"
+              @click="calendarMode = option.value"
+            >
+              {{ option.label }}
+            </button>
+          </div>
+          <div class="calendar-nav">
+            <button type="button" class="ghost-button compact" @click="navigateCalendar(-1)">上一段</button>
+            <span>{{ calendarHeaderLabel }}</span>
+            <button type="button" class="ghost-button compact" @click="navigateCalendar(1)">下一段</button>
+            <button type="button" class="ghost-button compact" @click="resetCalendarToToday">今天</button>
+          </div>
+        </div>
+
+        <template v-if="calendarMode === 'log'">
+          <div v-if="logGroups.length" class="calendar-log">
+            <section v-for="group in logGroups" :key="group.date" class="log-group">
+              <div class="log-group-head">
+                <h3>{{ formatDateLabel(group.date) }}</h3>
+                <span>{{ group.items.length }}</span>
+              </div>
+              <article
+                v-for="task in group.items"
+                :key="task.id"
+                class="log-item"
+                @click="emit('select-task', task.id)"
+              >
+                <div>
+                  <strong>{{ task.title }}</strong>
+                  <p>{{ task.description || '未填写描述' }}</p>
+                </div>
+                <span>{{ formatDateTimeShort(getTaskCalendarSource(task)) }}</span>
+              </article>
+            </section>
+          </div>
+          <p v-else class="empty-text">当前没有已排期任务。</p>
+          <section v-if="unscheduledTasks.length" class="unscheduled-panel">
+            <div class="log-group-head">
+              <h3>未安排时间</h3>
+              <span>{{ unscheduledTasks.length }}</span>
+            </div>
+            <div class="unscheduled-list">
+              <button
+                v-for="task in unscheduledTasks"
+                :key="task.id"
+                type="button"
+                class="unscheduled-chip"
+                @click="emit('select-task', task.id)"
+              >
+                {{ task.title }}
+              </button>
+            </div>
+          </section>
+        </template>
+
+        <template v-else>
+          <div
+            class="calendar-grid"
+            :class="{
+              month: calendarMode === 'month',
+              week: calendarMode === 'week',
+              three: calendarMode === 'three-day',
+              day: calendarMode === 'day',
+            }"
+          >
+            <article
+              v-for="day in visibleCalendarDays"
+              :key="day.key"
+              class="calendar-day"
+              :class="{ muted: !day.isCurrentMonth && calendarMode === 'month', today: day.isToday }"
+            >
+              <div class="calendar-day-head">
+                <strong>{{ formatDateLabel(day.key) }}</strong>
+                <span>{{ day.tasks.length }}</span>
+              </div>
+              <div v-if="day.tasks.length" class="calendar-day-list">
+                <button
+                  v-for="task in day.tasks"
+                  :key="task.id"
+                  type="button"
+                  class="calendar-task"
+                  @click="emit('select-task', task.id)"
+                >
+                  <span>{{ task.title }}</span>
+                  <small>{{ formatDateTimeShort(getTaskCalendarSource(task)) }}</small>
+                </button>
+              </div>
+              <p v-else class="calendar-empty">暂无任务</p>
+            </article>
+          </div>
+        </template>
+      </section>
+    </section>
+
+    <button
+      v-if="selectedTask"
+      type="button"
+      class="resize-handle resize-right"
+      @pointerdown.prevent="startResize('detail', $event)"
+    ></button>
+
+    <aside class="task-detail">
+      <template v-if="selectedTask">
+        <div class="detail-head">
+          <div class="detail-title-row">
+            <button
+              type="button"
+              class="check-circle"
+              :class="{ checked: selectedTask.status === 'completed', completing: isCompletingTask(selectedTask.id) }"
+              @click="handleToggleTask(selectedTask)"
+            >
+              {{ selectedTask.status === 'completed' ? '✓' : '' }}
+            </button>
+            <h2>{{ selectedTask.title }}</h2>
+            <span v-if="detailAutoSave.feedbackVisible" class="detail-update-badge" aria-label="已同步">↻</span>
+          </div>
+          <button type="button" class="ghost-button compact" @click="emit('close-task-detail')">收起</button>
+        </div>
+
+        <div class="detail-block">
+          <span class="detail-label">任务状态</span>
+          <div class="detail-status-display">
+            <span
+              class="status-pill"
+              :class="`status-${getTaskStatusMeta(selectedTask.status).tone}`"
+            >
+              {{ getTaskStatusMeta(selectedTask.status).icon }} {{ getTaskStatusMeta(selectedTask.status).label }}
+            </span>
+          </div>
+        </div>
+
+        <div class="detail-block">
+          <span class="detail-label">任务操作</span>
+          <div class="status-strip">
+            <button
+              type="button"
+              class="status-chip"
+              :class="{ active: selectedTask.status === 'completed' }"
+              @click="selectedTask.status !== 'completed' && handleToggleTask(selectedTask)"
+            >
+              ✓ 已完成
+            </button>
+            <button
+              v-if="selectedTask.status !== 'completed'"
+              type="button"
+              class="status-chip"
+              @click="promptPostponeTask(selectedTask)"
+            >
+              ↗ 延期
+            </button>
+          </div>
+        </div>
+
+        <div class="detail-block">
+          <span class="detail-label">任务标题</span>
+          <input v-model="detailForm.title" type="text" placeholder="任务标题" />
+        </div>
+
+        <div class="detail-block">
+          <span class="detail-label">任务描述</span>
+          <textarea v-model="detailForm.description" rows="4" placeholder="描述任务背景和说明"></textarea>
+        </div>
+
+        <div class="detail-block">
+          <select
+            v-model="detailForm.priority"
+            class="priority-select"
+            :class="getPrioritySelectClass(detailForm.priority)"
+          >
+            <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
+              {{ option.label }}优先级
+            </option>
+          </select>
+        </div>
+
+        <div class="detail-time-list">
+          <label class="detail-time-row">
+            <span class="time-icon">📅</span>
+            <span class="time-label">开始</span>
+            <input v-model="detailForm.start_at" class="inline-time-input" type="datetime-local" step="60" />
+          </label>
+          <label class="detail-time-row">
+            <span class="time-icon">🗓</span>
+            <span class="time-label">截止</span>
+            <input v-model="detailForm.due_date" class="inline-time-input" type="datetime-local" step="60" />
+          </label>
+          <div class="detail-time-row">
+            <span class="time-icon">⏰</span>
+            <span class="time-label">提醒</span>
+            <div class="inline-reminder-editor">
+              <div class="reminder-topline">
+                <label class="inline-check">
+                  <input v-model="detailForm.notify_enabled" type="checkbox" @change="ensureNotifyChannels(detailForm)" />
+                  <span>{{ detailForm.notify_enabled ? '已开启' : '不提醒' }}</span>
+                </label>
+                <div v-if="detailForm.notify_enabled" class="notify-multi-select">
+                  <button type="button" class="notify-select-trigger" @click="toggleNotifyDropdown('detail')">
+                    {{ getNotifySummary(detailForm) }}
+                  </button>
+                  <div v-if="openNotifyDropdown === 'detail'" class="notify-select-menu">
+                    <button
+                      v-for="provider in enabledNotifyProviders"
+                      :key="`detail-notify-${provider.value}`"
+                      type="button"
+                      class="notify-select-item"
+                      :class="{ active: hasNotifyChannel(detailForm, provider.value) }"
+                      @click="toggleNotifyChannel(detailForm, provider.value)"
+                    >
+                      <span>{{ provider.icon }} {{ provider.label }}</span>
+                      <strong>{{ hasNotifyChannel(detailForm, provider.value) ? '✓' : '' }}</strong>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <template v-if="detailForm.notify_enabled">
+                <div class="reminder-offset-row">
+                  <input
+                    v-model="detailForm.notify_offset_minutes"
+                    class="inline-offset-input"
+                    type="number"
+                    min="0"
+                    max="30"
+                    step="1"
+                  />
+                  <span class="time-value">分钟前</span>
+                </div>
+                <p v-if="!enabledNotifyProviders.length" class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
+              </template>
+            </div>
+          </div>
+          <div class="detail-time-row static detail-repeat-row">
+            <span class="time-icon">🔁</span>
+            <span class="time-label">重复</span>
+            <div class="detail-repeat-stack">
+              <div class="detail-repeat-topline">
+                <select v-model="detailForm.recurrence_rule" class="repeat-select">
+                  <option v-for="option in recurrenceOptions" :key="option.value || 'none'" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </select>
+              </div>
+              <template v-if="detailForm.recurrence_rule">
+                <div class="detail-repeat-editor">
+                  <label class="repeat-inline-field">
+                    <span>间隔</span>
+                    <input v-model="detailForm.recurrence_interval" type="number" min="1" step="1" />
+                  </label>
+                  <label class="repeat-inline-field repeat-end-field">
+                    <span>截止时间</span>
+                    <input v-model="detailForm.recurrence_end_at" type="datetime-local" />
+                  </label>
+                  <label v-if="detailForm.recurrence_rule === 'weekly'" class="repeat-inline-field repeat-days-field">
+                    <span>重复日</span>
+                    <input
+                      v-model="detailForm.recurrence_days_text"
+                      class="repeat-days-input"
+                      type="text"
+                      placeholder="输入 1,3,5 表示周一/三/五"
+                    />
+                  </label>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div class="detail-block">
+          <span class="detail-label">标签</span>
+          <div class="tag-editor detail-tag-editor">
+            <div v-if="detailForm.tags.length" class="tag-chip-list">
+                <button
+                  v-for="tag in detailForm.tags"
+                  :key="`detail-${tag}`"
+                  type="button"
+                  class="tag-chip editable"
+                  :style="getTagStyle(tag)"
+                  @click="removeTag(detailForm.tags, tag)"
+                >
+                <span>#{{ tag }}</span>
+                <strong>×</strong>
+              </button>
+            </div>
+            <div class="tag-input-wrap">
+              <input
+                v-model="detailTagInput"
+                class="tag-input"
+                type="text"
+                placeholder="输入标签后回车"
+                @keydown.enter.prevent="commitDetailTag"
+              />
+              <div v-if="getTagSuggestions(detailTagInput, detailForm.tags).length" class="tag-suggestion-menu">
+                <button
+                  v-for="tag in getTagSuggestions(detailTagInput, detailForm.tags)"
+                  :key="`detail-suggest-${tag.name}`"
+                  type="button"
+                  class="tag-suggestion-item"
+                  :style="getTagStyle(tag.name)"
+                  @click="addTag(detailForm.tags, tag.name); detailTagInput = ''"
+                >
+                  #{{ tag.name }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <div v-else class="detail-empty">
+        <h2>选择一个任务</h2>
+        <p>点击列表中的任务后，再在这里查看和编辑详情。</p>
+      </div>
+    </aside>
+
+    <div v-if="advancedModalOpen" class="modal-mask" @click.self="closeAdvancedModal">
+      <div class="modal-panel">
+        <div class="modal-head">
+          <h2>完整创建任务</h2>
+          <button type="button" class="ghost-button compact" @click="closeAdvancedModal">关闭</button>
+        </div>
+
+        <div class="modal-grid">
+          <label class="field-block full">
+            <span>标题</span>
+            <input v-model="advancedForm.title" type="text" placeholder="例如：整理项目周报" />
+          </label>
+          <label class="field-block full">
+            <span>描述</span>
+            <textarea v-model="advancedForm.description" rows="3" placeholder="描述任务背景和说明"></textarea>
+          </label>
+          <label class="field-block full">
+            <span>标签</span>
+            <input v-model="advancedForm.tags_text" type="text" placeholder="多个标签用逗号分隔" />
+          </label>
+
+          <div class="field-block full">
+            <span>优先级</span>
+            <div class="priority-grid">
+              <button
+                v-for="option in priorityOptions"
+                :key="option.value"
+                type="button"
+                class="icon-choice"
+                :class="{ active: advancedForm.priority === option.value }"
+                @click="setAdvancedPriority(option.value)"
+              >
+                <span class="icon-mark">{{ option.icon }}</span>
+                <span>{{ option.label }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="field-block">
+            <span>开始时间</span>
+            <input v-model="advancedForm.start_at" type="datetime-local" />
+          </div>
+          <div class="field-block">
+            <span>截止时间</span>
+            <input v-model="advancedForm.due_date" type="datetime-local" />
+          </div>
+
+          <div class="field-block full">
+            <span>提醒</span>
+            <div class="pill-group">
+              <button
+                v-for="preset in reminderPresets"
+                :key="preset.minutes"
+                type="button"
+                class="pill-button"
+                :class="{ active: advancedForm.notify_enabled && Number(advancedForm.notify_offset_minutes) === preset.minutes }"
+                @click="applyReminderPreset(advancedForm, preset.minutes)"
+              >
+                {{ preset.label }}
+              </button>
+              <button type="button" class="pill-button" @click="clearReminder(advancedForm)">关闭提醒</button>
+            </div>
+          </div>
+
+          <div v-if="advancedForm.notify_enabled" class="field-block full">
+            <span>通知方式</span>
+            <div v-if="enabledNotifyProviders.length" class="notify-channel-row">
+              <button
+                v-for="provider in enabledNotifyProviders"
+                :key="`advanced-notify-${provider.value}`"
+                type="button"
+                class="notify-channel-chip"
+                :class="{ active: hasNotifyChannel(advancedForm, provider.value) }"
+                @click="toggleNotifyChannel(advancedForm, provider.value)"
+              >
+                <span>{{ provider.icon }}</span>
+                <span>{{ provider.label }}</span>
+              </button>
+            </div>
+            <p v-else class="notify-channel-empty">请先到设置页启用至少一个通知组件。</p>
+          </div>
+
+          <div class="field-block">
+            <span>提醒时间</span>
+            <input v-model="advancedForm.reminder_at" type="datetime-local" />
+          </div>
+          <div class="field-block">
+            <span>提前分钟</span>
+            <input v-model="advancedForm.notify_offset_minutes" type="number" min="0" />
+          </div>
+
+          <div class="field-block full">
+            <span>重复</span>
+            <div class="pill-group">
+              <button
+                v-for="option in recurrenceOptions"
+                :key="option.value || 'none'"
+                type="button"
+                class="pill-button"
+                :class="{ active: advancedForm.recurrence_rule === option.value }"
+                @click="advancedForm.recurrence_rule = option.value"
+              >
+                <span>{{ option.icon }}</span>
+                <span>{{ option.label }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="field-block">
+            <span>重复间隔</span>
+            <input v-model="advancedForm.recurrence_interval" type="number" min="1" />
+          </div>
+          <div class="field-block">
+            <span>结束时间</span>
+            <input v-model="advancedForm.recurrence_end_at" type="datetime-local" />
+          </div>
+          <div class="field-block full">
+            <span>每周重复日</span>
+            <input v-model="advancedForm.recurrence_days_text" type="text" placeholder="仅每周重复时使用，输入 0-6" />
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closeAdvancedModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!advancedForm.title" @click="submitAdvancedTask">创建</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="postponeModalOpen" class="modal-mask" @click.self="closePostponeModal">
+      <div class="modal-panel modal-panel-compact">
+        <div class="modal-head">
+          <h2>延期任务</h2>
+          <button type="button" class="ghost-button compact" @click="closePostponeModal">关闭</button>
+        </div>
+        <div class="modal-grid single-column-grid">
+          <label class="field-block full">
+            <span>新的截止时间</span>
+            <input v-model="postponeDueDate" type="datetime-local" step="60" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="closePostponeModal">取消</button>
+          <button type="button" class="primary-button" :disabled="!postponeDueDate" @click="submitPostponeTask">确认延期</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</template>

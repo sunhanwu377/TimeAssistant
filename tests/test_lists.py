@@ -1,7 +1,10 @@
 def test_create_list(client, auth_headers):
     response = client.post(
         "/api/lists",
-        json={"name": "Work", "description": "Work tasks"},
+        json={
+            "name": "Work",
+            "description": "Work tasks"
+        },
         headers=auth_headers,
     )
 
@@ -30,8 +33,7 @@ def test_update_list(client, auth_headers, default_list):
 
 
 def test_delete_list(client, auth_headers, default_list):
-    response = client.delete(
-        "/api/lists/{0}".format(default_list), headers=auth_headers
-    )
+    response = client.delete("/api/lists/{0}".format(default_list),
+                             headers=auth_headers)
 
     assert response.status_code == 200

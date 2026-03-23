@@ -1,0 +1,190 @@
+from urllib.parse import urlparse
+
+
+def create_memos_webhook_config(client, auth_headers, default_list):
+    response = client.put(
+        "/api/webhook-configs/memos",
+        json={
+            "list_id": default_list,
+            "enabled": True,
+            "config": {
+                "default_tags": ["notes"]
+            },
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 200
+    return response.get_json()
+
+
+def test_upsert_webhook_config(client, auth_headers, default_list):
+    data = create_memos_webhook_config(client, auth_headers, default_list)
+
+    assert data["provider"] == "memos"
+    assert data["list_id"] == default_list
+    assert data["enabled"] is True
+    assert data["endpoint_token"]
+    assert data["webhook_url"].endswith(data["endpoint_token"])
+
+
+def test_memos_webhook_creates_task(client, auth_headers, default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.post(
+        webhook_path,
+        json={
+            "event": "memo.created",
+            "timestamp": 1710000000,
+            "data": {
+                "id": 123,
+                "content": "今天学了 webhook\n+ [ ] 完成 webhook 接入\n+ [x] 编写测试",
+                "visibility": "PUBLIC",
+                "creator": {
+                    "id": 1,
+                    "name": "alice"
+                },
+                "createdTs": 1710000000,
+                "updatedTs": 1710000000,
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["action"] == "created"
+    assert len(data["tasks"]) == 2
+    assert data["tasks"][0]["title"] == "完成 webhook 接入"
+    assert sorted(data["tasks"][0]["tags"]) == ["memos", "notes"]
+    assert data["tasks"][1]["status"] == "completed"
+
+    tasks_response = client.get("/api/tasks?tag=memos", headers=auth_headers)
+    assert tasks_response.status_code == 200
+    tasks = tasks_response.get_json()
+    assert len(tasks) == 2
+    assert tasks[0]["title"] in ("完成 webhook 接入", "编写测试")
+    assert {task["status"] for task in tasks} == {"pending", "completed"}
+
+
+def test_memos_webhook_updates_existing_task(client, auth_headers,
+                                             default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    client.post(
+        webhook_path,
+        json={
+            "event": "memo.created",
+            "timestamp": 1710000000,
+            "data": {
+                "id": 123,
+                "content": "+ [ ] 旧任务\n+ [ ] 第二项"
+            },
+        },
+    )
+    response = client.post(
+        webhook_path,
+        json={
+            "event": "memo.updated",
+            "timestamp": 1710000001,
+            "data": {
+                "id": 123,
+                "content": "+ [x] 旧任务\n+ [ ] 第二项"
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["action"] == "updated"
+    assert len(data["tasks"]) == 2
+    assert {task["status"]
+            for task in data["tasks"]} == {"completed", "pending"}
+
+    tasks_response = client.get("/api/tasks", headers=auth_headers)
+    tasks = tasks_response.get_json()
+    assert len(tasks) == 2
+    status_by_title = {task["title"]: task["status"] for task in tasks}
+    assert status_by_title["旧任务"] == "completed"
+    assert status_by_title["第二项"] == "pending"
+
+
+def test_memos_webhook_deletes_task(client, auth_headers, default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    client.post(
+        webhook_path,
+        json={
+            "event": "memo.created",
+            "timestamp": 1710000000,
+            "data": {
+                "id": 123,
+                "content": "+ [ ] 待删除一\n+ [ ] 待删除二"
+            },
+        },
+    )
+    response = client.post(
+        webhook_path,
+        json={
+            "event": "memo.deleted",
+            "timestamp": 1710000002,
+            "data": {
+                "id": 123,
+                "content": "+ [ ] 待删除一\n+ [ ] 待删除二"
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["action"] == "deleted"
+
+    tasks_response = client.get("/api/tasks", headers=auth_headers)
+    assert tasks_response.status_code == 200
+    assert tasks_response.get_json() == []
+
+
+def test_webhook_rejects_unsupported_event(client, auth_headers, default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.post(
+        webhook_path,
+        json={
+            "event": "memo.archived",
+            "timestamp": 1710000002,
+            "data": {
+                "id": 123,
+                "content": "ignored"
+            },
+        },
+    )
+
+    assert response.status_code == 400
+
+
+def test_memos_webhook_ignores_non_todo_content(client, auth_headers,
+                                                default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.post(
+        webhook_path,
+        json={
+            "event": "memo.created",
+            "timestamp": 1710000000,
+            "data": {
+                "id": 123,
+                "content": "今天学了 webhook"
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["action"] == "ignored"
+    assert data["tasks"] == []
+
+    tasks_response = client.get("/api/tasks", headers=auth_headers)
+    assert tasks_response.status_code == 200
+    assert tasks_response.get_json() == []

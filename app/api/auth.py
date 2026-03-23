@@ -1,27 +1,31 @@
 from flask import Blueprint, jsonify, request
 
+from app.common.auth import generate_token, check_rate_limit
 from app.extensions import db
 from app.models import User
-from app.utils import generate_token
-
 
 auth_bp = Blueprint("auth", __name__)
 
 
-def _validate_registration_payload(payload):
+def validate_registration_payload(payload):
     required_fields = ("username", "email", "password")
     missing = [field for field in required_fields if not payload.get(field)]
     if missing:
         return "Missing required fields: " + ", ".join(missing)
-    if len(payload["password"]) < 6:
-        return "Password must be at least 6 characters"
+    if len(payload["password"]) < 8:
+        return "Password must be at least 8 characters"
     return None
 
 
 @auth_bp.route("/register", methods=["POST"])
 def register():
+    try:
+        check_rate_limit()
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 429
+
     payload = request.get_json(silent=True) or {}
-    error = _validate_registration_payload(payload)
+    error = validate_registration_payload(payload)
     if error:
         return jsonify({"message": error}), 400
 
@@ -37,19 +41,22 @@ def register():
     db.session.commit()
 
     return (
-        jsonify(
-            {
-                "message": "User registered successfully",
-                "user": user.to_dict(),
-                "token": generate_token(user),
-            }
-        ),
+        jsonify({
+            "message": "User registered successfully",
+            "user": user.to_dict(),
+            "token": generate_token(user),
+        }),
         201,
     )
 
 
 @auth_bp.route("/login", methods=["POST"])
 def login():
+    try:
+        check_rate_limit()
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 429
+
     payload = request.get_json(silent=True) or {}
     email = payload.get("email")
     password = payload.get("password")

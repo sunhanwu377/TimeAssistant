@@ -1,0 +1,338 @@
+from datetime import datetime
+
+from flask import Blueprint, g, jsonify, request
+
+from app.common.auth import jwt_required
+from app.common.nlp import parse_natural_language_task
+from app.common.time import parse_iso_datetime
+from app.extensions import db
+from app.models import Task
+from app.services.tasks import (
+    build_task_calendar_view,
+    build_next_recurring_task,
+    build_task_search_query,
+    apply_task_payload,
+    derive_task_status,
+    extract_inline_tags,
+    get_user_list,
+    get_user_task,
+    merge_tag_lists,
+    move_task_within_list,
+    next_sort_order,
+    refresh_user_task_statuses,
+    resequence_list,
+)
+
+tasks_bp = Blueprint("tasks", __name__)
+
+
+def get_task_or_404(task_id):
+    """Load a task scoped to the current user."""
+    task = get_user_task(g.current_user.id, task_id)
+    if task is None:
+        return None, (jsonify({"message": "Task not found"}), 404)
+    return task, None
+
+
+@tasks_bp.route("/tasks", methods=["GET"])
+@jwt_required
+def list_tasks():
+    """Return the current user's tasks with a unified search surface."""
+    refresh_user_task_statuses(g.current_user.id)
+    try:
+        query = build_task_search_query(
+            g.current_user.id,
+            {
+                "list_id": request.args.get("list_id", type=int),
+                "status": request.args.get("status"),
+                "priority": request.args.get("priority"),
+                "q": request.args.get("q"),
+                "tag": request.args.get("tag"),
+                "pinned": request.args.get("pinned"),
+                "due_before": request.args.get("due_before"),
+                "due_after": request.args.get("due_after"),
+                "reminder_before": request.args.get("reminder_before"),
+                "notify_enabled": request.args.get("notify_enabled"),
+                "notify_channel": request.args.get("notify_channel"),
+                "time_field": request.args.get("time_field"),
+                "time_from": request.args.get("time_from"),
+                "time_to": request.args.get("time_to"),
+            },
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+
+    tasks = query.order_by(
+        Task.is_pinned.desc(),
+        Task.sort_order.asc(),
+        Task.due_date.is_(None),
+        Task.due_date.asc(),
+        Task.created_at.desc(),
+    ).all()
+    return jsonify([task.to_dict() for task in tasks])
+
+
+@tasks_bp.route("/tasks/calendar", methods=["GET"])
+@jwt_required
+def get_calendar_view():
+    """Return a week or month oriented task calendar view."""
+    refresh_user_task_statuses(g.current_user.id)
+    try:
+        payload = build_task_calendar_view(
+            g.current_user.id,
+            {
+                "view": request.args.get("view", "week"),
+                "date": request.args.get("date"),
+                "include_unscheduled": request.args.get(
+                    "include_unscheduled",
+                    "true",
+                ),
+                "list_id": request.args.get("list_id", type=int),
+                "status": request.args.get("status"),
+                "priority": request.args.get("priority"),
+                "tag": request.args.get("tag"),
+            },
+            parse_iso_datetime,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    return jsonify(payload)
+
+
+@tasks_bp.route("/tasks", methods=["POST"])
+@jwt_required
+def create_task():
+    """Create a task from a JSON payload."""
+    payload = request.get_json(silent=True) or {}
+    if "title" in payload:
+        payload["title"], inline_tags = extract_inline_tags(payload["title"])
+        if inline_tags or "tags" in payload:
+            payload["tags"] = merge_tag_lists(inline_tags, payload.get("tags"))
+    task = Task(user_id=g.current_user.id)
+
+    error = apply_task_payload(g.current_user.id, task, payload, partial=False)
+    if error:
+        status_code = 404 if error == "List not found" else 400
+        return jsonify({"message": error}), status_code
+
+    db.session.add(task)
+    db.session.commit()
+    return jsonify(task.to_dict()), 201
+
+
+@tasks_bp.route("/tasks/natural-language", methods=["POST"])
+@jwt_required
+def create_task_from_natural_language():
+    """Create a task by parsing a Chinese natural-language sentence."""
+    payload = request.get_json(silent=True) or {}
+    text = payload.get("text")
+    list_id = payload.get("list_id")
+    if not text:
+        return jsonify({"message": "text is required"}), 400
+    if not list_id:
+        return jsonify({"message": "list_id is required"}), 400
+
+    try:
+        parsed = parse_natural_language_task(text)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+
+    task_payload = {
+        "title": parsed["title"],
+        "list_id": list_id,
+        "start_at": parsed["scheduled_at"].isoformat(),
+        "due_date": parsed["scheduled_at"].isoformat(),
+    }
+
+    optional_fields = (
+        "description",
+        "priority",
+        "status",
+        "reminder_at",
+        "is_pinned",
+        "sort_order",
+        "tags",
+        "notify_enabled",
+        "notify_offset_minutes",
+        "notify_channels",
+        "recurrence_rule",
+        "recurrence_interval",
+        "recurrence_days",
+        "recurrence_end_at",
+    )
+    for field in optional_fields:
+        if field in payload:
+            task_payload[field] = payload[field]
+
+    parsed_tags = parsed.get("tags", [])
+    task_payload["title"], inline_tags = extract_inline_tags(task_payload["title"])
+    merged_tags = merge_tag_lists(parsed_tags, inline_tags, task_payload.get("tags"))
+    if merged_tags:
+        task_payload["tags"] = merged_tags
+
+    task = Task(user_id=g.current_user.id)
+    error = apply_task_payload(
+        g.current_user.id,
+        task,
+        task_payload,
+        partial=False,
+    )
+    if error:
+        status_code = 404 if error == "List not found" else 400
+        return jsonify({"message": error}), status_code
+
+    db.session.add(task)
+    db.session.commit()
+    return jsonify({"task": task.to_dict(), "parsed": parsed}), 201
+
+
+@tasks_bp.route("/tasks/<int:task_id>", methods=["GET"])
+@jwt_required
+def get_task(task_id):
+    refresh_user_task_statuses(g.current_user.id)
+    task, error = get_task_or_404(task_id)
+    if error:
+        return error
+    return jsonify(task.to_dict(include_subtasks=True))
+
+
+@tasks_bp.route("/tasks/<int:task_id>", methods=["PATCH"])
+@jwt_required
+def update_task(task_id):
+    task, error = get_task_or_404(task_id)
+    if error:
+        return error
+
+    original_list_id = task.list_id
+    payload = request.get_json(silent=True) or {}
+    error = apply_task_payload(g.current_user.id, task, payload, partial=True)
+    if error:
+        status_code = 404 if error == "List not found" else 400
+        return jsonify({"message": error}), status_code
+
+    if (
+        "list_id" in payload
+        and original_list_id != task.list_id
+        and "sort_order" not in payload
+    ):
+        task.sort_order = next_sort_order(g.current_user.id, task.list_id)
+        resequence_list(g.current_user.id, original_list_id)
+
+    if "sort_order" in payload or "is_pinned" in payload:
+        resequence_list(g.current_user.id, task.list_id)
+
+    db.session.commit()
+    return jsonify(task.to_dict())
+
+
+@tasks_bp.route("/tasks/<int:task_id>", methods=["DELETE"])
+@jwt_required
+def delete_task(task_id):
+    task, error = get_task_or_404(task_id)
+    if error:
+        return error
+
+    db.session.delete(task)
+    db.session.commit()
+    return jsonify({"message": "Task deleted successfully"})
+
+
+@tasks_bp.route("/tasks/<int:task_id>/complete", methods=["POST"])
+@jwt_required
+def complete_task(task_id):
+    task, error = get_task_or_404(task_id)
+    if error:
+        return error
+
+    task.status = "completed"
+    task.completed_at = datetime.utcnow()
+    next_task = build_next_recurring_task(task)
+    if next_task is not None:
+        db.session.add(next_task)
+    db.session.commit()
+    payload = {"task": task.to_dict()}
+    if next_task is not None:
+        payload["next_task"] = next_task.to_dict()
+    return jsonify(payload)
+
+
+@tasks_bp.route("/tasks/<int:task_id>/reopen", methods=["POST"])
+@jwt_required
+def reopen_task(task_id):
+    task, error = get_task_or_404(task_id)
+    if error:
+        return error
+
+    task.completed_at = None
+    task.status = "pending"
+    task.status = derive_task_status(task)
+    task.notified_at = None
+    db.session.commit()
+    return jsonify(task.to_dict())
+
+
+@tasks_bp.route("/tasks/<int:task_id>/postpone", methods=["POST"])
+@jwt_required
+def postpone_task(task_id):
+    task, error = get_task_or_404(task_id)
+    if error:
+        return error
+
+    payload = request.get_json(silent=True) or {}
+    due_date = payload.get("due_date")
+    if not due_date:
+        return jsonify({"message": "due_date is required"}), 400
+
+    try:
+        task.due_date = parse_iso_datetime(due_date)
+    except ValueError:
+        return jsonify({"message":
+                        "Invalid due_date format, use ISO 8601"}), 400
+
+    if task.status != "completed":
+        task.status = derive_task_status(task)
+        task.completed_at = None
+    task.notified_at = None
+    db.session.commit()
+    return jsonify(task.to_dict())
+
+
+@tasks_bp.route("/tasks/<int:task_id>/move", methods=["POST"])
+@jwt_required
+def move_task(task_id):
+    task, error = get_task_or_404(task_id)
+    if error:
+        return error
+
+    payload = request.get_json(silent=True) or {}
+    target_list_id = payload.get("list_id", task.list_id)
+    target_sort_order = payload.get("sort_order")
+
+    if target_sort_order is None:
+        return jsonify({"message": "sort_order is required"}), 400
+
+    try:
+        target_sort_order = int(target_sort_order)
+    except (TypeError, ValueError):
+        return jsonify({"message": "sort_order must be an integer"}), 400
+
+    if target_sort_order < 0:
+        return jsonify(
+            {"message": "sort_order must be greater than or equal to 0"}), 400
+
+    task_list = get_user_list(g.current_user.id, target_list_id)
+    if task_list is None:
+        return jsonify({"message": "List not found"}), 404
+
+    original_list_id = task.list_id
+    move_task_within_list(
+        g.current_user.id,
+        task,
+        task_list.id,
+        target_sort_order,
+    )
+    if original_list_id != task.list_id:
+        resequence_list(g.current_user.id, original_list_id)
+
+    db.session.commit()
+    return jsonify(task.to_dict())

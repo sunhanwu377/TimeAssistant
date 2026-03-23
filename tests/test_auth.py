@@ -39,7 +39,10 @@ def test_register_rejects_duplicate_email(client):
 def test_login_success(client, user):
     response = client.post(
         "/api/auth/login",
-        json={"email": "alice@example.com", "password": "secret123"},
+        json={
+            "email": "alice@example.com",
+            "password": "secret123"
+        },
     )
 
     assert response.status_code == 200
@@ -49,7 +52,10 @@ def test_login_success(client, user):
 def test_login_rejects_invalid_password(client, user):
     response = client.post(
         "/api/auth/login",
-        json={"email": "alice@example.com", "password": "wrong-password"},
+        json={
+            "email": "alice@example.com",
+            "password": "wrong-password"
+        },
     )
 
     assert response.status_code == 401
@@ -61,4 +67,12 @@ def test_health_returns_version(client):
     assert response.status_code == 200
     data = response.get_json()
     assert data["status"] == "ok"
-    assert data["version"] == "1.0.0"
+    assert data["version"] == "1.5.0"
+    assert response.headers["X-Request-ID"]
+    assert "hostname" in data
+    assert "uptime" in data
+    assert "uptime_seconds" in data
+    assert "cpu_percent" in data
+    assert "memory" in data
+    assert "rss_mb" in data["memory"]
+    assert "vms_mb" in data["memory"]

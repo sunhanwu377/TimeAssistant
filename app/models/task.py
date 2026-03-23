@@ -1,0 +1,168 @@
+import json
+from datetime import timedelta
+
+from app.extensions import db
+from app.models.mixins import TimestampMixin
+
+
+class Task(TimestampMixin, db.Model):
+    __tablename__ = "tasks"
+
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(200), nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(20),
+                       nullable=False,
+                       default="pending",
+                       index=True)
+    priority = db.Column(db.String(20), nullable=False, default="medium")
+    start_at = db.Column(db.DateTime, nullable=True, index=True)
+    due_date = db.Column(db.DateTime, nullable=True, index=True)
+    reminder_at = db.Column(db.DateTime, nullable=True, index=True)
+    recurrence_rule = db.Column(db.String(20),
+                                nullable=True,
+                                index=True)
+    recurrence_interval = db.Column(db.Integer,
+                                    nullable=False,
+                                    default=1)
+    recurrence_days_raw = db.Column(db.Text, nullable=False, default="[]")
+    recurrence_end_at = db.Column(db.DateTime, nullable=True)
+    completed_at = db.Column(db.DateTime, nullable=True)
+    is_pinned = db.Column(db.Boolean,
+                          nullable=False,
+                          default=False,
+                          index=True)
+    sort_order = db.Column(db.Integer, nullable=False, default=0, index=True)
+    tags_raw = db.Column(db.Text, nullable=False, default="[]")
+    notify_enabled = db.Column(db.Boolean,
+                               nullable=False,
+                               default=False,
+                               index=True)
+    notify_offset_minutes = db.Column(db.Integer, nullable=False, default=30)
+    notify_channels_raw = db.Column(db.Text, nullable=False, default="[]")
+    notified_at = db.Column(db.DateTime, nullable=True, index=True)
+    user_id = db.Column(db.Integer,
+                        db.ForeignKey("users.id"),
+                        nullable=False,
+                        index=True)
+    list_id = db.Column(db.Integer,
+                        db.ForeignKey("task_lists.id"),
+                        nullable=False,
+                        index=True)
+    subtasks = db.relationship(
+        "SubTask",
+        back_populates="parent_task",
+        cascade="all, delete-orphan",
+        order_by="SubTask.sort_order.asc(), SubTask.id.asc()",
+        lazy="select",
+    )
+
+    @property
+    def tags(self):
+        try:
+            parsed = json.loads(self.tags_raw or "[]")
+        except (TypeError, ValueError):
+            return []
+        return [tag for tag in parsed if isinstance(tag, str)]
+
+    def set_tags(self, tags):
+        self.tags_raw = json.dumps(tags or [], ensure_ascii=True)
+
+    @property
+    def notify_channels(self):
+        try:
+            parsed = json.loads(self.notify_channels_raw or "[]")
+        except (TypeError, ValueError):
+            return []
+        return [item for item in parsed if isinstance(item, str)]
+
+    def set_notify_channels(self, channels):
+        self.notify_channels_raw = json.dumps(channels or [],
+                                              ensure_ascii=True)
+
+    @property
+    def recurrence_days(self):
+        try:
+            parsed = json.loads(self.recurrence_days_raw or "[]")
+        except (TypeError, ValueError):
+            return []
+        return [day for day in parsed if isinstance(day, int)]
+
+    def set_recurrence_days(self, days):
+        self.recurrence_days_raw = json.dumps(days or [], ensure_ascii=True)
+
+    def get_notify_at(self):
+        if self.reminder_at:
+            return self.reminder_at
+
+        reference_time = self.start_at or self.due_date
+        if not reference_time or not self.notify_enabled:
+            return None
+
+        return reference_time - timedelta(minutes=self.notify_offset_minutes)
+
+    def to_dict(self, include_subtasks=False):
+        notify_at = self.get_notify_at()
+        completed_subtask_count = len(
+            [item for item in self.subtasks if item.status == "completed"]
+        )
+        payload = {
+            "id":
+            self.id,
+            "title":
+            self.title,
+            "description":
+            self.description,
+            "status":
+            self.status,
+            "priority":
+            self.priority,
+            "start_at":
+            self.start_at.isoformat() + "Z" if self.start_at else None,
+            "due_date":
+            self.due_date.isoformat() + "Z" if self.due_date else None,
+            "reminder_at":
+            self.reminder_at.isoformat() + "Z" if self.reminder_at else None,
+            "recurrence_rule":
+            self.recurrence_rule,
+            "recurrence_interval":
+            self.recurrence_interval,
+            "recurrence_days":
+            self.recurrence_days,
+            "recurrence_end_at":
+            self.recurrence_end_at.isoformat() + "Z"
+            if self.recurrence_end_at else None,
+            "completed_at":
+            self.completed_at.isoformat() + "Z" if self.completed_at else None,
+            "is_pinned":
+            self.is_pinned,
+            "sort_order":
+            self.sort_order,
+            "tags":
+            self.tags,
+            "notify_enabled":
+            self.notify_enabled,
+            "notify_offset_minutes":
+            self.notify_offset_minutes,
+            "notify_channels":
+            self.notify_channels,
+            "notify_at":
+            notify_at.isoformat() + "Z" if notify_at else None,
+            "notified_at":
+            self.notified_at.isoformat() + "Z" if self.notified_at else None,
+            "user_id":
+            self.user_id,
+            "list_id":
+            self.list_id,
+            "subtask_count":
+            len(self.subtasks),
+            "completed_subtask_count":
+            completed_subtask_count,
+            "created_at":
+            self.created_at.isoformat() + "Z",
+            "updated_at":
+            self.updated_at.isoformat() + "Z",
+        }
+        if include_subtasks:
+            payload["subtasks"] = [item.to_dict() for item in self.subtasks]
+        return payload
