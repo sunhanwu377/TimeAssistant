@@ -2310,6 +2310,10 @@ select:focus {
   font-size: 20px;
 }
 
+.settings-subsection-head {
+  margin-top: 18px;
+}
+
 .settings-form-grid,
 .settings-feature-grid {
   display: grid;

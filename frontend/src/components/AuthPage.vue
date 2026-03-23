@@ -47,7 +47,7 @@ const emit = defineEmits(['switch-mode', 'login', 'register'])
         </div>
 
         <form v-if="authMode === 'login'" class="stack" @submit.prevent="emit('login')">
-          <input v-model="loginForm.email" type="email" placeholder="请输入邮箱" />
+          <input v-model="loginForm.email" type="text" placeholder="请输入用户名或邮箱" />
           <input v-model="loginForm.password" type="password" placeholder="请输入密码" />
           <button class="primary-button auth-submit" :disabled="loading">登录</button>
           <div class="auth-inline-switch">

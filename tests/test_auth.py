@@ -52,6 +52,19 @@ def test_login_success(client, user):
     assert "token" in response.get_json()
 
 
+def test_login_supports_username(client, user):
+    response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "alice",
+            "password": "secret123"
+        },
+    )
+
+    assert response.status_code == 200
+    assert "token" in response.get_json()
+
+
 def test_login_rejects_invalid_password(client, user):
     response = client.post(
         "/api/auth/login",
@@ -62,6 +75,45 @@ def test_login_rejects_invalid_password(client, user):
     )
 
     assert response.status_code == 401
+
+
+def test_change_password_success(client, auth_headers, user):
+    response = client.post(
+        "/api/auth/change-password",
+        headers=auth_headers,
+        json={
+            "current_password": "secret123",
+            "new_password": "newsecret456",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["message"] == "Password updated successfully"
+
+    login_response = client.post(
+        "/api/auth/login",
+        json={
+            "email": "alice@example.com",
+            "password": "newsecret456",
+        },
+    )
+
+    assert login_response.status_code == 200
+
+
+def test_change_password_rejects_wrong_current_password(
+        client, auth_headers, user):
+    response = client.post(
+        "/api/auth/change-password",
+        headers=auth_headers,
+        json={
+            "current_password": "wrong-password",
+            "new_password": "newsecret456",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "Current password is incorrect"
 
 
 def test_health_returns_version(client):

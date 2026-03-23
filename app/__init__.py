@@ -80,6 +80,13 @@ def create_app(config_object=None):
     app.register_blueprint(llm_bp, url_prefix="/api")
     app.register_blueprint(webhooks_bp)
 
+    @app.route(
+        "/api/<path:path>",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    )
+    def handle_unknown_api(path):
+        return jsonify({"message": "Not found"}), 404
+
     @app.route("/health", methods=["GET"])
     def health():
         """Return health status. Detailed metrics can be disabled via config."""

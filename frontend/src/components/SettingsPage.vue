@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import BrandLogo from './BrandLogo.vue'
 
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
 const props = defineProps({
   user: {
     type: Object,
@@ -36,6 +38,12 @@ const accountForm = reactive({
   username: '',
   email: '',
   timezone: 'Asia/Shanghai',
+})
+
+const passwordForm = reactive({
+  current_password: '',
+  new_password: '',
+  confirm_password: '',
 })
 
 const barkForm = reactive({
@@ -93,10 +101,10 @@ const sectionMeta = computed(() => {
   if (activeSection.value === 'account') {
     return {
       title: '账号设置',
-      description: '管理当前账号的基础身份信息和展示资料。',
+      description: '管理当前账号的基础身份信息，并在这里修改登录密码。',
       bullets: [
-        '当前版本账号资料仅展示，不会写回后端用户表。',
-        '建议后续接入头像、密码修改和时区偏好接口。',
+        '用户名和邮箱当前仍为只读展示，避免误改登录标识。',
+        '密码修改需要先验证当前密码，新密码至少 8 位。',
       ],
     }
   }
@@ -150,7 +158,7 @@ async function request(path, options = {}) {
     headers.Authorization = `Bearer ${props.token}`
   }
 
-  const response = await fetch(path, {
+  const response = await fetch(`${apiBase}${path}`, {
     ...options,
     headers,
   })
@@ -321,6 +329,40 @@ async function saveBarkConfig() {
     await loadBarkConfig()
     emit('configs-updated')
     setMessage('Bark 配置已保存')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function changePassword() {
+  if (!passwordForm.current_password || !passwordForm.new_password || !passwordForm.confirm_password) {
+    setError('请完整填写当前密码、新密码和确认密码')
+    return
+  }
+  if (passwordForm.new_password.length < 8) {
+    setError('新密码至少需要 8 位')
+    return
+  }
+  if (passwordForm.new_password !== passwordForm.confirm_password) {
+    setError('两次输入的新密码不一致')
+    return
+  }
+
+  saving.value = true
+  try {
+    await request('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        current_password: passwordForm.current_password,
+        new_password: passwordForm.new_password,
+      }),
+    })
+    passwordForm.current_password = ''
+    passwordForm.new_password = ''
+    passwordForm.confirm_password = ''
+    setMessage('密码已更新')
   } catch (err) {
     setError(err.message)
   } finally {
@@ -507,6 +549,29 @@ onMounted(() => {
           <label class="settings-field">
             <span>时区</span>
             <input v-model="accountForm.timezone" type="text" />
+          </label>
+        </div>
+
+        <div class="settings-panel-head settings-subsection-head">
+          <div>
+            <p class="settings-panel-label">Security</p>
+            <h2>修改密码</h2>
+          </div>
+          <button type="button" class="primary-button compact" :disabled="saving" @click="changePassword">更新密码</button>
+        </div>
+
+        <div class="settings-feature-grid single-column">
+          <label class="settings-field full">
+            <span>当前密码</span>
+            <input v-model="passwordForm.current_password" type="password" placeholder="请输入当前登录密码" />
+          </label>
+          <label class="settings-field full">
+            <span>新密码</span>
+            <input v-model="passwordForm.new_password" type="password" placeholder="至少 8 位" />
+          </label>
+          <label class="settings-field full">
+            <span>确认新密码</span>
+            <input v-model="passwordForm.confirm_password" type="password" placeholder="再次输入新密码" />
           </label>
         </div>
       </article>
