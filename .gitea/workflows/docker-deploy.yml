@@ -9,7 +9,9 @@ jobs:
   deploy:
     name: Build image and restart container
     runs-on:
-      - ubuntu-latest
+      # Match a Docker-mode runner label such as:
+      # docker-deploy:docker://<image-with-git-and-docker-compose>
+      - docker-deploy
     steps:
       - name: Checkout code
         env:
