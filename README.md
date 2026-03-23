@@ -191,7 +191,7 @@ SECRET_KEY=local-dev-secret python run.py
 ```bash
 cp .env.example .env
 # 填入强随机 SECRET_KEY 后执行
-# 默认容器时区为 UTC+8（Asia/Shanghai），可按需修改 TZ / SCHEDULER_TIMEZONE
+# 默认容器系统时区为 UTC+8（Asia/Shanghai），业务时区默认使用 APP_TIMEZONE=+8
 docker compose up --build -d
 ```
 
@@ -208,12 +208,35 @@ SQLite 数据文件会持久化到本地 `instance/` 目录，前端静态资源
 ./scripts/deploy_local.sh
 ```
 
+如果要以其他时区部署，可显式传入：
+
+```bash
+./scripts/deploy_local.sh --timezone +9
+./scripts/deploy_local.sh --timezone America/New_York
+```
+
 脚本行为：
 
 - 若根目录不存在 `.env`，会基于 `.env.example` 自动生成
 - 自动写入一个强随机 `SECRET_KEY`
+- 若未传 `--timezone`，默认使用 `+8`
 - 执行 `docker compose up --build -d`
 - 启动单个应用容器
+
+## 本地开发启动
+
+```bash
+./scripts/start_local.sh
+```
+
+也支持显式传时区：
+
+```bash
+./scripts/start_local.sh --timezone +8
+./scripts/start_local.sh --timezone Europe/Berlin
+```
+
+脚本会把 `APP_TIMEZONE` 和 `SCHEDULER_TIMEZONE` 一起设置为传入值；不传时默认使用 `+8`。
 
 ## 运行测试
 
@@ -228,8 +251,9 @@ PYTHONPATH=. pytest -q
 - `JWT_EXPIRES_IN`：JWT 过期秒数，默认 86400。
 - `LOG_LEVEL`：日志级别，默认 INFO。
 - `ENABLE_SCHEDULER`：是否启用定时任务，默认 true。
-- `TZ`：容器系统时区，默认 `Asia/Shanghai`（UTC+8）。
-- `SCHEDULER_TIMEZONE`：定时任务时区，默认 `Asia/Shanghai`。
+- `TZ`：容器系统时区，默认 `Asia/Shanghai`（UTC+8），主要影响容器级时间表现。
+- `APP_TIMEZONE`：应用业务时区，默认 `+8`，支持 `+8`、`-5`、`UTC+8`、`Asia/Tokyo` 这类写法。
+- `SCHEDULER_TIMEZONE`：定时任务时区，默认跟随 `APP_TIMEZONE`，同样支持偏移和 IANA 时区名。
 - `DATABASE_URL`：数据库连接串，未设置时使用内置 SQLite。
 - `HEALTH_EXPOSE_DETAIL`：是否在 `/health` 输出主机指标，默认 true。
 - `CORS_ALLOWED_ORIGINS`：允许访问后端 API 的前端来源列表。
