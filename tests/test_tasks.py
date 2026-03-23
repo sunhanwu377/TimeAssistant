@@ -1,3 +1,8 @@
+from app.common.time import parse_iso_datetime
+from app.models import Task
+from app.services.tasks import refresh_all_task_statuses
+
+
 def test_create_task(client, auth_headers, default_list):
     response = client.post(
         "/api/tasks",
@@ -19,6 +24,7 @@ def test_create_task(client, auth_headers, default_list):
     assert data["title"] == "Finish report"
     assert data["status"] == "in_progress"
     assert data["is_pinned"] is True
+    assert data["auto_complete_on_overdue"] is False
     assert data["tags"] == ["work", "important"]
     assert data["reminder_at"].startswith("2026-03-29T20:00:00")
 
@@ -334,6 +340,63 @@ def test_task_status_derives_from_schedule_fields(client, auth_headers,
     assert pending_response.get_json()["status"] == "pending"
     assert not_started_response.get_json()["status"] == "not_started"
     assert overdue_response.get_json()["status"] == "overdue"
+
+
+def test_overdue_task_can_auto_complete_via_status_refresh(
+        client, auth_headers, default_list, app):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Auto archive",
+            "list_id": default_list,
+            "due_date": "2026-03-23T09:00:00",
+            "auto_complete_on_overdue": True,
+        },
+        headers=auth_headers,
+    )
+
+    task_id = create_response.get_json()["id"]
+
+    with app.app_context():
+        changed_task_ids = refresh_all_task_statuses(
+            now=parse_iso_datetime("2026-03-23T10:00:00")
+        )
+        task = Task.query.get(task_id)
+
+        assert task is not None
+        assert task.id in changed_task_ids
+        assert task.status == "completed"
+        assert task.completed_at is not None
+
+
+def test_overdue_recurring_task_auto_complete_creates_next_instance(
+        client, auth_headers, default_list, app):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Daily cleanup",
+            "list_id": default_list,
+            "due_date": "2026-03-23T09:00:00",
+            "auto_complete_on_overdue": True,
+            "recurrence_rule": "daily",
+            "recurrence_interval": 1,
+        },
+        headers=auth_headers,
+    )
+
+    task_id = create_response.get_json()["id"]
+
+    with app.app_context():
+        refresh_all_task_statuses(now=parse_iso_datetime("2026-03-23T10:00:00"))
+        tasks = Task.query.filter_by(title="Daily cleanup").order_by(Task.id.asc()).all()
+
+        assert len(tasks) == 2
+        assert tasks[0].id == task_id
+        assert tasks[0].status == "completed"
+        assert tasks[0].completed_at is not None
+        assert tasks[1].status == "pending"
+        assert tasks[1].due_date == parse_iso_datetime("2026-03-24T09:00:00")
+        assert tasks[1].auto_complete_on_overdue is True
 
 
 def test_complete_recurring_daily_task_creates_next_instance(

@@ -1,9 +1,24 @@
 from app.common.time import utc_now
 from app.extensions import db
 from app.models import Task, User
+from app.services.tasks.recurrence import build_next_recurring_task
 
 ACTIVE_TASK_STATUSES = ("pending", "not_started", "in_progress", "overdue")
 TASK_STATUSES = ACTIVE_TASK_STATUSES + ("completed", )
+
+
+def complete_task(task, completed_at=None):
+    """Mark one task completed and create the next recurring instance."""
+    if task.status == "completed":
+        return None
+
+    completed_at = completed_at or utc_now()
+    task.status = "completed"
+    task.completed_at = completed_at
+    next_task = build_next_recurring_task(task)
+    if next_task is not None:
+        db.session.add(next_task)
+    return next_task
 
 
 def derive_task_status(task, now=None):
@@ -27,6 +42,14 @@ def refresh_task_status(task, now=None):
     now = now or utc_now()
     if task.status == "completed":
         return False
+
+    if (
+        task.auto_complete_on_overdue
+        and task.due_date is not None
+        and task.due_date < now
+    ):
+        complete_task(task, completed_at=now)
+        return True
 
     next_status = derive_task_status(task, now=now)
     if task.status == next_status:

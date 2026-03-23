@@ -193,6 +193,7 @@ def apply_task_payload(user_id, task, payload, partial=True):
         tuple(task.notify_channels),
         task.status,
     )
+    original_status = task.status
 
     required_fields = ("title", "list_id")
     if not partial:
@@ -230,6 +231,11 @@ def apply_task_payload(user_id, task, payload, partial=True):
 
     if "is_pinned" in payload and not isinstance(payload["is_pinned"], bool):
         return "is_pinned must be a boolean"
+
+    if "auto_complete_on_overdue" in payload and not isinstance(
+        payload["auto_complete_on_overdue"], bool
+    ):
+        return "auto_complete_on_overdue must be a boolean"
 
     if "notify_enabled" in payload and not isinstance(
         payload["notify_enabled"], bool
@@ -359,6 +365,8 @@ def apply_task_payload(user_id, task, payload, partial=True):
             task.status = derive_task_status(task)
     if "is_pinned" in payload:
         task.is_pinned = payload["is_pinned"]
+    if "auto_complete_on_overdue" in payload:
+        task.auto_complete_on_overdue = payload["auto_complete_on_overdue"]
     if "notify_enabled" in payload:
         task.notify_enabled = payload["notify_enabled"]
     if notify_offset_minutes is not None:

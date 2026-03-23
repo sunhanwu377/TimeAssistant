@@ -150,6 +150,7 @@ def build_next_recurring_task(task):
         recurrence_rule=task.recurrence_rule,
         recurrence_interval=interval,
         recurrence_end_at=task.recurrence_end_at,
+        auto_complete_on_overdue=task.auto_complete_on_overdue,
         is_pinned=task.is_pinned,
         sort_order=task.sort_order,
         notify_enabled=task.notify_enabled,
