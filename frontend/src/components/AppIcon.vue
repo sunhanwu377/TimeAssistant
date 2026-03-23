@@ -71,5 +71,9 @@ const props = defineProps({
       <path d="M10 4.5V9L7 12V13H17V12L14 9V4.5" :stroke-width="strokeWidth" stroke="currentColor" stroke-linejoin="round" />
       <path d="M12 13V19.5" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" />
     </template>
+    <template v-else-if="name === 'plus'">
+      <path d="M12 5V19" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" />
+      <path d="M5 12H19" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" />
+    </template>
   </svg>
 </template>

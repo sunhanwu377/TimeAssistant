@@ -495,7 +495,7 @@ onMounted(() => {
         <BrandLogo label="TimeAssistant" :size="28" />
       </div>
 
-      <div class="settings-sidebar-group">
+      <div class="settings-sidebar-group settings-sidebar-nav">
         <p class="settings-nav-label">配置项</p>
         <button
           v-for="section in sections"
@@ -510,7 +510,7 @@ onMounted(() => {
         </button>
       </div>
 
-      <div class="settings-sidebar-group">
+      <div class="settings-sidebar-group settings-sidebar-actions">
         <p class="settings-nav-label">快捷入口</p>
         <button type="button" class="ghost-button wide" @click="emit('back')">返回任务</button>
         <button type="button" class="ghost-button wide" @click="emit('logout')">退出登录</button>
