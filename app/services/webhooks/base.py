@@ -17,9 +17,9 @@ class BaseWebhookHandler(object):
 
         return event, data
 
-    def handle(self, webhook_config, payload):
+    def handle(self, task_source, payload):
         event, data = self.validate_payload(payload)
-        return self.handle_event(webhook_config, event, data, payload)
+        return self.handle_event(task_source, event, data, payload)
 
-    def handle_event(self, webhook_config, event, data, payload):
+    def handle_event(self, task_source, event, data, payload):
         raise NotImplementedError

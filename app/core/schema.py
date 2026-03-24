@@ -118,6 +118,34 @@ def ensure_compatible_schema():
     if "notified_at" not in columns:
         ddl_statements.append(
             "ALTER TABLE tasks ADD COLUMN notified_at DATETIME")
+    if "source_kind" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_kind VARCHAR(30)"
+        )
+    if "source_provider" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_provider VARCHAR(50)"
+        )
+    if "source_label" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_label VARCHAR(120)"
+        )
+    if "source_external_id" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_external_id VARCHAR(120)"
+        )
+    if "source_sync_mode" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_sync_mode VARCHAR(30)"
+        )
+    if "source_task_source_id" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_task_source_id INTEGER"
+        )
+    if "created_via" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN created_via VARCHAR(30) NOT NULL DEFAULT 'manual'"
+        )
 
     for statement in ddl_statements:
         db.session.execute(text(statement))
@@ -141,3 +169,12 @@ def ensure_compatible_schema():
 
         if webhook_ddl_statements:
             db.session.commit()
+
+    db.session.execute(text(
+        "UPDATE tasks "
+        "SET source_kind = COALESCE(source_kind, 'manual'), "
+        "source_provider = COALESCE(source_provider, 'timeassistant'), "
+        "source_label = COALESCE(source_label, 'TimeAssistant'), "
+        "created_via = COALESCE(created_via, 'manual')"
+    ))
+    db.session.commit()
