@@ -1,6 +1,7 @@
+import logging
 import secrets
 
-from flask import Blueprint, jsonify, request, url_for
+from flask import Blueprint, current_app, g, jsonify, request, url_for
 
 from app.common.auth import jwt_required
 from app.extensions import db
@@ -172,6 +173,16 @@ def receive_webhook(provider, endpoint_token):
             "status": "ok",
             "message": "Webhook endpoint is ready",
         }), 200
+
+    if current_app.logger.isEnabledFor(logging.DEBUG):
+        raw_payload = request.get_data(cache=True, as_text=True)
+        current_app.logger.debug(
+            "Webhook payload provider=%s path=%s body=%s",
+            provider,
+            request.path,
+            raw_payload[:4000],
+            extra={"request_id": g.get("request_id", "-")},
+        )
 
     payload = request.get_json(silent=True)
     if payload is None:
