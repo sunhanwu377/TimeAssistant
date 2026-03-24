@@ -20,9 +20,11 @@ jobs:
         env:
           SECRET_KEY: ${{ secrets.SECRET_KEY }}
           JWT_EXPIRES_IN: ${{ secrets.JWT_EXPIRES_IN }}
+          LOG_LEVEL: ${{ vars.LOG_LEVEL }}
         run: |
           export SECRET_KEY="${SECRET_KEY:-change-me-in-production}"
           export JWT_EXPIRES_IN="${JWT_EXPIRES_IN:-86400}"
+          export LOG_LEVEL="${LOG_LEVEL:-INFO}"
           docker compose down
           docker compose up -d --build
 
