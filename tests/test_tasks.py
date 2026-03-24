@@ -27,6 +27,9 @@ def test_create_task(client, auth_headers, default_list):
     assert data["auto_complete_on_overdue"] is False
     assert data["tags"] == ["work", "important"]
     assert data["reminder_at"].startswith("2026-03-29T20:00:00")
+    assert data["source"]["provider"] == "timeassistant"
+    assert data["source"]["label"] == "TimeAssistant"
+    assert data["created_via"] == "manual"
 
     tag_response = client.get("/api/tags", headers=auth_headers)
     assert tag_response.status_code == 200
@@ -83,6 +86,43 @@ def test_create_task_supports_recurrence_fields(
     assert data["recurrence_interval"] == 1
     assert data["recurrence_days"] == [0, 2, 4]
     assert data["recurrence_end_at"].startswith("2026-04-30T23:59:59")
+
+
+def test_create_external_task_requires_source(client, auth_headers, default_list):
+    response = client.post(
+        "/api/external/tasks",
+        json={
+            "title": "External task",
+            "list_id": default_list,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "source is required"
+
+
+def test_create_external_task_persists_source(client, auth_headers, default_list):
+    response = client.post(
+        "/api/external/tasks",
+        json={
+            "title": "External task",
+            "list_id": default_list,
+            "source": {
+                "provider": "custom_api",
+                "label": "My Integration",
+                "external_id": "ext-123",
+            },
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["source"]["provider"] == "custom_api"
+    assert data["source"]["label"] == "My Integration"
+    assert data["source"]["external_id"] == "ext-123"
+    assert data["created_via"] == "api"
 
 
 def test_notify_offset_prefers_due_date_over_start_at(

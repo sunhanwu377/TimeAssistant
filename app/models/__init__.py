@@ -5,6 +5,8 @@ from app.models.notification_config import NotificationConfig
 from app.models.subtask import SubTask
 from app.models.tag import Tag
 from app.models.task import Task
+from app.models.task_source import TaskSource
+from app.models.task_source_link import TaskSourceLink
 from app.models.task_schedule_suggestion import TaskScheduleSuggestion
 from app.models.task_list import TaskList
 from app.models.user import User
@@ -18,6 +20,8 @@ __all__ = [
     "SubTask",
     "Tag",
     "Task",
+    "TaskSource",
+    "TaskSourceLink",
     "TaskScheduleSuggestion",
     "TaskList",
     "TimestampMixin",

@@ -242,6 +242,23 @@ async function hydrateApp() {
   await loadTasks()
 }
 
+async function handleSettingsBack() {
+  ui.page = 'tasks'
+  try {
+    await hydrateApp()
+  } catch (error) {
+    setError(error.message)
+  }
+}
+
+async function handleSettingsChanged() {
+  try {
+    await hydrateApp()
+  } catch (error) {
+    setError(error.message)
+  }
+}
+
 function getEnabledNotifyChannels() {
   return notifyConfigs.value
     .filter((item) => item?.enabled)
@@ -876,8 +893,8 @@ onMounted(async () => {
     :user="auth.user"
     :token="auth.token"
     :lists="lists"
-    @back="ui.page = 'tasks'"
-    @configs-updated="loadNotifyConfigs().catch((error) => setError(error.message))"
+    @back="handleSettingsBack"
+    @configs-updated="handleSettingsChanged"
     @logout="logout"
   />
 

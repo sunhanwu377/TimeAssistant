@@ -33,6 +33,10 @@ class User(TimestampMixin, db.Model):
                                  lazy=True,
                                  uselist=False,
                                  cascade="all, delete-orphan")
+    task_sources = db.relationship("TaskSource",
+                                   backref="user",
+                                   lazy=True,
+                                   cascade="all, delete-orphan")
     webhook_configs = db.relationship("WebhookConfig",
                                       backref="user",
                                       lazy=True,

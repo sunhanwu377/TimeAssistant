@@ -21,6 +21,8 @@ def test_upsert_webhook_config(client, auth_headers, default_list):
     data = create_memos_webhook_config(client, auth_headers, default_list)
 
     assert data["provider"] == "memos"
+    assert data["source_type"] == "webhook"
+    assert data["sync_mode"] == "import_only"
     assert data["list_id"] == default_list
     assert data["enabled"] is True
     assert data["endpoint_token"]
@@ -64,6 +66,8 @@ def test_memos_webhook_creates_task(client, auth_headers, default_list):
     assert len(tasks) == 2
     assert tasks[0]["title"] in ("完成 webhook 接入", "编写测试")
     assert {task["status"] for task in tasks} == {"pending", "completed"}
+    assert {task["source"]["provider"] for task in tasks} == {"memos"}
+    assert {task["created_via"] for task in tasks} == {"task_source"}
 
 
 def test_memos_webhook_updates_existing_task(client, auth_headers,

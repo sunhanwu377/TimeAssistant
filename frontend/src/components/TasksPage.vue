@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
-import BrandLogo from './BrandLogo.vue'
+import AppRail from './AppRail.vue'
+import AppMobileTopbar from './AppMobileTopbar.vue'
 import {
   addDaysToDateTime,
   addMinutesToDateTime,
@@ -503,6 +504,14 @@ function getListColorStyle(list) {
 function getTaskListColorStyle(task) {
   const list = props.lists.find((item) => String(item.id) === String(task?.list_id))
   return getListColorStyle(list)
+}
+
+function getTaskSourceLabel(task) {
+  const provider = task?.source?.provider
+  if (!provider || provider === 'timeassistant') {
+    return ''
+  }
+  return task?.source?.label || provider
 }
 
 function formatMonthLabel(value) {
@@ -2408,22 +2417,25 @@ onBeforeUnmount(() => {
       '--detail-width': `${detailWidth}px`,
     }"
   >
-    <aside class="task-rail">
-      <div class="rail-top">
-        <div class="rail-avatar">
-          <BrandLogo :size="24" />
-        </div>
-      </div>
+    <AppRail
+      rail-class="task-rail"
+      current-page="tasks"
+      @navigate-home="handleSelectGlobalList"
+      @open-settings="handleOpenSettings"
+      @logout="emit('logout')"
+    />
 
-      <div class="rail-bottom">
-        <button type="button" class="rail-icon subtle" @click="emit('logout')"><AppIcon name="logout" :size="14" /></button>
-      </div>
-    </aside>
-
-    <button type="button" class="mobile-sidebar-handle" @click="toggleMobileSidebar">
-      <AppIcon name="all" :size="15" />
-      <span>清单</span>
-    </button>
+    <AppMobileTopbar
+      current-page="tasks"
+      :title="boardTitle"
+      :subtitle="selectedScopeHint || (showCompleted ? '已完成任务' : '任务视图')"
+      leading-label="清单"
+      leading-icon="all"
+      @leading-click="toggleMobileSidebar"
+      @navigate-home="handleSelectGlobalList"
+      @open-settings="handleOpenSettings"
+      @logout="emit('logout')"
+    />
 
     <aside
       class="task-sidebar"
@@ -2953,6 +2965,9 @@ onBeforeUnmount(() => {
                   <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
                 </div>
                 <div class="tick-meta">
+                  <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
+                    来源 {{ getTaskSourceLabel(task) }}
+                  </span>
                   <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
                     {{ getTaskListName(task) }}
                   </span>
@@ -3042,6 +3057,7 @@ onBeforeUnmount(() => {
                 <strong>{{ task.title }}</strong>
               </div>
               <p>{{ task.description || '未填写描述' }}</p>
+              <div v-if="getTaskSourceLabel(task)" class="quadrant-source-line">来源 {{ getTaskSourceLabel(task) }}</div>
               <div class="quadrant-item-meta">
                 <span v-if="task.due_date">📅 {{ formatDate(task.due_date) }}</span>
               </div>
@@ -3314,7 +3330,10 @@ onBeforeUnmount(() => {
             >
               {{ selectedTask.status === 'completed' ? '✓' : '' }}
             </button>
-            <h2>{{ selectedTask.title }}</h2>
+            <div class="detail-title-stack">
+              <h2>{{ selectedTask.title }}</h2>
+              <p v-if="selectedTask.source?.label" class="task-source-caption">来源：{{ selectedTask.source.label }}</p>
+            </div>
             <span v-if="detailAutoSave.feedbackVisible" class="detail-update-badge" aria-label="已同步">↻</span>
           </div>
           <button type="button" class="ghost-button compact" @click="emit('close-task-detail')">收起</button>
