@@ -23,6 +23,8 @@ class MemosWebhookHandler(BaseWebhookHandler):
             raise ValueError("Webhook payload must be a JSON object")
 
         event = payload.get("event") or payload.get("activityType")
+        if isinstance(event, str) and event.startswith("memos."):
+            event = event[len("memos."):]
         data = payload.get("data")
         if not isinstance(data, dict):
             memo = payload.get("memo")

@@ -263,3 +263,41 @@ def test_memos_webhook_accepts_dash_checklist_items(client, auth_headers,
     assert data["action"] == "created"
     assert len(data["tasks"]) == 2
     assert {item["status"] for item in data["tasks"]} == {"pending", "completed"}
+
+
+def test_memos_webhook_accepts_prefixed_activity_type_payload(client,
+                                                              auth_headers,
+                                                              default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.post(
+        webhook_path,
+        json={
+            "url": "https://timeassistant.sunhanwu.top" + webhook_path,
+            "activityType": "memos.memo.created",
+            "creator": "users/1",
+            "memo": {
+                "name": "memos/E7XmBzRd7no7R8L9q9NLcR",
+                "state": 1,
+                "creator": "users/1",
+                "create_time": {"seconds": 1774375139},
+                "update_time": {"seconds": 1774375139},
+                "display_time": {"seconds": 1774375139},
+                "content": "- [ ] memos todo 测试",
+                "visibility": 1,
+                "property": {
+                    "has_task_list": True,
+                    "has_incomplete_tasks": True,
+                },
+                "snippet": "memos todo 测试",
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["action"] == "created"
+    assert data["event"] == "memo.created"
+    assert len(data["tasks"]) == 1
+    assert data["tasks"][0]["title"] == "memos todo 测试"
