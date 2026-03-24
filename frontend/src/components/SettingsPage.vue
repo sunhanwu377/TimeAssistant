@@ -94,6 +94,59 @@ const todoistForm = reactive({
   last_error: '',
 })
 
+const ticktickForm = reactive({
+  id: null,
+  name: '滴答清单',
+  enabled: false,
+  list_id: '',
+  feed_url: '',
+  sync_interval_minutes: 5,
+  lookback_days: 7,
+  default_tags_text: '',
+  last_synced_at: '',
+  last_error: '',
+})
+
+const googleCalendarForm = reactive({
+  id: null,
+  name: 'Google Calendar',
+  enabled: false,
+  list_id: '',
+  feed_url: '',
+  sync_interval_minutes: 5,
+  lookback_days: 7,
+  default_tags_text: '',
+  last_synced_at: '',
+  last_error: '',
+})
+
+const iCloudCalendarForm = reactive({
+  id: null,
+  name: 'iCloud Calendar',
+  enabled: false,
+  list_id: '',
+  feed_url: '',
+  sync_interval_minutes: 5,
+  lookback_days: 7,
+  default_tags_text: '',
+  last_synced_at: '',
+  last_error: '',
+})
+
+const microsoftTodoForm = reactive({
+  id: null,
+  name: 'Microsoft To Do',
+  enabled: false,
+  list_id: '',
+  access_token: '',
+  access_token_masked: '',
+  todo_list_id: '',
+  sync_interval_minutes: 5,
+  default_tags_text: '',
+  last_synced_at: '',
+  last_error: '',
+})
+
 const memosForm = reactive({
   id: null,
   name: 'Memos',
@@ -126,6 +179,34 @@ const sourceMeta = {
     tone: 'todo',
     description: '支持手动拉取 Todoist 任务，并把 TimeAssistant 中的创建、更新、完成、重开同步回 Todoist。',
   },
+  ticktick: {
+    provider: 'ticktick',
+    title: '滴答清单',
+    caption: 'ICS 单向同步',
+    tone: 'todo',
+    description: '通过滴答清单公开订阅地址定时拉取任务，单向导入到 TimeAssistant。',
+  },
+  google_calendar: {
+    provider: 'google_calendar',
+    title: 'Google Calendar',
+    caption: 'ICS 单向同步',
+    tone: 'todo',
+    description: '通过 Google Calendar 的 ICS 订阅地址定时拉取日程，单向导入到 TimeAssistant。',
+  },
+  icloud_calendar: {
+    provider: 'icloud_calendar',
+    title: 'iCloud Calendar',
+    caption: 'ICS 单向同步',
+    tone: 'todo',
+    description: '通过 iCloud Calendar 的公开订阅地址定时拉取日程，单向导入到 TimeAssistant。',
+  },
+  microsoft_todo: {
+    provider: 'microsoft_todo',
+    title: 'Microsoft To Do',
+    caption: '双向同步',
+    tone: 'todo',
+    description: '通过 Microsoft Graph 与 Microsoft To Do 任务清单双向同步任务状态、时间和提醒。',
+  },
   memos: {
     provider: 'memos',
     title: 'Memos',
@@ -139,9 +220,13 @@ const sectionMeta = computed(() => {
   if (activeSection.value === 'task-sources') {
     return {
       title: '任务源',
-      description: '统一管理任务来源、同步模式和同步状态。第二阶段已接入 Todoist 与 Memos，两者共用同一套来源管理视图。',
+      description: '统一管理任务来源、同步模式和同步状态。当前已接入 Todoist、Microsoft To Do、滴答清单、Google Calendar、iCloud Calendar 和 Memos，共用同一套来源管理视图。',
       bullets: [
         'Todoist 支持手动同步与双向状态回写。',
+        'Microsoft To Do 支持通过 Graph API 双向同步。',
+        '滴答清单通过公开订阅地址单向导入任务。',
+        'Google Calendar 通过 ICS 订阅地址单向导入日程。',
+        'iCloud Calendar 通过日历订阅地址单向导入日程。',
         'Memos 保持 Webhook 单向导入。',
         '任务页面会显示任务来源，便于区分外部任务与本地任务。',
       ],
@@ -197,7 +282,7 @@ const configuredNotifyProviderCount = computed(() => {
 })
 const selectedSectionLabel = computed(() => sections.find((item) => item.id === activeSection.value)?.label || '设置')
 const taskSourceCards = computed(() => {
-  return ['todoist', 'memos'].map((provider) => {
+  return ['todoist', 'microsoft_todo', 'ticktick', 'google_calendar', 'icloud_calendar', 'memos'].map((provider) => {
     const existing = taskSources.value.find((item) => item.provider === provider) || null
     const meta = sourceMeta[provider]
     return {
@@ -293,6 +378,55 @@ function hydrateTaskSourceForms() {
   todoistForm.default_tags_text = normalizeTagsText(todoist?.sync_config?.default_tags)
   todoistForm.last_synced_at = todoist?.last_synced_at || ''
   todoistForm.last_error = todoist?.last_error || ''
+
+  const ticktick = taskSources.value.find((item) => item.provider === 'ticktick') || null
+  ticktickForm.id = ticktick?.id || null
+  ticktickForm.name = ticktick?.name || '滴答清单'
+  ticktickForm.enabled = Boolean(ticktick?.enabled)
+  ticktickForm.list_id = ticktick?.list_id ? String(ticktick.list_id) : (props.lists[0] ? String(props.lists[0].id) : '')
+  ticktickForm.feed_url = ticktick?.sync_config?.feed_url || ''
+  ticktickForm.sync_interval_minutes = Number(ticktick?.sync_config?.sync_interval_minutes || 5)
+  ticktickForm.lookback_days = Number(ticktick?.sync_config?.lookback_days ?? 7)
+  ticktickForm.default_tags_text = normalizeTagsText(ticktick?.sync_config?.default_tags)
+  ticktickForm.last_synced_at = ticktick?.last_synced_at || ''
+  ticktickForm.last_error = ticktick?.last_error || ''
+
+  const googleCalendar = taskSources.value.find((item) => item.provider === 'google_calendar') || null
+  googleCalendarForm.id = googleCalendar?.id || null
+  googleCalendarForm.name = googleCalendar?.name || 'Google Calendar'
+  googleCalendarForm.enabled = Boolean(googleCalendar?.enabled)
+  googleCalendarForm.list_id = googleCalendar?.list_id ? String(googleCalendar.list_id) : (props.lists[0] ? String(props.lists[0].id) : '')
+  googleCalendarForm.feed_url = googleCalendar?.sync_config?.feed_url || ''
+  googleCalendarForm.sync_interval_minutes = Number(googleCalendar?.sync_config?.sync_interval_minutes || 5)
+  googleCalendarForm.lookback_days = Number(googleCalendar?.sync_config?.lookback_days ?? 7)
+  googleCalendarForm.default_tags_text = normalizeTagsText(googleCalendar?.sync_config?.default_tags)
+  googleCalendarForm.last_synced_at = googleCalendar?.last_synced_at || ''
+  googleCalendarForm.last_error = googleCalendar?.last_error || ''
+
+  const iCloudCalendar = taskSources.value.find((item) => item.provider === 'icloud_calendar') || null
+  iCloudCalendarForm.id = iCloudCalendar?.id || null
+  iCloudCalendarForm.name = iCloudCalendar?.name || 'iCloud Calendar'
+  iCloudCalendarForm.enabled = Boolean(iCloudCalendar?.enabled)
+  iCloudCalendarForm.list_id = iCloudCalendar?.list_id ? String(iCloudCalendar.list_id) : (props.lists[0] ? String(props.lists[0].id) : '')
+  iCloudCalendarForm.feed_url = iCloudCalendar?.sync_config?.feed_url || ''
+  iCloudCalendarForm.sync_interval_minutes = Number(iCloudCalendar?.sync_config?.sync_interval_minutes || 5)
+  iCloudCalendarForm.lookback_days = Number(iCloudCalendar?.sync_config?.lookback_days ?? 7)
+  iCloudCalendarForm.default_tags_text = normalizeTagsText(iCloudCalendar?.sync_config?.default_tags)
+  iCloudCalendarForm.last_synced_at = iCloudCalendar?.last_synced_at || ''
+  iCloudCalendarForm.last_error = iCloudCalendar?.last_error || ''
+
+  const microsoftTodo = taskSources.value.find((item) => item.provider === 'microsoft_todo') || null
+  microsoftTodoForm.id = microsoftTodo?.id || null
+  microsoftTodoForm.name = microsoftTodo?.name || 'Microsoft To Do'
+  microsoftTodoForm.enabled = Boolean(microsoftTodo?.enabled)
+  microsoftTodoForm.list_id = microsoftTodo?.list_id ? String(microsoftTodo.list_id) : (props.lists[0] ? String(props.lists[0].id) : '')
+  microsoftTodoForm.access_token = ''
+  microsoftTodoForm.access_token_masked = microsoftTodo?.auth_config?.access_token || microsoftTodo?.config?.access_token || ''
+  microsoftTodoForm.todo_list_id = microsoftTodo?.sync_config?.todo_list_id ? String(microsoftTodo.sync_config.todo_list_id) : ''
+  microsoftTodoForm.sync_interval_minutes = Number(microsoftTodo?.sync_config?.sync_interval_minutes || 5)
+  microsoftTodoForm.default_tags_text = normalizeTagsText(microsoftTodo?.sync_config?.default_tags)
+  microsoftTodoForm.last_synced_at = microsoftTodo?.last_synced_at || ''
+  microsoftTodoForm.last_error = microsoftTodo?.last_error || ''
 
   const memos = taskSources.value.find((item) => item.provider === 'memos') || null
   memosForm.id = memos?.id || null
@@ -440,8 +574,15 @@ async function hydrateSettings() {
 }
 
 async function saveTaskSource(provider) {
-  const isTodoist = provider === 'todoist'
-  const form = isTodoist ? todoistForm : memosForm
+  const formByProvider = {
+    todoist: todoistForm,
+    microsoft_todo: microsoftTodoForm,
+    ticktick: ticktickForm,
+    google_calendar: googleCalendarForm,
+    icloud_calendar: iCloudCalendarForm,
+    memos: memosForm,
+  }
+  const form = formByProvider[provider]
   if (!form.list_id) {
     setError('请先选择一个接收清单')
     return
@@ -454,7 +595,7 @@ async function saveTaskSource(provider) {
     sync_config: {},
   }
 
-  if (isTodoist) {
+  if (provider === 'todoist') {
     const tags = todoistForm.default_tags_text
       .split(',')
       .map((item) => item.trim())
@@ -466,6 +607,52 @@ async function saveTaskSource(provider) {
     }
     if (todoistForm.token) {
       payload.auth_config = { token: todoistForm.token }
+    }
+  } else if (provider === 'microsoft_todo') {
+    const tags = microsoftTodoForm.default_tags_text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+    payload.sync_config = {
+      todo_list_id: microsoftTodoForm.todo_list_id.trim(),
+      sync_interval_minutes: Number(microsoftTodoForm.sync_interval_minutes || 5),
+      default_tags: tags,
+    }
+    if (microsoftTodoForm.access_token) {
+      payload.auth_config = { access_token: microsoftTodoForm.access_token }
+    }
+  } else if (provider === 'ticktick') {
+    const tags = ticktickForm.default_tags_text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+    payload.sync_config = {
+      feed_url: ticktickForm.feed_url.trim(),
+      sync_interval_minutes: Number(ticktickForm.sync_interval_minutes || 5),
+      lookback_days: Number(ticktickForm.lookback_days ?? 7),
+      default_tags: tags,
+    }
+  } else if (provider === 'google_calendar') {
+    const tags = googleCalendarForm.default_tags_text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+    payload.sync_config = {
+      feed_url: googleCalendarForm.feed_url.trim(),
+      sync_interval_minutes: Number(googleCalendarForm.sync_interval_minutes || 5),
+      lookback_days: Number(googleCalendarForm.lookback_days ?? 7),
+      default_tags: tags,
+    }
+  } else if (provider === 'icloud_calendar') {
+    const tags = iCloudCalendarForm.default_tags_text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+    payload.sync_config = {
+      feed_url: iCloudCalendarForm.feed_url.trim(),
+      sync_interval_minutes: Number(iCloudCalendarForm.sync_interval_minutes || 5),
+      lookback_days: Number(iCloudCalendarForm.lookback_days ?? 7),
+      default_tags: tags,
     }
   } else {
     const tags = memosForm.default_tags_text
@@ -509,7 +696,15 @@ async function syncTaskSource(provider) {
     setMessage('Memos 通过 Webhook 被动接收事件，不支持手动同步。')
     return
   }
-  const form = provider === 'todoist' ? todoistForm : memosForm
+  const formByProvider = {
+    todoist: todoistForm,
+    microsoft_todo: microsoftTodoForm,
+    ticktick: ticktickForm,
+    google_calendar: googleCalendarForm,
+    icloud_calendar: iCloudCalendarForm,
+    memos: memosForm,
+  }
+  const form = formByProvider[provider]
   if (!form.id) {
     setError('请先保存任务源，再执行同步')
     return
@@ -694,12 +889,12 @@ function formatDateTimeLabel(value) {
   })
 }
 
-function getTodoistNextSyncTime() {
-  if (!todoistForm.enabled || !todoistForm.id) {
+function getNextSyncTime(form) {
+  if (!form.enabled || !form.id) {
     return '未启用自动同步'
   }
-  const interval = Math.max(1, Number(todoistForm.sync_interval_minutes || 5))
-  const lastSyncedAt = parseDateTimeText(todoistForm.last_synced_at)
+  const interval = Math.max(1, Number(form.sync_interval_minutes || 5))
+  const lastSyncedAt = parseDateTimeText(form.last_synced_at)
   if (!lastSyncedAt) {
     return `保存后按 ${interval} 分钟间隔自动同步`
   }
@@ -868,11 +1063,303 @@ function getTodoistNextSyncTime() {
             </label>
             <label class="settings-field full readonly-field">
               <span>下次预计同步时间</span>
-              <input :value="getTodoistNextSyncTime()" type="text" readonly />
+              <input :value="getNextSyncTime(todoistForm)" type="text" readonly />
             </label>
             <label class="settings-field full readonly-field">
               <span>最近错误</span>
               <input :value="todoistForm.last_error || '无'" type="text" readonly />
+            </label>
+          </div>
+        </section>
+
+        <section v-else-if="activeSourceProvider === 'microsoft_todo'" class="settings-panel source-editor-panel">
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-panel-label">Microsoft To Do</p>
+              <h2>Microsoft To Do 双向任务源</h2>
+            </div>
+            <div class="settings-inline-row">
+              <button
+                type="button"
+                class="ghost-button compact"
+                :disabled="syncingSourceId === microsoftTodoForm.id || !microsoftTodoForm.id"
+                @click="syncTaskSource('microsoft_todo')"
+              >
+                {{ syncingSourceId === microsoftTodoForm.id ? '同步中...' : '立即同步' }}
+              </button>
+              <button type="button" class="primary-button compact" :disabled="saving" @click="saveTaskSource('microsoft_todo')">保存任务源</button>
+            </div>
+          </div>
+
+          <div class="settings-feature-grid">
+            <label class="settings-toggle-card full">
+              <div>
+                <strong>启用 Microsoft To Do</strong>
+                <p>保存后会从 Microsoft Graph 拉取任务，并把本地创建、更新、完成、重开回写到 Microsoft To Do。</p>
+              </div>
+              <input v-model="microsoftTodoForm.enabled" type="checkbox" />
+            </label>
+            <label class="settings-field">
+              <span>显示名称</span>
+              <input v-model="microsoftTodoForm.name" type="text" placeholder="例如：Work Microsoft To Do" />
+            </label>
+            <label class="settings-field">
+              <span>接收清单</span>
+              <select v-model="microsoftTodoForm.list_id">
+                <option value="">请选择清单</option>
+                <option v-for="list in lists" :key="list.id" :value="String(list.id)">{{ list.name }}</option>
+              </select>
+            </label>
+            <label class="settings-field full">
+              <span>Access Token</span>
+              <input
+                v-model="microsoftTodoForm.access_token"
+                type="password"
+                :placeholder="microsoftTodoForm.access_token_masked || '输入 Microsoft Graph Access Token'"
+              />
+            </label>
+            <label class="settings-field full">
+              <span>远程任务清单 ID</span>
+              <input v-model="microsoftTodoForm.todo_list_id" type="text" placeholder="输入 Microsoft To Do 的 todo list id" />
+            </label>
+            <label class="settings-field">
+              <span>自动同步间隔</span>
+              <input v-model="microsoftTodoForm.sync_interval_minutes" type="number" min="1" step="1" placeholder="默认 5 分钟" />
+            </label>
+            <label class="settings-field">
+              <span>默认标签</span>
+              <input v-model="microsoftTodoForm.default_tags_text" type="text" placeholder="多个标签用逗号分隔" />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近同步时间</span>
+              <input :value="microsoftTodoForm.last_synced_at || '尚未同步'" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>下次预计同步时间</span>
+              <input :value="getNextSyncTime(microsoftTodoForm)" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近错误</span>
+              <input :value="microsoftTodoForm.last_error || '无'" type="text" readonly />
+            </label>
+          </div>
+        </section>
+
+        <section v-else-if="activeSourceProvider === 'ticktick'" class="settings-panel source-editor-panel">
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-panel-label">滴答清单</p>
+              <h2>滴答清单订阅任务源</h2>
+            </div>
+            <div class="settings-inline-row">
+              <button
+                type="button"
+                class="ghost-button compact"
+                :disabled="syncingSourceId === ticktickForm.id || !ticktickForm.id"
+                @click="syncTaskSource('ticktick')"
+              >
+                {{ syncingSourceId === ticktickForm.id ? '同步中...' : '立即同步' }}
+              </button>
+              <button type="button" class="primary-button compact" :disabled="saving" @click="saveTaskSource('ticktick')">保存任务源</button>
+            </div>
+          </div>
+
+          <div class="settings-feature-grid">
+            <label class="settings-toggle-card full">
+              <div>
+                <strong>启用滴答清单订阅</strong>
+                <p>通过滴答清单公开日历订阅地址，按固定间隔单向导入任务。</p>
+              </div>
+              <input v-model="ticktickForm.enabled" type="checkbox" />
+            </label>
+            <label class="settings-field">
+              <span>显示名称</span>
+              <input v-model="ticktickForm.name" type="text" placeholder="例如：个人滴答清单" />
+            </label>
+            <label class="settings-field">
+              <span>接收清单</span>
+              <select v-model="ticktickForm.list_id">
+                <option value="">请选择清单</option>
+                <option v-for="list in lists" :key="list.id" :value="String(list.id)">{{ list.name }}</option>
+              </select>
+            </label>
+            <label class="settings-field full">
+              <span>订阅地址</span>
+              <input
+                v-model="ticktickForm.feed_url"
+                type="url"
+                placeholder="https://dida365.com/pub/calendar/feeds/.../basic.ics"
+              />
+            </label>
+            <label class="settings-field">
+              <span>自动同步间隔</span>
+              <input v-model="ticktickForm.sync_interval_minutes" type="number" min="1" step="1" placeholder="默认 5 分钟" />
+            </label>
+            <label class="settings-field">
+              <span>回溯天数</span>
+              <input v-model="ticktickForm.lookback_days" type="number" min="0" step="1" placeholder="默认回溯 7 天" />
+            </label>
+            <label class="settings-field">
+              <span>默认标签</span>
+              <input v-model="ticktickForm.default_tags_text" type="text" placeholder="多个标签用逗号分隔" />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近同步时间</span>
+              <input :value="ticktickForm.last_synced_at || '尚未同步'" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>下次预计同步时间</span>
+              <input :value="getNextSyncTime(ticktickForm)" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近错误</span>
+              <input :value="ticktickForm.last_error || '无'" type="text" readonly />
+            </label>
+          </div>
+        </section>
+
+        <section v-else-if="activeSourceProvider === 'google_calendar'" class="settings-panel source-editor-panel">
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-panel-label">Google Calendar</p>
+              <h2>Google Calendar 订阅任务源</h2>
+            </div>
+            <div class="settings-inline-row">
+              <button
+                type="button"
+                class="ghost-button compact"
+                :disabled="syncingSourceId === googleCalendarForm.id || !googleCalendarForm.id"
+                @click="syncTaskSource('google_calendar')"
+              >
+                {{ syncingSourceId === googleCalendarForm.id ? '同步中...' : '立即同步' }}
+              </button>
+              <button type="button" class="primary-button compact" :disabled="saving" @click="saveTaskSource('google_calendar')">保存任务源</button>
+            </div>
+          </div>
+
+          <div class="settings-feature-grid">
+            <label class="settings-toggle-card full">
+              <div>
+                <strong>启用 Google Calendar 订阅</strong>
+                <p>通过 Google Calendar ICS 订阅地址，按固定间隔单向导入日程任务。</p>
+              </div>
+              <input v-model="googleCalendarForm.enabled" type="checkbox" />
+            </label>
+            <label class="settings-field">
+              <span>显示名称</span>
+              <input v-model="googleCalendarForm.name" type="text" placeholder="例如：工作日历" />
+            </label>
+            <label class="settings-field">
+              <span>接收清单</span>
+              <select v-model="googleCalendarForm.list_id">
+                <option value="">请选择清单</option>
+                <option v-for="list in lists" :key="list.id" :value="String(list.id)">{{ list.name }}</option>
+              </select>
+            </label>
+            <label class="settings-field full">
+              <span>订阅地址</span>
+              <input
+                v-model="googleCalendarForm.feed_url"
+                type="url"
+                placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
+              />
+            </label>
+            <label class="settings-field">
+              <span>自动同步间隔</span>
+              <input v-model="googleCalendarForm.sync_interval_minutes" type="number" min="1" step="1" placeholder="默认 5 分钟" />
+            </label>
+            <label class="settings-field">
+              <span>回溯天数</span>
+              <input v-model="googleCalendarForm.lookback_days" type="number" min="0" step="1" placeholder="默认回溯 7 天" />
+            </label>
+            <label class="settings-field">
+              <span>默认标签</span>
+              <input v-model="googleCalendarForm.default_tags_text" type="text" placeholder="多个标签用逗号分隔" />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近同步时间</span>
+              <input :value="googleCalendarForm.last_synced_at || '尚未同步'" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>下次预计同步时间</span>
+              <input :value="getNextSyncTime(googleCalendarForm)" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近错误</span>
+              <input :value="googleCalendarForm.last_error || '无'" type="text" readonly />
+            </label>
+          </div>
+        </section>
+
+        <section v-else-if="activeSourceProvider === 'icloud_calendar'" class="settings-panel source-editor-panel">
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-panel-label">iCloud Calendar</p>
+              <h2>iCloud Calendar 订阅任务源</h2>
+            </div>
+            <div class="settings-inline-row">
+              <button
+                type="button"
+                class="ghost-button compact"
+                :disabled="syncingSourceId === iCloudCalendarForm.id || !iCloudCalendarForm.id"
+                @click="syncTaskSource('icloud_calendar')"
+              >
+                {{ syncingSourceId === iCloudCalendarForm.id ? '同步中...' : '立即同步' }}
+              </button>
+              <button type="button" class="primary-button compact" :disabled="saving" @click="saveTaskSource('icloud_calendar')">保存任务源</button>
+            </div>
+          </div>
+
+          <div class="settings-feature-grid">
+            <label class="settings-toggle-card full">
+              <div>
+                <strong>启用 iCloud Calendar 订阅</strong>
+                <p>通过 iCloud Calendar 的 ICS 订阅地址，按固定间隔单向导入日程任务。</p>
+              </div>
+              <input v-model="iCloudCalendarForm.enabled" type="checkbox" />
+            </label>
+            <label class="settings-field">
+              <span>显示名称</span>
+              <input v-model="iCloudCalendarForm.name" type="text" placeholder="例如：家庭日历" />
+            </label>
+            <label class="settings-field">
+              <span>接收清单</span>
+              <select v-model="iCloudCalendarForm.list_id">
+                <option value="">请选择清单</option>
+                <option v-for="list in lists" :key="list.id" :value="String(list.id)">{{ list.name }}</option>
+              </select>
+            </label>
+            <label class="settings-field full">
+              <span>订阅地址</span>
+              <input
+                v-model="iCloudCalendarForm.feed_url"
+                type="url"
+                placeholder="https://pXX-caldav.icloud.com/published/2/..."
+              />
+            </label>
+            <label class="settings-field">
+              <span>自动同步间隔</span>
+              <input v-model="iCloudCalendarForm.sync_interval_minutes" type="number" min="1" step="1" placeholder="默认 5 分钟" />
+            </label>
+            <label class="settings-field">
+              <span>回溯天数</span>
+              <input v-model="iCloudCalendarForm.lookback_days" type="number" min="0" step="1" placeholder="默认回溯 7 天" />
+            </label>
+            <label class="settings-field">
+              <span>默认标签</span>
+              <input v-model="iCloudCalendarForm.default_tags_text" type="text" placeholder="多个标签用逗号分隔" />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近同步时间</span>
+              <input :value="iCloudCalendarForm.last_synced_at || '尚未同步'" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>下次预计同步时间</span>
+              <input :value="getNextSyncTime(iCloudCalendarForm)" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近错误</span>
+              <input :value="iCloudCalendarForm.last_error || '无'" type="text" readonly />
             </label>
           </div>
         </section>
