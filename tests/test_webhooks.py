@@ -70,6 +70,21 @@ def test_memos_webhook_creates_task(client, auth_headers, default_list):
     assert {task["created_via"] for task in tasks} == {"task_source"}
 
 
+def test_memos_webhook_get_probe_returns_ready(client, auth_headers,
+                                               default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.get(webhook_path)
+
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "provider": "memos",
+        "status": "ok",
+        "message": "Webhook endpoint is ready",
+    }
+
+
 def test_memos_webhook_updates_existing_task(client, auth_headers,
                                              default_list):
     config = create_memos_webhook_config(client, auth_headers, default_list)
@@ -192,3 +207,59 @@ def test_memos_webhook_ignores_non_todo_content(client, auth_headers,
     tasks_response = client.get("/api/tasks", headers=auth_headers)
     assert tasks_response.status_code == 200
     assert tasks_response.get_json() == []
+
+
+def test_memos_webhook_accepts_activity_type_payload(client, auth_headers,
+                                                     default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.post(
+        webhook_path,
+        json={
+            "activityType": "memo.created",
+            "creatorId": 1,
+            "createdTs": 1711360800,
+            "memo": {
+                "name": "memos/123",
+                "uid": "abc123",
+                "content": "+ [ ] finish webhook handler\n+ [x] review payload",
+                "visibility": "PRIVATE",
+                "createTime": "2026-03-25T10:00:00Z",
+                "updateTime": "2026-03-25T10:00:00Z",
+                "pinned": False,
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["action"] == "created"
+    assert len(data["tasks"]) == 2
+    assert {item["title"] for item in data["tasks"]} == {
+        "finish webhook handler",
+        "review payload",
+    }
+
+
+def test_memos_webhook_accepts_dash_checklist_items(client, auth_headers,
+                                                    default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.post(
+        webhook_path,
+        json={
+            "activityType": "memo.created",
+            "memo": {
+                "uid": "dash-123",
+                "content": "- [ ] finish webhook handler\n- [x] review payload",
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["action"] == "created"
+    assert len(data["tasks"]) == 2
+    assert {item["status"] for item in data["tasks"]} == {"pending", "completed"}

@@ -1974,9 +1974,9 @@ select:focus {
   align-items: center;
   padding: 8px 9px;
   border-radius: 12px;
-  border: 1px solid var(--list-border, transparent);
+  border: 1px solid var(--border);
   border-left: 4px solid var(--list-accent, transparent);
-  background: linear-gradient(180deg, var(--list-bg, #fff) 0%, #fff 100%);
+  background: #fff;
 }
 
 .tick-row-card {
@@ -1997,8 +1997,9 @@ select:focus {
 }
 
 .tick-row.selected {
-  background: linear-gradient(180deg, var(--list-bg, #f5f8ff) 0%, #fff 100%);
-  border-color: var(--list-accent, #dfe7ff);
+  background: #fff;
+  border-color: color-mix(in srgb, var(--list-accent, #4b6bfb) 36%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--list-accent, #4b6bfb) 14%, transparent);
 }
 
 .tick-row.done {
@@ -3899,13 +3900,18 @@ select:focus {
     padding: 10px 9px;
     min-height: 64px;
     border-radius: 12px;
-    border: 1px solid var(--list-border, transparent);
+    border: 1px solid var(--border);
     border-left: 4px solid var(--list-accent, transparent);
-    background: linear-gradient(180deg, var(--list-bg, #fff) 0%, #fff 100%);
+    background: #fff;
     position: relative;
     z-index: 1;
     transition: transform 0.18s ease;
     touch-action: pan-y;
+  }
+
+  .tick-row.selected .tick-row-card {
+    border-color: color-mix(in srgb, var(--list-accent, #4b6bfb) 36%, var(--border));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--list-accent, #4b6bfb) 14%, transparent);
   }
 
   .tick-row.swipe-open .tick-row-card {

@@ -16,7 +16,32 @@ class MemosWebhookHandler(BaseWebhookHandler):
     """
     provider = "memos"
     supported_events = ("memo.created", "memo.updated", "memo.deleted")
-    todo_pattern = re.compile(r"^\+\s\[( |x|X)\]\s+(.+?)\s*$")
+    todo_pattern = re.compile(r"^[+-]\s\[( |x|X)\]\s+(.+?)\s*$")
+
+    def validate_payload(self, payload):
+        if not isinstance(payload, dict):
+            raise ValueError("Webhook payload must be a JSON object")
+
+        event = payload.get("event") or payload.get("activityType")
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            memo = payload.get("memo")
+            if isinstance(memo, dict):
+                data = dict(memo)
+                if data.get("id") in (None, ""):
+                    if data.get("uid") not in (None, ""):
+                        data["id"] = str(data["uid"])
+                    elif data.get("name"):
+                        data["id"] = str(data["name"])
+
+        if not event:
+            raise ValueError("Webhook payload missing event")
+        if event not in self.supported_events:
+            raise ValueError("Unsupported event: {0}".format(event))
+        if not isinstance(data, dict):
+            raise ValueError("Webhook payload missing data")
+
+        return event, data
 
     def handle_event(self, task_source, event, data, payload):
         """Route one Memos event to create, update or delete sync."""
@@ -155,7 +180,8 @@ class MemosWebhookHandler(BaseWebhookHandler):
     def _extract_todo_items(self, content):
         """Extract checklist rows from memo content.
 
-        Only `+ [ ] title` and `+ [x] title` rows are considered actionable.
+        Only `+ [ ] title`, `+ [x] title`, `- [ ] title` and `- [x] title`
+        rows are considered actionable.
         Plain memo text is ignored by design.
         """
         items = []

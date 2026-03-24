@@ -147,7 +147,7 @@ def delete_webhook_config(provider):
     return jsonify({"message": "Webhook config deleted successfully"})
 
 
-@webhooks_bp.route("/webhooks/<provider>/<endpoint_token>", methods=["POST"])
+@webhooks_bp.route("/webhooks/<provider>/<endpoint_token>", methods=["GET", "POST"])
 def receive_webhook(provider, endpoint_token):
     """Receive an unauthenticated provider callback and dispatch it by token.
 
@@ -165,6 +165,13 @@ def receive_webhook(provider, endpoint_token):
     ).first()
     if config is None:
         return jsonify({"message": "Webhook config not found"}), 404
+
+    if request.method == "GET":
+        return jsonify({
+            "provider": provider,
+            "status": "ok",
+            "message": "Webhook endpoint is ready",
+        }), 200
 
     payload = request.get_json(silent=True)
     if payload is None:
