@@ -19,12 +19,35 @@ TASK_SOURCE_PROVIDER_DEFINITIONS = {
     },
     "ticktick": {
         "provider": "ticktick",
-        "name": "TickTick",
-        "source_type": "todo",
-        "sync_mode": "bidirectional",
-        "capabilities": ["pull", "push", "complete", "reopen"],
+        "name": "滴答清单",
+        "source_type": "calendar",
+        "sync_mode": "import_only",
+        "capabilities": ["pull", "import_tasks"],
         "default_sync_config": {
             "sync_interval_minutes": 5,
+            "lookback_days": 7,
+        },
+    },
+    "google_calendar": {
+        "provider": "google_calendar",
+        "name": "Google Calendar",
+        "source_type": "calendar",
+        "sync_mode": "import_only",
+        "capabilities": ["pull", "import_tasks"],
+        "default_sync_config": {
+            "sync_interval_minutes": 5,
+            "lookback_days": 7,
+        },
+    },
+    "icloud_calendar": {
+        "provider": "icloud_calendar",
+        "name": "iCloud Calendar",
+        "source_type": "calendar",
+        "sync_mode": "import_only",
+        "capabilities": ["pull", "import_tasks"],
+        "default_sync_config": {
+            "sync_interval_minutes": 5,
+            "lookback_days": 7,
         },
     },
     "microsoft_todo": {
@@ -47,10 +70,18 @@ TASK_SOURCE_PROVIDER_DEFINITIONS = {
     },
 }
 
+from app.services.task_sources.google_calendar import GoogleCalendarIcsAdapter
+from app.services.task_sources.icloud_calendar import ICloudCalendarIcsAdapter
+from app.services.task_sources.microsoft_todo import MicrosoftTodoAdapter
+from app.services.task_sources.ticktick import TickTickIcsAdapter
 from app.services.task_sources.todoist import TodoistAdapter
 
 _ADAPTERS = {
     "todoist": TodoistAdapter(),
+    "ticktick": TickTickIcsAdapter(),
+    "google_calendar": GoogleCalendarIcsAdapter(),
+    "icloud_calendar": ICloudCalendarIcsAdapter(),
+    "microsoft_todo": MicrosoftTodoAdapter(),
 }
 
 

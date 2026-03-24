@@ -22,6 +22,7 @@ def sync_task_source(task_source):
         raise ValueError("Unsupported provider")
 
     remote_tasks = adapter.pull_changes(task_source)
+    remote_tasks = filter_remote_tasks(task_source, remote_tasks)
     synced_tasks = []
 
     for remote_task in remote_tasks:
@@ -42,7 +43,10 @@ def sync_task_source(task_source):
             db.session.add(task)
             db.session.flush()
 
-        apply_remote_task_to_local(task_source, task, remote_task)
+        if should_preserve_local_completion(task_source, task, remote_task):
+            synced_tasks.append(task)
+        else:
+            apply_remote_task_to_local(task_source, task, remote_task)
 
         if link is None:
             link = TaskSourceLink(
@@ -77,10 +81,11 @@ def should_auto_sync_task_source(task_source, now=None):
     now = now or utc_now()
     if not task_source.enabled:
         return False
-    if task_source.source_type != "todo":
-        return False
     adapter = get_task_source_adapter(task_source.provider)
     if adapter is None:
+        return False
+    capabilities = set(adapter.get_capabilities() or [])
+    if "pull" not in capabilities:
         return False
 
     interval_minutes = get_task_source_sync_interval_minutes(task_source)
@@ -120,8 +125,11 @@ def apply_remote_task_to_local(task_source, task, remote_task):
     task.description = remote_task.get("description")
     task.status = remote_task.get("status") or "pending"
     task.completed_at = utc_now() if task.status == "completed" else None
+    task.start_at = remote_task.get("start_at")
     task.due_date = remote_task.get("due_date")
     task.priority = remote_task.get("priority") or "q4"
+    task.notify_enabled = bool(remote_task.get("notify_enabled"))
+    task.notify_offset_minutes = int(remote_task.get("notify_offset_minutes") or 30)
     task.set_tags(tags)
     task.source_kind = task_source.source_type
     task.source_provider = task_source.provider
@@ -130,6 +138,42 @@ def apply_remote_task_to_local(task_source, task, remote_task):
     task.source_sync_mode = task_source.sync_mode
     task.source_task_source_id = task_source.id
     task.created_via = "task_source"
+
+
+def filter_remote_tasks(task_source, remote_tasks, now=None):
+    tasks = list(remote_tasks or [])
+    if task_source.source_type != "calendar":
+        return tasks
+
+    now = now or utc_now()
+    cutoff = now - timedelta(days=get_calendar_lookback_days(task_source))
+    filtered = []
+    for remote_task in tasks:
+        reference_time = (
+            remote_task.get("start_at")
+            or remote_task.get("due_date")
+            or remote_task.get("external_updated_at")
+        )
+        if reference_time is not None and reference_time < cutoff:
+            continue
+        filtered.append(remote_task)
+    return filtered
+
+
+def get_calendar_lookback_days(task_source):
+    value = task_source.sync_config.get("lookback_days", 7)
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 7
+
+
+def should_preserve_local_completion(task_source, task, remote_task):
+    if task_source.sync_mode != "import_only":
+        return False
+    if task.status != "completed":
+        return False
+    return (remote_task.get("status") or "pending") != "completed"
 
 
 def sync_task_to_remote(task, operation):
