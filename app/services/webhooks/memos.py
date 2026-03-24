@@ -10,9 +10,9 @@ from app.services.webhooks.base import BaseWebhookHandler
 class MemosWebhookHandler(BaseWebhookHandler):
     """Convert Memos webhook payloads into internal task operations.
 
-    The current integration intentionally only consumes checklist rows inside
-    `data.content`. Each `+ [ ]` or `+ [x]` row becomes its own task so later
-    memo edits can synchronize task status item-by-item.
+    The integration always imports actionable memos. Incoming Memos tags are
+    mapped into TimeAssistant task tags when present. Checklist-style memos
+    expand into one task per row; plain memos become a single task.
     """
     provider = "memos"
     supported_events = ("memo.created", "memo.updated", "memo.deleted")
@@ -57,7 +57,8 @@ class MemosWebhookHandler(BaseWebhookHandler):
         if event == "memo.deleted":
             return self._delete_tasks(links, event, external_id)
 
-        todo_items = self._extract_todo_items(data.get("content"))
+        memo_tags = self._extract_memo_tags(data)
+        todo_items = self._extract_task_items(data.get("content"))
         if not todo_items:
             return {
                 "provider": self.provider,
@@ -68,14 +69,14 @@ class MemosWebhookHandler(BaseWebhookHandler):
             }
 
         return self._sync_tasks(task_source, links, event, payload,
-                                external_id, todo_items)
+                                external_id, todo_items, memo_tags)
 
     def _sync_tasks(self, task_source, links, event, payload, external_id,
-                    todo_items):
+                    todo_items, memo_tags):
         # One memo can contain multiple checklist rows, so keep a stable
         # "memo_id:line_index" link for each row.
         """Upsert one internal task per parsed checklist row."""
-        tags = self._build_tags(task_source)
+        tags = self._build_tags(task_source, memo_tags)
         ensure_user_tags(task_source.user_id, tags)
 
         existing_links = {link.external_id: link for link in links}
@@ -106,7 +107,7 @@ class MemosWebhookHandler(BaseWebhookHandler):
                 db.session.flush()
 
             task.title = item["title"]
-            task.description = item["title"]
+            task.description = item["description"]
             task.status = "completed" if item["completed"] else "pending"
             task.completed_at = utc_now() if item["completed"] else None
             task.set_tags(tags)
@@ -179,31 +180,72 @@ class MemosWebhookHandler(BaseWebhookHandler):
         ).filter(TaskSourceLink.external_id.like(prefix + "%")).order_by(
             TaskSourceLink.external_id.asc()).all())
 
-    def _extract_todo_items(self, content):
-        """Extract checklist rows from memo content.
+    def _extract_task_items(self, content):
+        """Extract task items from memo content.
 
-        Only `+ [ ] title`, `+ [x] title`, `- [ ] title` and `- [x] title`
-        rows are considered actionable.
-        Plain memo text is ignored by design.
+        Checklist rows still expand into multiple tasks. If no checklist rows
+        are found, a plain memo becomes one pending task.
         """
+        raw_lines = (content or "").splitlines()
         items = []
-        for index, raw_line in enumerate((content or "").splitlines()):
-            match = self.todo_pattern.match(raw_line.strip())
-            if match is None:
-                continue
-            items.append({
-                "index": index,
-                "completed": match.group(1).lower() == "x",
-                "title": match.group(2).strip()[:200],
-            })
-        return items
+        cleaned_lines = []
 
-    def _build_tags(self, task_source):
-        """Compose provider default tags plus configured integration tags."""
+        for index, raw_line in enumerate(raw_lines):
+            stripped = raw_line.strip()
+            if not stripped:
+                continue
+            if stripped.startswith("#"):
+                continue
+            match = self.todo_pattern.match(stripped)
+            if match is not None:
+                items.append({
+                    "index": index,
+                    "completed": match.group(1).lower() == "x",
+                    "title": match.group(2).strip()[:200],
+                    "description": match.group(2).strip()[:200],
+                })
+                continue
+            cleaned_lines.append(stripped)
+
+        if items:
+            return items
+        if not cleaned_lines:
+            return []
+
+        normalized_content = "\n".join(cleaned_lines)[:1000]
+        return [{
+            "index": 0,
+            "completed": False,
+            "title": cleaned_lines[0][:200],
+            "description": normalized_content,
+        }]
+
+    def _extract_memo_tags(self, data):
+        raw_tags = data.get("tags")
+        if not isinstance(raw_tags, list):
+            return []
+
+        normalized_tags = []
+        seen = set()
+        for tag in raw_tags:
+            if isinstance(tag, dict):
+                value = tag.get("name") or tag.get("value") or tag.get("tag")
+            else:
+                value = tag
+            if not isinstance(value, str):
+                continue
+            cleaned = value.strip().lstrip("#").lower()
+            if cleaned and cleaned not in seen:
+                normalized_tags.append(cleaned)
+                seen.add(cleaned)
+        return normalized_tags
+
+    def _build_tags(self, task_source, memo_tags):
+        """Compose provider default tags plus incoming memo tags."""
         default_tags = task_source.sync_config.get("default_tags") or []
         normalized_tags = ["memos"]
         seen = {"memos"}
-        for tag in default_tags:
+        for tag in list(default_tags) + list(memo_tags):
             if not isinstance(tag, str):
                 continue
             cleaned = tag.strip().lower()

@@ -182,8 +182,8 @@ def test_webhook_rejects_unsupported_event(client, auth_headers, default_list):
     assert response.status_code == 400
 
 
-def test_memos_webhook_ignores_non_todo_content(client, auth_headers,
-                                                default_list):
+def test_memos_webhook_creates_task_from_non_todo_content(client, auth_headers,
+                                                          default_list):
     config = create_memos_webhook_config(client, auth_headers, default_list)
     webhook_path = urlparse(config["webhook_url"]).path
 
@@ -201,12 +201,67 @@ def test_memos_webhook_ignores_non_todo_content(client, auth_headers,
 
     assert response.status_code == 200
     data = response.get_json()
-    assert data["action"] == "ignored"
-    assert data["tasks"] == []
+    assert data["action"] == "created"
+    assert len(data["tasks"]) == 1
+    assert data["tasks"][0]["title"] == "今天学了 webhook"
+    assert sorted(data["tasks"][0]["tags"]) == ["memos", "notes"]
 
     tasks_response = client.get("/api/tasks", headers=auth_headers)
     assert tasks_response.status_code == 200
-    assert tasks_response.get_json() == []
+    tasks = tasks_response.get_json()
+    assert len(tasks) == 1
+    assert tasks[0]["title"] == "今天学了 webhook"
+
+
+def test_memos_webhook_creates_task_from_plain_memo_without_tags(client,
+                                                                 auth_headers,
+                                                                 default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.post(
+        webhook_path,
+        json={
+            "activityType": "memos.memo.created",
+            "memo": {
+                "name": "memos/plain-123",
+                "content": "测试普通 memo 同步",
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["action"] == "created"
+    assert len(data["tasks"]) == 1
+    assert data["tasks"][0]["title"] == "测试普通 memo 同步"
+    assert sorted(data["tasks"][0]["tags"]) == ["memos", "notes"]
+
+
+def test_memos_webhook_maps_incoming_tags_to_task_tags(client,
+                                                       auth_headers,
+                                                       default_list):
+    config = create_memos_webhook_config(client, auth_headers, default_list)
+    webhook_path = urlparse(config["webhook_url"]).path
+
+    response = client.post(
+        webhook_path,
+        json={
+            "activityType": "memos.memo.created",
+            "memo": {
+                "name": "memos/tagged-123",
+                "content": "#todo\n测试标签同步",
+                "tags": ["todo"],
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["action"] == "created"
+    assert len(data["tasks"]) == 1
+    assert data["tasks"][0]["title"] == "测试标签同步"
+    assert sorted(data["tasks"][0]["tags"]) == ["memos", "notes", "todo"]
 
 
 def test_memos_webhook_accepts_activity_type_payload(client, auth_headers,
