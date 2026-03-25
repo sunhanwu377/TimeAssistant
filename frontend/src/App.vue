@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AuthPage from './components/AuthPage.vue'
+import PlanningPage from './components/PlanningPage.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import TasksPage from './components/TasksPage.vue'
 
@@ -32,6 +33,46 @@ const registerForm = reactive({
   password: '',
 })
 
+function readRouteStateFromLocation() {
+  const searchParams = new URLSearchParams(window.location.search)
+  const pathname = String(window.location.pathname || '/').replace(/\/+$/, '') || '/'
+  const segments = pathname.split('/').filter(Boolean)
+  if (!segments.length) {
+    return {
+      page: 'tasks',
+      proposalId: '',
+      planningView: 'plans',
+      weeklyReportId: '',
+      settingsSection: 'task-sources',
+    }
+  }
+  if (segments[0] === 'settings') {
+    return {
+      page: 'settings',
+      proposalId: '',
+      planningView: 'plans',
+      weeklyReportId: '',
+      settingsSection: searchParams.get('section') || 'task-sources',
+    }
+  }
+  if (segments[0] === 'planning') {
+    return {
+      page: 'planning',
+      proposalId: searchParams.get('proposal') || segments[1] || '',
+      planningView: searchParams.get('view') === 'weekly' ? 'weekly' : 'plans',
+      weeklyReportId: searchParams.get('report') || '',
+      settingsSection: 'task-sources',
+    }
+  }
+  return {
+    page: 'tasks',
+    proposalId: '',
+    planningView: 'plans',
+    weeklyReportId: '',
+    settingsSection: 'task-sources',
+  }
+}
+
 const taskForm = reactive({
   title: '',
   description: '',
@@ -58,7 +99,11 @@ const ui = reactive({
   selectedListId: '',
   selectedTag: '',
   selectedTaskId: null,
-  page: 'tasks',
+  page: readRouteStateFromLocation().page,
+  planningProposalId: readRouteStateFromLocation().proposalId,
+  planningView: readRouteStateFromLocation().planningView,
+  weeklyReportId: readRouteStateFromLocation().weeklyReportId,
+  settingsSection: readRouteStateFromLocation().settingsSection,
   showCompleted: false,
 })
 
@@ -105,6 +150,65 @@ function syncAuthUrl() {
   window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
+function syncPageUrl() {
+  const url = new URL(window.location.href)
+  if (!auth.token) {
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+    return
+  }
+
+  url.searchParams.delete('view')
+  url.searchParams.delete('proposal')
+  url.searchParams.delete('report')
+  url.searchParams.delete('section')
+
+  if (ui.page === 'planning') {
+    url.pathname = '/planning'
+    if (ui.planningView === 'weekly') {
+      url.searchParams.set('view', 'weekly')
+      if (ui.weeklyReportId) {
+        url.searchParams.set('report', ui.weeklyReportId)
+      }
+    } else if (ui.planningProposalId) {
+      url.searchParams.set('proposal', ui.planningProposalId)
+    }
+  } else if (ui.page === 'settings') {
+    url.pathname = '/settings'
+    if (ui.settingsSection && ui.settingsSection !== 'task-sources') {
+      url.searchParams.set('section', ui.settingsSection)
+    }
+  } else {
+    url.pathname = '/'
+  }
+
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+function applyPageStateFromUrl() {
+  const routeState = readRouteStateFromLocation()
+  if (routeState.page === 'planning') {
+    ui.page = 'planning'
+    ui.planningProposalId = routeState.proposalId
+    ui.planningView = routeState.planningView
+    ui.weeklyReportId = routeState.weeklyReportId
+    ui.settingsSection = 'task-sources'
+    return
+  }
+  if (routeState.page === 'settings') {
+    ui.page = 'settings'
+    ui.planningProposalId = ''
+    ui.planningView = 'plans'
+    ui.weeklyReportId = ''
+    ui.settingsSection = routeState.settingsSection
+    return
+  }
+  ui.page = 'tasks'
+  ui.planningProposalId = ''
+  ui.planningView = 'plans'
+  ui.weeklyReportId = ''
+  ui.settingsSection = 'task-sources'
+}
+
 function setAuthMode(mode) {
   ui.authMode = mode
   ui.message = ''
@@ -144,6 +248,10 @@ function clearAuth() {
   ui.selectedTaskId = null
   ui.showCompleted = false
   ui.page = 'tasks'
+  ui.planningProposalId = ''
+  ui.planningView = 'plans'
+  ui.weeklyReportId = ''
+  ui.settingsSection = 'task-sources'
   localStorage.removeItem('time_assistant_token')
   localStorage.removeItem('time_assistant_user')
 }
@@ -259,6 +367,18 @@ async function handleSettingsChanged() {
   }
 }
 
+async function handlePlanningBack() {
+  ui.page = 'tasks'
+  ui.planningProposalId = ''
+  ui.planningView = 'plans'
+  ui.weeklyReportId = ''
+  try {
+    await hydrateApp()
+  } catch (error) {
+    setError(error.message)
+  }
+}
+
 function getEnabledNotifyChannels() {
   return notifyConfigs.value
     .filter((item) => item?.enabled)
@@ -306,8 +426,8 @@ async function handleLogin() {
       body: JSON.stringify(loginForm),
     })
     saveAuth(data.token, data.user)
+    applyPageStateFromUrl()
     await hydrateApp()
-    ui.page = 'tasks'
     setMessage(`已登录：${data.user.username}`)
   } catch (error) {
     setError(error.message)
@@ -849,6 +969,13 @@ function logout() {
   setMessage('已退出登录')
 }
 
+function handlePopState() {
+  if (!auth.token) {
+    return
+  }
+  applyPageStateFromUrl()
+}
+
 onMounted(async () => {
   const searchParams = new URLSearchParams(window.location.search)
   const authMode = searchParams.get('auth_mode')
@@ -861,13 +988,34 @@ onMounted(async () => {
 
   if (auth.token) {
     try {
+      applyPageStateFromUrl()
       await hydrateApp()
     } catch (error) {
       clearAuth()
       setError('登录态失效，请重新登录')
     }
   }
+
+  window.addEventListener('popstate', handlePopState)
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', handlePopState)
+})
+
+watch(
+  [
+    () => auth.token,
+    () => ui.page,
+    () => ui.planningProposalId,
+    () => ui.planningView,
+    () => ui.weeklyReportId,
+    () => ui.settingsSection,
+  ],
+  () => {
+    syncPageUrl()
+  },
+)
 </script>
 
 <template>
@@ -893,8 +1041,28 @@ onMounted(async () => {
     :user="auth.user"
     :token="auth.token"
     :lists="lists"
+    :initial-section="ui.settingsSection"
     @back="handleSettingsBack"
+    @open-planning="ui.page = 'planning'"
+    @section-change="(section) => { ui.settingsSection = section || 'task-sources' }"
     @configs-updated="handleSettingsChanged"
+    @logout="logout"
+  />
+
+  <PlanningPage
+    v-else-if="ui.page === 'planning'"
+    :user="auth.user"
+    :token="auth.token"
+    :lists="lists"
+    :all-tasks="allTasks"
+    :initial-proposal-id="ui.planningProposalId"
+    :initial-view="ui.planningView"
+    :initial-weekly-report-id="ui.weeklyReportId"
+    @back="handlePlanningBack"
+    @open-settings="ui.page = 'settings'"
+    @view-change="(view) => { ui.planningView = view || 'plans' }"
+    @proposal-change="(proposalId) => { ui.planningProposalId = proposalId || '' }"
+    @weekly-report-change="(reportId) => { ui.weeklyReportId = reportId || '' }"
     @logout="logout"
   />
 
@@ -937,6 +1105,7 @@ onMounted(async () => {
     @postpone-task="postponeTask"
     @move-task="moveTask"
     @close-task-detail="ui.selectedTaskId = null"
+    @open-planning="(proposalId) => { ui.page = 'planning'; ui.planningView = 'plans'; ui.planningProposalId = proposalId || ''; ui.weeklyReportId = '' }"
     @open-settings="ui.page = 'settings'"
     @logout="logout"
   />

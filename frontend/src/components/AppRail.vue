@@ -13,7 +13,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['navigate-home', 'open-settings', 'logout'])
+const emit = defineEmits(['navigate-home', 'open-planning', 'open-settings', 'logout'])
 </script>
 
 <template>
@@ -30,6 +30,15 @@ const emit = defineEmits(['navigate-home', 'open-settings', 'logout'])
         @click="emit('navigate-home')"
       >
         <AppIcon name="home-color" :size="24" :stroke-width="1.7" />
+      </button>
+      <button
+        type="button"
+        class="rail-icon rail-icon-planning"
+        :class="{ active: currentPage === 'planning' }"
+        aria-label="智能分析"
+        @click="emit('open-planning')"
+      >
+        <AppIcon name="planning-color" :size="24" :stroke-width="1.6" />
       </button>
       <button
         type="button"

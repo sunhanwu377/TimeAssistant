@@ -107,6 +107,7 @@ const emit = defineEmits([
   'postpone-task',
   'move-task',
   'close-task-detail',
+  'open-planning',
   'open-settings',
   'logout',
 ])
@@ -903,6 +904,14 @@ const boardTitle = computed(() => {
     return props.listGroups.find((item) => String(item.id) === String(props.selectedGroupId))?.name || '分组'
   }
   return selectedList.value ? getDisplayListName(selectedList.value) : '所有'
+})
+
+const isInboxBoard = computed(() => {
+  return currentView.value === 'list'
+    && selectedList.value
+    && isInboxList(selectedList.value)
+    && !props.selectedTag
+    && !props.showCompleted
 })
 
 const selectedScopeHint = computed(() => {
@@ -2421,6 +2430,7 @@ onBeforeUnmount(() => {
       rail-class="task-rail"
       current-page="tasks"
       @navigate-home="handleSelectGlobalList"
+      @open-planning="emit('open-planning', '')"
       @open-settings="handleOpenSettings"
       @logout="emit('logout')"
     />
@@ -2433,6 +2443,7 @@ onBeforeUnmount(() => {
       leading-icon="all"
       @leading-click="toggleMobileSidebar"
       @navigate-home="handleSelectGlobalList"
+      @open-planning="emit('open-planning', '')"
       @open-settings="handleOpenSettings"
       @logout="emit('logout')"
     />

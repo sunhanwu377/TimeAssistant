@@ -297,13 +297,19 @@ def _send_email(task, config, message):
         server.quit()
 
 
-def _send_email_message(config, title, message):
+def _normalize_recipients(recipients):
+    if isinstance(recipients, str):
+        return [item.strip() for item in recipients.split(",") if item.strip()]
+    return [item for item in (recipients or []) if item]
+
+
+def _send_email_message(config, title, message, html_text=None):
     host = config.get("host")
     port = config.get("port", 587)
     username = config.get("username")
     password = config.get("password")
     sender = config.get("sender") or username
-    recipients = config.get("recipients") or []
+    recipients = _normalize_recipients(config.get("recipients"))
     use_tls = config.get("use_tls", True)
 
     if not host or not sender or not recipients:
@@ -314,7 +320,7 @@ def _send_email_message(config, title, message):
         sender,
         recipients,
         message,
-        _build_general_message_html(title, message),
+        html_text or _build_general_message_html(title, message),
     )
 
     _validate_outbound_host(host)
@@ -329,11 +335,92 @@ def _send_email_message(config, title, message):
         server.quit()
 
 
-def _send_feishu(config, message):
+def get_enabled_notification_providers_for_user(user_id):
+    return [
+        item.provider
+        for item in NotificationConfig.query.filter_by(
+            user_id=user_id,
+            enabled=True,
+        ).all()
+    ]
+
+
+def send_email_message_to_user(user, title, plain_text, html_text=None):
+    config = NotificationConfig.query.filter_by(
+        user_id=user.id,
+        provider="email",
+        enabled=True,
+    ).first()
+    if config is None:
+        raise ValueError("Email notification config not found")
+
+    merged_config = dict(config.config)
+    recipients = _normalize_recipients(merged_config.get("recipients"))
+    if not recipients and getattr(user, "email", None):
+        recipients = [user.email]
+    merged_config["recipients"] = recipients
+    _send_email_message(merged_config, title, plain_text, html_text)
+
+
+def _send_feishu(config, message, default_receive_email=None):
     webhook_url = config.get("webhook_url")
-    if not webhook_url:
-        raise ValueError("Feishu config requires webhook_url")
-    _json_post(webhook_url, {"msg_type": "text", "content": {"text": message}})
+    if webhook_url:
+        _json_post(
+            webhook_url,
+            {"msg_type": "text", "content": {"text": message}},
+        )
+        return
+
+    app_id = config.get("app_id") or config.get("client_id")
+    app_secret = config.get("app_secret") or config.get("client_secret")
+    receive_id = config.get("receive_id") or default_receive_email
+    receive_id_type = config.get("receive_id_type") or (
+        "email" if default_receive_email else "chat_id"
+    )
+    if not app_id or not app_secret or not receive_id:
+        raise ValueError(
+            "Feishu config requires app_id/app_secret and a resolvable user email"
+        )
+
+    auth_url = "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal"
+    auth_payload = {
+        "app_id": app_id,
+        "app_secret": app_secret,
+    }
+    auth_body = json.dumps(auth_payload).encode("utf-8")
+    auth_req = Request(
+        auth_url,
+        data=auth_body,
+        headers={"Content-Type": "application/json"},
+    )
+    _validate_outbound_url(auth_url)
+    auth_response = urlopen(auth_req, timeout=10)
+    auth_data = json.loads(auth_response.read().decode("utf-8"))
+    tenant_access_token = auth_data.get("tenant_access_token")
+    if not tenant_access_token:
+        raise ValueError("Feishu tenant_access_token not found in response")
+
+    message_url = (
+        "https://open.feishu.cn/open-apis/im/v1/messages"
+        + "?receive_id_type="
+        + receive_id_type
+    )
+    _validate_outbound_url(message_url)
+    message_payload = {
+        "receive_id": receive_id,
+        "msg_type": "text",
+        "content": json.dumps({"text": message}, ensure_ascii=True),
+    }
+    message_body = json.dumps(message_payload).encode("utf-8")
+    message_req = Request(
+        message_url,
+        data=message_body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + tenant_access_token,
+        },
+    )
+    urlopen(message_req, timeout=10).read()
 
 
 def _send_dingtalk(config, message):
@@ -549,7 +636,7 @@ def send_notification(provider, task, config, notify_at):
     if provider == "email":
         _send_email(task, config, message)
     elif provider == "feishu":
-        _send_feishu(config, message)
+        _send_feishu(config, message, getattr(getattr(task, "user", None), "email", None))
     elif provider == "dingtalk":
         _send_dingtalk(config, message)
     elif provider == "qq":
@@ -562,13 +649,13 @@ def send_notification(provider, task, config, notify_at):
         raise ValueError("Unsupported provider: {0}".format(provider))
 
 
-def send_user_message(provider, config, title, message):
+def send_user_message(provider, config, title, message, user=None):
     """Dispatch a general-purpose message through a notify provider."""
     message_task = type("MessageTask", (), {"title": title})()
     if provider == "email":
         _send_email_message(config, title, message)
     elif provider == "feishu":
-        _send_feishu(config, message)
+        _send_feishu(config, message, getattr(user, "email", None))
     elif provider == "dingtalk":
         _send_dingtalk(config, message)
     elif provider == "qq":
@@ -731,7 +818,7 @@ def push_message_for_user(user, title, message, providers=None):
         if config is None:
             continue
         try:
-            send_user_message(provider, config.config, title, message)
+            send_user_message(provider, config.config, title, message, user=user)
             result["sent_channels"].append(provider)
             result["sent_count"] += 1
         except (HTTPError, URLError, ValueError, smtplib.SMTPException) as exc:

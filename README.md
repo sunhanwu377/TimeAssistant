@@ -71,7 +71,9 @@
 ### 标签与通知
 
 - `POST /api/tags`：手动创建标签
+- `GET|PUT /api/user-preferences`：获取 / 保存用户规划偏好与学习开关
 - `GET|PUT|DELETE /api/notify-configs/feishu`：飞书通知配置
+- `POST /api/notify-configs/{provider}/test`：发送测试通知，便于联调当前通道
 - `GET|PUT|DELETE /api/notify-configs/dingtalk`：钉钉通知配置
 - `GET|PUT|DELETE /api/notify-configs/qq`：QQ 机器人通知配置
 - `DELETE /api/notify-configs/{provider}`：删除通知配置
@@ -85,6 +87,9 @@
 - `POST /api/llm/weekly-summary`
 - `POST /api/llm/schedule-suggestions/generate`
 - `GET /api/llm/schedule-suggestions`
+- `GET /api/llm/plan-proposals`
+- `POST /api/llm/plan-proposals/generate`
+- `GET /api/llm/plan-proposals/respond?token=...&action=accept|reject`
 - `POST /api/llm/schedule-suggestions/{suggestion_id}/accept`
 - `POST /api/llm/schedule-suggestions/{suggestion_id}/reject`
 
@@ -168,6 +173,7 @@
 脚本行为：
 
 - 自动检查 `python3` 和 `npm`
+- 若后端依赖缺失，会自动执行 `python3 -m pip install -r requirements.txt`
 - 若前端依赖未安装，会先执行 `frontend/npm install`
 - 后端启动在 `5002`
 - 前端 Vite 开发服务器启动在 `5001`
@@ -488,19 +494,38 @@ Authorization: Bearer <token>
 - `POST /api/llm/weekly-summary`
 - `POST /api/llm/schedule-suggestions/generate`
 - `GET /api/llm/schedule-suggestions`
+- `GET /api/llm/plan-proposals`
+- `POST /api/llm/plan-proposals/generate`
+- `GET /api/llm/plan-proposals/respond?token=...&action=accept|reject`
 - `POST /api/llm/schedule-suggestions/{id}/accept`
 - `POST /api/llm/schedule-suggestions/{id}/reject`
 
 当前 LLM 模块支持两类能力：
 
 - 每周任务总结：根据近一周任务生成总结，并可复用现有通知渠道推送给用户
-- 三日任务安排：对未来三天的待办生成建议排期，尤其针对没有明确时间的 task 给出建议开始/截止时间
+- 三日任务安排：对未来三天的待办生成建议排期，尤其针对没有明确开始时间或截止时间的 task 给出建议开始/截止时间
+- 三日规划预案：把固定任务和 LLM 生成的补排期建议打包为预案，通过邮件发送 accept / reject 链接，点击无需登录
+- 个性化规划偏好：支持配置工作、学习、周末娱乐、节假日娱乐核心时间段，并把这些偏好传递给大模型
+- 偏好学习：可按用户设置开启，从历史任务时间分布中总结习惯并作为规划上下文输入模型
+
+飞书通知支持两种模式：
+
+- 自定义机器人 `webhook_url`
+- 应用机器人 `client_id/client_secret + receive_id_type + receive_id`
+
+如果你只有飞书应用的 `client id` 和 `secret`，还需要补充一个消息接收对象，例如群聊 `chat_id` 或用户 `open_id`，系统才能发送通知。
 
 排期建议默认不会直接生效，只有用户调用 `accept` 接口后，建议中的 `start_at` / `due_date` 才会写回 task。
+已有明确 `start_at` 和 `due_date` 的任务不会被 LLM 改动，只作为规划上下文参与排期。
+规划邮件会按天预览未来三日的最终安排视图，包含固定任务与待确认建议。
 
 ### 定时提醒
 
-项目已集成 `Flask-APScheduler`，会自动注册一个持久化的扫描任务，每 `60` 秒检查一次应发送的提醒。
+项目已集成 `Flask-APScheduler`，会自动注册多个持久化任务：
+
+- 每 `60` 秒扫描一次应发送的任务提醒
+- 每周日 `21:00` 生成并发送下周一到周三的三日规划预案
+- 每周三 `21:00` 生成并发送周四到周六的三日规划预案
 
 调度任务会通过 `SQLAlchemyJobStore` 固化到 SQLite 的 `scheduler_jobs` 表中，因此进程重启后会自动恢复，不会因为重启丢失定时任务。
 
@@ -508,6 +533,9 @@ Authorization: Bearer <token>
 
 - `ENABLE_SCHEDULER`：是否启用调度器，默认 `true`
 - `SCHEDULER_NOTIFICATION_INTERVAL_SECONDS`：扫描间隔秒数，默认 `60`
+- `SCHEDULER_PLAN_DELIVERY_HOUR`：三日规划发送小时，默认 `21`
+- `SCHEDULER_PLAN_DELIVERY_MINUTE`：三日规划发送分钟，默认 `0`
+- `PLAN_PROPOSAL_TOKEN_EXPIRES_IN`：邮件 accept / reject 链接有效期秒数，默认 `604800`
 - `SCHEDULER_MISFIRE_GRACE_TIME`：任务误触发补偿秒数，默认 `300`
 
 ## 日志
