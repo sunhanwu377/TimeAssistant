@@ -1146,10 +1146,6 @@ function getNextSyncTime(form) {
         </button>
       </div>
 
-      <div class="settings-sidebar-group settings-sidebar-actions">
-        <p class="settings-nav-label">当前说明</p>
-        <p class="settings-nav-description">{{ sectionMeta.description }}</p>
-      </div>
     </aside>
 
     <section class="settings-content-pane">
@@ -1164,18 +1160,12 @@ function getNextSyncTime(form) {
       <p v-if="message" class="feedback success slim">{{ message }}</p>
       <p v-if="error" class="feedback error slim">{{ error }}</p>
 
-      <article class="settings-overview-strip">
-        <div class="settings-overview-main">
-          <h2>{{ sectionMeta.title }}</h2>
-          <p>{{ sectionMeta.description }}</p>
-        </div>
-        <div class="settings-overview-stats">
-          <div v-for="item in sectionOverview" :key="item.label" class="settings-overview-stat">
-            <span>{{ item.label }}</span>
-            <strong>{{ item.value }}</strong>
-          </div>
-        </div>
-      </article>
+      <div v-if="sectionOverview.length" class="settings-overview-pills">
+        <span v-for="item in sectionOverview" :key="item.label" class="settings-overview-pill">
+          <strong>{{ item.value }}</strong>
+          <span>{{ item.label }}</span>
+        </span>
+      </div>
 
       <article v-if="activeSection === 'task-sources'" class="settings-panel active-panel">
         <div class="source-card-grid">
@@ -1194,7 +1184,6 @@ function getNextSyncTime(form) {
               </span>
             </div>
             <strong>{{ card.title }}</strong>
-            <p>{{ card.description }}</p>
             <small v-if="card.last_synced_at">最近同步：{{ card.last_synced_at }}</small>
             <small v-else>尚未同步</small>
           </button>

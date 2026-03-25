@@ -123,5 +123,13 @@ const props = defineProps({
       <path d="M12 5V19" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" />
       <path d="M5 12H19" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" />
     </template>
+    <template v-else-if="name === 'filter'">
+      <path d="M4.5 6.5H19.5" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" />
+      <path d="M7.5 12H16.5" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" />
+      <path d="M10.5 17.5H13.5" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" />
+      <circle cx="8.5" cy="6.5" r="1.5" fill="currentColor" />
+      <circle cx="14.5" cy="12" r="1.5" fill="currentColor" />
+      <circle cx="11.5" cy="17.5" r="1.5" fill="currentColor" />
+    </template>
   </svg>
 </template>
