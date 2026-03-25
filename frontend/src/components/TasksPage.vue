@@ -259,6 +259,16 @@ const detailAutoSave = reactive({
   feedbackVisible: false,
   feedbackTimer: null,
 })
+const searchFilters = reactive({
+  keyword: '',
+  listId: '',
+  tag: '',
+  dateFrom: '',
+  dateTo: '',
+  priority: '',
+  status: '',
+})
+const metadataSearchOpen = ref(false)
 
 const quadrantMeta = {
   q1: { title: '重要且紧急', tone: 'q1' },
@@ -455,6 +465,15 @@ function formatDate(dateText) {
   return String(dateText).split('T')[0]
 }
 
+function parseFilterDate(value, boundary = 'start') {
+  if (!value) {
+    return null
+  }
+  const suffix = boundary === 'end' ? 'T23:59:59' : 'T00:00:00'
+  const parsed = new Date(`${value}${suffix}`)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
 function formatDateLabel(value) {
   const parts = parseDateParts(value)
   if (!parts) {
@@ -466,6 +485,30 @@ function formatDateLabel(value) {
     day: 'numeric',
     weekday: 'short',
   })
+}
+
+function formatRelativeGroupLabel(value) {
+  if (!value) {
+    return ''
+  }
+  const target = parseDateParts(value)
+  if (!target) {
+    return value
+  }
+  const targetDate = new Date(target.year, target.month - 1, target.day)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const diff = Math.round((targetDate.getTime() - today.getTime()) / 86400000)
+  if (diff === 0) {
+    return `今天 · ${formatDateLabel(value)}`
+  }
+  if (diff === 1) {
+    return `明天 · ${formatDateLabel(value)}`
+  }
+  if (diff === -1) {
+    return `昨天 · ${formatDateLabel(value)}`
+  }
+  return formatDateLabel(value)
 }
 
 function isInboxList(list) {
@@ -860,8 +903,64 @@ const allTags = computed(() => {
   }))
 })
 
-const pendingTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
-const completedTasks = computed(() => props.tasks.filter((item) => item.status === 'completed'))
+function shouldUseTaskSearch() {
+  return currentView.value === 'list'
+    && (
+      props.showCompleted
+      || (!props.selectedListId && !props.selectedGroupId && !props.selectedTag)
+    )
+}
+
+const filteredTasks = computed(() => {
+  if (!shouldUseTaskSearch()) {
+    return props.tasks
+  }
+  const keyword = searchFilters.keyword.trim().toLowerCase()
+  const dateFrom = parseFilterDate(searchFilters.dateFrom, 'start')
+  const dateTo = parseFilterDate(searchFilters.dateTo, 'end')
+
+  return props.tasks.filter((task) => {
+    if (keyword && !getTaskSearchText(task).includes(keyword)) {
+      return false
+    }
+    if (searchFilters.listId && String(task.list_id) !== String(searchFilters.listId)) {
+      return false
+    }
+    if (searchFilters.tag && !uniqueTags(task.tags).includes(searchFilters.tag)) {
+      return false
+    }
+    if (searchFilters.priority && toDisplayPriority(task.priority) !== searchFilters.priority) {
+      return false
+    }
+    if (searchFilters.status && String(task.status) !== searchFilters.status) {
+      return false
+    }
+    if (dateFrom || dateTo) {
+      const candidates = [task.start_at, task.due_date]
+        .map((value) => (value ? new Date(value) : null))
+        .filter((value) => value && !Number.isNaN(value.getTime()))
+      if (!candidates.length) {
+        return false
+      }
+      const inRange = candidates.some((value) => {
+        if (dateFrom && value < dateFrom) {
+          return false
+        }
+        if (dateTo && value > dateTo) {
+          return false
+        }
+        return true
+      })
+      if (!inRange) {
+        return false
+      }
+    }
+    return true
+  })
+})
+
+const pendingTasks = computed(() => filteredTasks.value.filter((item) => item.status !== 'completed'))
+const completedTasks = computed(() => filteredTasks.value.filter((item) => item.status === 'completed'))
 const globalPendingTaskCount = computed(() => props.allTasks.filter((item) => item.status !== 'completed').length)
 const globalActiveTaskCount = computed(() => props.allTasks.filter((item) => item.status !== 'completed').length)
 const globalScheduledTaskCount = computed(() => {
@@ -869,9 +968,30 @@ const globalScheduledTaskCount = computed(() => {
 })
 const completedTaskCount = computed(() => props.allTasks.filter((item) => item.status === 'completed').length)
 const selectedTask = computed(() => {
-  return props.tasks.find((item) => String(item.id) === String(props.selectedTaskId)) || null
+  return filteredTasks.value.find((item) => String(item.id) === String(props.selectedTaskId))
+    || props.tasks.find((item) => String(item.id) === String(props.selectedTaskId))
+    || null
 })
-const activeTasks = computed(() => props.tasks.filter((item) => item.status !== 'completed'))
+const activeTasks = computed(() => filteredTasks.value.filter((item) => item.status !== 'completed'))
+const hasActiveSearchFilters = computed(() => {
+  return Object.values(searchFilters).some((value) => String(value || '').trim() !== '')
+})
+const searchResultSummary = computed(() => {
+  if (!hasActiveSearchFilters.value) {
+    return ''
+  }
+  return `已筛选 ${filteredTasks.value.length} / ${props.tasks.length} 条任务`
+})
+const activeMetadataFilterCount = computed(() => {
+  return [
+    searchFilters.listId,
+    searchFilters.tag,
+    searchFilters.dateFrom,
+    searchFilters.dateTo,
+    searchFilters.priority,
+    searchFilters.status,
+  ].filter((value) => String(value || '').trim() !== '').length
+})
 const quadrantGroups = computed(() => {
   const groups = {
     q1: [],
@@ -939,6 +1059,12 @@ const showTaskListNameInRows = computed(() => {
     && !props.selectedListId
 })
 
+const showBoardSearch = computed(() => {
+  return shouldUseTaskSearch()
+})
+
+const shouldGroupTasksByDate = computed(() => showBoardSearch.value)
+
 const canCreateTaskInCurrentContext = computed(() => {
   return currentView.value === 'list'
     && !props.showCompleted
@@ -952,8 +1078,56 @@ const showEmptyGroupState = computed(() => {
     && !props.selectedTag
     && Boolean(props.selectedGroupId)
     && !props.selectedListId
-    && !props.tasks.length
+    && !filteredTasks.value.length
 })
+
+function getTaskGroupDate(task, completed = false) {
+  if (completed) {
+    return formatDate(task?.completed_at)
+  }
+  return formatDate(task?.due_date || task?.start_at)
+}
+
+function getTaskGroupLabel(task, completed = false) {
+  const dateKey = getTaskGroupDate(task, completed)
+  if (!dateKey || dateKey === '-') {
+    return completed ? '未记录完成时间' : '未安排时间'
+  }
+  return formatRelativeGroupLabel(dateKey)
+}
+
+function buildTaskDateGroups(tasks, completed = false) {
+  const groups = new Map()
+  for (const task of tasks) {
+    const dateKey = getTaskGroupDate(task, completed)
+    const key = dateKey && dateKey !== '-' ? dateKey : (completed ? 'undated-completed' : 'undated-open')
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        label: getTaskGroupLabel(task, completed),
+        tasks: [],
+      })
+    }
+    groups.get(key).tasks.push(task)
+  }
+  return Array.from(groups.values()).sort((a, b) => {
+    const aUndated = String(a.key).startsWith('undated')
+    const bUndated = String(b.key).startsWith('undated')
+    if (aUndated || bUndated) {
+      if (aUndated && bUndated) {
+        return 0
+      }
+      return aUndated ? 1 : -1
+    }
+    if (completed) {
+      return String(b.key).localeCompare(String(a.key))
+    }
+    return String(a.key).localeCompare(String(b.key))
+  })
+}
+
+const pendingTaskGroups = computed(() => buildTaskDateGroups(pendingTasks.value, false))
+const completedTaskGroups = computed(() => buildTaskDateGroups(completedTasks.value, true))
 
 const calendarUsesBackend = computed(() => ['month', 'week'].includes(calendarMode.value))
 
@@ -1572,6 +1746,19 @@ function getTimeAxisTaskMetaClass(item, task) {
 function getTaskListName(task) {
   const list = props.lists.find((item) => String(item.id) === String(task?.list_id))
   return list ? getDisplayListName(list) : ''
+}
+
+function getTaskSearchText(task) {
+  return [
+    task?.title,
+    task?.description,
+    getTaskListName(task),
+    getTaskSourceLabel(task),
+    ...(Array.isArray(task?.tags) ? task.tags : []),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase()
 }
 
 function closeMobileSidebar() {
@@ -2395,6 +2582,16 @@ function resetCalendarToToday() {
   calendarAnchor.value = new Date()
 }
 
+function resetSearchFilters() {
+  searchFilters.keyword = ''
+  searchFilters.listId = ''
+  searchFilters.tag = ''
+  searchFilters.dateFrom = ''
+  searchFilters.dateTo = ''
+  searchFilters.priority = ''
+  searchFilters.status = ''
+}
+
 onMounted(() => {
   document.addEventListener('pointerdown', closeMenusOnOutsideClick)
 })
@@ -2903,6 +3100,27 @@ onBeforeUnmount(() => {
 
       <p v-if="message" class="feedback success slim">{{ message }}</p>
       <p v-if="error" class="feedback error slim">{{ error }}</p>
+      <div v-if="showBoardSearch" class="board-filter-bar">
+        <label class="board-search-field">
+          <span class="board-search-icon">⌕</span>
+          <input v-model="searchFilters.keyword" type="text" placeholder="搜索标题、描述、清单、标签" />
+        </label>
+        <button
+          type="button"
+          class="board-filter-trigger"
+          :class="{ active: activeMetadataFilterCount }"
+          title="条件筛选"
+          aria-label="条件筛选"
+          @click="metadataSearchOpen = true"
+        >
+          <AppIcon name="filter" :size="16" />
+          <strong v-if="activeMetadataFilterCount">{{ activeMetadataFilterCount }}</strong>
+        </button>
+      </div>
+      <div v-if="showBoardSearch && hasActiveSearchFilters" class="task-search-summary">
+        <span>{{ searchResultSummary }}</span>
+        <button type="button" class="ghost-button compact" @click="resetSearchFilters">清空筛选</button>
+      </div>
 
       <div v-if="showEmptyGroupState" class="board-empty-state">
         <h3>该分组下还没有清单</h3>
@@ -2915,113 +3133,238 @@ onBeforeUnmount(() => {
             <h3>{{ showCompleted ? '已完成' : '待办' }}</h3>
             <span>{{ showCompleted ? completedTasks.length : pendingTasks.length }}</span>
           </div>
-          <div v-if="showCompleted ? completedTasks.length : pendingTasks.length" class="tick-list">
-            <article
-              v-for="task in (showCompleted ? completedTasks : pendingTasks)"
-              :key="task.id"
-              class="tick-row"
-              :class="{
-                done: showCompleted,
-                selected: String(task.id) === String(selectedTask?.id || ''),
-                completing: isCompletingTask(task.id),
-                'swipe-open': isMobileRowActionsOpen(task.id),
-              }"
-              :style="getTaskListColorStyle(task)"
-            >
-              <div class="mobile-swipe-actions mobile-swipe-actions-left">
-                <button type="button" class="swipe-action swipe-action-complete" @click.stop="handleToggleTask(task)">
-                  {{ showCompleted ? '重开' : '完成' }}
-                </button>
-              </div>
-              <div class="mobile-swipe-actions mobile-swipe-actions-right">
-                <button
-                  v-if="!showCompleted"
-                  type="button"
-                  class="swipe-action swipe-action-postpone"
-                  @click.stop="promptPostponeTask(task); resetMobileRowSwipe()"
-                >
-                  延期
-                </button>
-                <button
-                  v-if="!showCompleted && lists.length > 1"
-                  type="button"
-                  class="swipe-action swipe-action-move"
-                  @click.stop="promptMoveTask(task); resetMobileRowSwipe()"
-                >
-                  移动
-                </button>
-                <button type="button" class="swipe-action swipe-action-delete" @click.stop="removeTask(task); resetMobileRowSwipe()">
-                  删除
-                </button>
-              </div>
-              <div
-                class="tick-row-card"
-                :style="{ transform: `translateX(${getMobileRowOffset(task.id)}px)` }"
-                @pointerdown="startMobileRowSwipe(task.id, $event)"
-                @pointermove="moveMobileRowSwipe(task.id, $event)"
-                @pointerup="endMobileRowSwipe(task, $event)"
-                @pointercancel="endMobileRowSwipe(task, $event)"
-                @click="handleTaskRowClick(task.id)"
+          <div
+            v-if="showCompleted ? completedTasks.length : pendingTasks.length"
+            :class="shouldGroupTasksByDate ? 'task-date-groups' : 'tick-list'"
+          >
+            <template v-if="shouldGroupTasksByDate">
+              <section
+                v-for="group in (showCompleted ? completedTaskGroups : pendingTaskGroups)"
+                :key="group.key"
+                class="task-date-group"
               >
-                <button
-                  type="button"
-                  class="check-circle"
-                  :class="{ checked: showCompleted }"
-                  @click.stop="handleToggleTask(task)"
-                >
-                  {{ showCompleted ? '✓' : '' }}
-                </button>
-                <div class="tick-main">
-                  <strong>{{ task.title }}</strong>
-                  <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
+                <div class="task-date-group-head">
+                  <h4>{{ group.label }}</h4>
+                  <span>{{ group.tasks.length }}</span>
                 </div>
-                <div class="tick-meta">
-                  <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
-                    来源 {{ getTaskSourceLabel(task) }}
-                  </span>
-                  <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
-                    {{ getTaskListName(task) }}
-                  </span>
-                  <span v-if="!showCompleted" class="meta-badge">
-                    {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
-                  </span>
-                  <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
-                    {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
-                  </span>
-                  <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
-                    🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
-                  </span>
-                  <span v-if="task.due_date" class="meta-badge">
-                    📅 {{ formatDate(task.due_date) }}
-                  </span>
-                  <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
-                  <div
-                    v-if="openTaskMenuId === task.id"
-                    class="task-menu"
-                    :class="{ 'task-menu-up': showCompleted }"
-                    @click.stop
+                <div class="tick-list">
+                  <article
+                    v-for="task in group.tasks"
+                    :key="task.id"
+                    class="tick-row"
+                    :class="{
+                      done: showCompleted,
+                      selected: String(task.id) === String(selectedTask?.id || ''),
+                      completing: isCompletingTask(task.id),
+                      'swipe-open': isMobileRowActionsOpen(task.id),
+                    }"
+                    :style="getTaskListColorStyle(task)"
                   >
-                    <button type="button" @click="openTask(task.id)">查看详情</button>
-                    <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
-                      {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
-                    </button>
-                    <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
-                      延期任务
-                    </button>
-                    <button v-if="!showCompleted && lists.length > 1" type="button" @click="promptMoveTask(task)">
-                      移动任务
-                    </button>
-                    <button v-if="!showCompleted" type="button" @click="toggleOverdueCleanup(task)">
-                      {{ task.auto_complete_on_overdue ? '关闭过期清理' : '开启过期清理' }}
-                    </button>
-                    <button type="button" @click="handleToggleTask(task)">
-                      {{ showCompleted ? '重新打开' : '标记完成' }}
-                    </button>
-                    <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
+                    <div class="mobile-swipe-actions mobile-swipe-actions-left">
+                      <button type="button" class="swipe-action swipe-action-complete" @click.stop="handleToggleTask(task)">
+                        {{ showCompleted ? '重开' : '完成' }}
+                      </button>
+                    </div>
+                    <div class="mobile-swipe-actions mobile-swipe-actions-right">
+                      <button
+                        v-if="!showCompleted"
+                        type="button"
+                        class="swipe-action swipe-action-postpone"
+                        @click.stop="promptPostponeTask(task); resetMobileRowSwipe()"
+                      >
+                        延期
+                      </button>
+                      <button
+                        v-if="!showCompleted && lists.length > 1"
+                        type="button"
+                        class="swipe-action swipe-action-move"
+                        @click.stop="promptMoveTask(task); resetMobileRowSwipe()"
+                      >
+                        移动
+                      </button>
+                      <button type="button" class="swipe-action swipe-action-delete" @click.stop="removeTask(task); resetMobileRowSwipe()">
+                        删除
+                      </button>
+                    </div>
+                    <div
+                      class="tick-row-card"
+                      :style="{ transform: `translateX(${getMobileRowOffset(task.id)}px)` }"
+                      @pointerdown="startMobileRowSwipe(task.id, $event)"
+                      @pointermove="moveMobileRowSwipe(task.id, $event)"
+                      @pointerup="endMobileRowSwipe(task, $event)"
+                      @pointercancel="endMobileRowSwipe(task, $event)"
+                      @click="handleTaskRowClick(task.id)"
+                    >
+                      <button
+                        type="button"
+                        class="check-circle"
+                        :class="{ checked: showCompleted }"
+                        @click.stop="handleToggleTask(task)"
+                      >
+                        {{ showCompleted ? '✓' : '' }}
+                      </button>
+                      <div class="tick-main">
+                        <strong>{{ task.title }}</strong>
+                        <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
+                      </div>
+                      <div class="tick-meta">
+                        <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
+                          来源 {{ getTaskSourceLabel(task) }}
+                        </span>
+                        <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
+                          {{ getTaskListName(task) }}
+                        </span>
+                        <span v-if="!showCompleted" class="meta-badge">
+                          {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
+                        </span>
+                        <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
+                          {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
+                        </span>
+                        <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
+                          🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
+                        </span>
+                        <span v-if="task.due_date" class="meta-badge">
+                          📅 {{ formatDate(task.due_date) }}
+                        </span>
+                        <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
+                        <div
+                          v-if="openTaskMenuId === task.id"
+                          class="task-menu"
+                          :class="{ 'task-menu-up': showCompleted }"
+                          @click.stop
+                        >
+                          <button type="button" @click="openTask(task.id)">查看详情</button>
+                          <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
+                            {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
+                          </button>
+                          <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
+                            延期任务
+                          </button>
+                          <button v-if="!showCompleted && lists.length > 1" type="button" @click="promptMoveTask(task)">
+                            移动任务
+                          </button>
+                          <button v-if="!showCompleted" type="button" @click="toggleOverdueCleanup(task)">
+                            {{ task.auto_complete_on_overdue ? '关闭过期清理' : '开启过期清理' }}
+                          </button>
+                          <button type="button" @click="handleToggleTask(task)">
+                            {{ showCompleted ? '重新打开' : '标记完成' }}
+                          </button>
+                          <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </section>
+            </template>
+            <template v-else>
+              <article
+                v-for="task in (showCompleted ? completedTasks : pendingTasks)"
+                :key="task.id"
+                class="tick-row"
+                :class="{
+                  done: showCompleted,
+                  selected: String(task.id) === String(selectedTask?.id || ''),
+                  completing: isCompletingTask(task.id),
+                  'swipe-open': isMobileRowActionsOpen(task.id),
+                }"
+                :style="getTaskListColorStyle(task)"
+              >
+                <div class="mobile-swipe-actions mobile-swipe-actions-left">
+                  <button type="button" class="swipe-action swipe-action-complete" @click.stop="handleToggleTask(task)">
+                    {{ showCompleted ? '重开' : '完成' }}
+                  </button>
+                </div>
+                <div class="mobile-swipe-actions mobile-swipe-actions-right">
+                  <button
+                    v-if="!showCompleted"
+                    type="button"
+                    class="swipe-action swipe-action-postpone"
+                    @click.stop="promptPostponeTask(task); resetMobileRowSwipe()"
+                  >
+                    延期
+                  </button>
+                  <button
+                    v-if="!showCompleted && lists.length > 1"
+                    type="button"
+                    class="swipe-action swipe-action-move"
+                    @click.stop="promptMoveTask(task); resetMobileRowSwipe()"
+                  >
+                    移动
+                  </button>
+                  <button type="button" class="swipe-action swipe-action-delete" @click.stop="removeTask(task); resetMobileRowSwipe()">
+                    删除
+                  </button>
+                </div>
+                <div
+                  class="tick-row-card"
+                  :style="{ transform: `translateX(${getMobileRowOffset(task.id)}px)` }"
+                  @pointerdown="startMobileRowSwipe(task.id, $event)"
+                  @pointermove="moveMobileRowSwipe(task.id, $event)"
+                  @pointerup="endMobileRowSwipe(task, $event)"
+                  @pointercancel="endMobileRowSwipe(task, $event)"
+                  @click="handleTaskRowClick(task.id)"
+                >
+                  <button
+                    type="button"
+                    class="check-circle"
+                    :class="{ checked: showCompleted }"
+                    @click.stop="handleToggleTask(task)"
+                  >
+                    {{ showCompleted ? '✓' : '' }}
+                  </button>
+                  <div class="tick-main">
+                    <strong>{{ task.title }}</strong>
+                    <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
+                  </div>
+                  <div class="tick-meta">
+                    <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
+                      来源 {{ getTaskSourceLabel(task) }}
+                    </span>
+                    <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
+                      {{ getTaskListName(task) }}
+                    </span>
+                    <span v-if="!showCompleted" class="meta-badge">
+                      {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
+                    </span>
+                    <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
+                      {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
+                    </span>
+                    <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
+                      🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
+                    </span>
+                    <span v-if="task.due_date" class="meta-badge">
+                      📅 {{ formatDate(task.due_date) }}
+                    </span>
+                    <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
+                    <div
+                      v-if="openTaskMenuId === task.id"
+                      class="task-menu"
+                      :class="{ 'task-menu-up': showCompleted }"
+                      @click.stop
+                    >
+                      <button type="button" @click="openTask(task.id)">查看详情</button>
+                      <button v-if="!showCompleted" type="button" @click="emit('toggle-pin-task', task); openTaskMenuId = null">
+                        {{ task.is_pinned ? '取消置顶' : '置顶任务' }}
+                      </button>
+                      <button v-if="!showCompleted" type="button" @click="promptPostponeTask(task)">
+                        延期任务
+                      </button>
+                      <button v-if="!showCompleted && lists.length > 1" type="button" @click="promptMoveTask(task)">
+                        移动任务
+                      </button>
+                      <button v-if="!showCompleted" type="button" @click="toggleOverdueCleanup(task)">
+                        {{ task.auto_complete_on_overdue ? '关闭过期清理' : '开启过期清理' }}
+                      </button>
+                      <button type="button" @click="handleToggleTask(task)">
+                        {{ showCompleted ? '重新打开' : '标记完成' }}
+                      </button>
+                      <button type="button" class="danger" @click="removeTask(task)">删除任务</button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </article>
+              </article>
+            </template>
           </div>
           <p v-else class="empty-text">{{ showCompleted ? '当前没有已完成任务。' : '当前没有待办任务。' }}</p>
         </div>
@@ -3625,6 +3968,65 @@ onBeforeUnmount(() => {
         <AppIcon name="settings" :size="18" />
       </button>
     </nav>
+
+    <div v-if="metadataSearchOpen" class="modal-mask" @click.self="metadataSearchOpen = false">
+      <div class="modal-panel task-filter-modal">
+        <div class="modal-head">
+          <h2>条件筛选</h2>
+          <button type="button" class="ghost-button compact" @click="metadataSearchOpen = false">关闭</button>
+        </div>
+        <div class="modal-grid task-filter-grid">
+          <label class="field-block">
+            <span>清单</span>
+            <select v-model="searchFilters.listId">
+              <option value="">全部清单</option>
+              <option v-for="list in lists" :key="`filter-list-${list.id}`" :value="String(list.id)">
+                {{ getDisplayListName(list) }}
+              </option>
+            </select>
+          </label>
+          <label class="field-block">
+            <span>标签</span>
+            <select v-model="searchFilters.tag">
+              <option value="">全部标签</option>
+              <option v-for="tag in allTags" :key="`filter-tag-${tag.name}`" :value="tag.name">
+                #{{ tag.name }}
+              </option>
+            </select>
+          </label>
+          <label class="field-block">
+            <span>优先级</span>
+            <select v-model="searchFilters.priority">
+              <option value="">全部优先级</option>
+              <option v-for="option in priorityOptions" :key="`filter-priority-${option.value}`" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+          </label>
+          <label class="field-block">
+            <span>状态</span>
+            <select v-model="searchFilters.status">
+              <option value="">全部状态</option>
+              <option v-for="(meta, key) in taskStatusMeta" :key="`filter-status-${key}`" :value="key">
+                {{ meta.label }}
+              </option>
+            </select>
+          </label>
+          <label class="field-block">
+            <span>时间从</span>
+            <input v-model="searchFilters.dateFrom" type="date" />
+          </label>
+          <label class="field-block">
+            <span>时间到</span>
+            <input v-model="searchFilters.dateTo" type="date" />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="ghost-button" @click="resetSearchFilters">清空</button>
+          <button type="button" class="primary-button" @click="metadataSearchOpen = false">应用</button>
+        </div>
+      </div>
+    </div>
 
     <div v-if="advancedModalOpen" class="modal-mask" @click.self="closeAdvancedModal">
       <div class="modal-panel">
