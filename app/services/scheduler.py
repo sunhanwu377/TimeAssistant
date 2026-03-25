@@ -2,6 +2,7 @@ from flask import current_app
 
 from app.extensions import scheduler
 from app.services.notifications import send_due_notifications_for_all_users
+from app.services.task_sources.sync import sync_due_task_sources
 from app.services.tasks import refresh_all_task_statuses
 
 
@@ -31,6 +32,19 @@ def run_notification_scan_job():
         )
 
 
+def run_task_source_sync_job():
+    if scheduler.app is None:
+        return
+
+    with scheduler.app.app_context():
+        synced_source_ids = sync_due_task_sources()
+        current_app.logger.info(
+            "task_source_auto_sync completed: synced_sources=%s",
+            len(synced_source_ids),
+            extra={"request_id": "-"},
+        )
+
+
 def register_scheduler_jobs(app):
     scheduler.add_job(
         id=app.config["SCHEDULER_TASK_STATUS_JOB_ID"],
@@ -54,15 +68,29 @@ def register_scheduler_jobs(app):
         misfire_grace_time=app.config["SCHEDULER_MISFIRE_GRACE_TIME"],
         jobstore="default",
     )
+    scheduler.add_job(
+        id=app.config["SCHEDULER_TASK_SOURCE_SYNC_JOB_ID"],
+        func="app.services.scheduler:run_task_source_sync_job",
+        trigger="interval",
+        seconds=app.config["SCHEDULER_TASK_SOURCE_SYNC_INTERVAL_SECONDS"],
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=app.config["SCHEDULER_MISFIRE_GRACE_TIME"],
+        jobstore="default",
+    )
     app.logger.info(
         (
             "Scheduler jobs registered status_job_id=%s status_interval=%s "
-            "notification_job_id=%s notification_interval=%s"
+            "notification_job_id=%s notification_interval=%s "
+            "task_source_job_id=%s task_source_interval=%s"
         ),
         app.config["SCHEDULER_TASK_STATUS_JOB_ID"],
         app.config["SCHEDULER_TASK_STATUS_INTERVAL_SECONDS"],
         app.config["SCHEDULER_NOTIFICATION_JOB_ID"],
         app.config["SCHEDULER_NOTIFICATION_INTERVAL_SECONDS"],
+        app.config["SCHEDULER_TASK_SOURCE_SYNC_JOB_ID"],
+        app.config["SCHEDULER_TASK_SOURCE_SYNC_INTERVAL_SECONDS"],
         extra={"request_id": "-"},
     )
 

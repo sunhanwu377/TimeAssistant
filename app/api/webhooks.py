@@ -1,10 +1,12 @@
+import logging
 import secrets
 
-from flask import Blueprint, jsonify, request, url_for
+from flask import Blueprint, current_app, g, jsonify, request, url_for
 
 from app.common.auth import jwt_required
 from app.extensions import db
-from app.models import TaskList, WebhookConfig
+from app.models import TaskList, TaskSource
+from app.services.task_sources import get_task_source_definition
 from app.services.webhooks import (
     SUPPORTED_WEBHOOK_PROVIDERS,
     get_webhook_handler,
@@ -15,8 +17,11 @@ webhooks_bp = Blueprint("webhooks", __name__)
 
 def get_webhook_config(provider, user_id):
     """Load one provider config for the current user."""
-    return WebhookConfig.query.filter_by(user_id=user_id,
-                                         provider=provider).first()
+    return TaskSource.query.filter_by(
+        user_id=user_id,
+        provider=provider,
+        source_type="webhook",
+    ).first()
 
 
 def build_webhook_url(config):
@@ -35,9 +40,14 @@ def list_webhook_configs():
     """List webhook integrations configured by the current user."""
     from flask import g
 
-    configs = (WebhookConfig.query.filter_by(
-        user_id=g.current_user.id).order_by(
-            WebhookConfig.provider.asc()).all())
+    configs = (
+        TaskSource.query.filter_by(
+            user_id=g.current_user.id,
+            source_type="webhook",
+        )
+        .order_by(TaskSource.provider.asc(), TaskSource.name.asc())
+        .all()
+    )
     return jsonify([
         item.to_dict(webhook_url=build_webhook_url(item)) for item in configs
     ])
@@ -85,25 +95,37 @@ def upsert_webhook_config(provider):
     if not isinstance(enabled, bool):
         return jsonify({"message": "enabled must be a boolean"}), 400
 
+    definition = get_task_source_definition(provider) or {}
     config = get_webhook_config(provider, g.current_user.id)
     if config is None:
-        config = WebhookConfig(
+        config = TaskSource(
+            name=definition.get("name") or provider,
             provider=provider,
+            source_type="webhook",
+            sync_mode=definition.get("sync_mode", "import_only"),
             user_id=g.current_user.id,
             endpoint_token=secrets.token_urlsafe(24),
+            list_id=list_id,
         )
+        config.set_capabilities(definition.get("capabilities") or ["webhook"])
         db.session.add(config)
-        merged_config = {}
+        auth_config = {}
+        sync_config = {}
     else:
-        merged_config = dict(config.config)
+        auth_config = dict(config.auth_config)
+        sync_config = dict(config.sync_config)
 
     config.enabled = enabled
     config.list_id = list_id
     for key, value in config_payload.items():
         if value in (None, ""):
             continue
-        merged_config[key] = value
-    config.set_config(merged_config)
+        if key in {"secret", "token", "api_key"}:
+            auth_config[key] = value
+        else:
+            sync_config[key] = value
+    config.set_auth_config(auth_config)
+    config.set_sync_config(sync_config)
     db.session.commit()
     return jsonify(config.to_dict(webhook_url=build_webhook_url(config)))
 
@@ -126,21 +148,41 @@ def delete_webhook_config(provider):
     return jsonify({"message": "Webhook config deleted successfully"})
 
 
-@webhooks_bp.route("/webhooks/<provider>/<endpoint_token>", methods=["POST"])
+@webhooks_bp.route("/webhooks/<provider>/<endpoint_token>", methods=["GET", "POST"])
 def receive_webhook(provider, endpoint_token):
     """Receive an unauthenticated provider callback and dispatch it by token.
 
     External systems cannot send JWTs, so the endpoint relies on the opaque
-    endpoint token stored in `WebhookConfig` to resolve the target integration.
+    endpoint token stored in `TaskSource` to resolve the target integration.
     """
     if provider not in SUPPORTED_WEBHOOK_PROVIDERS:
         return jsonify({"message": "Unsupported provider"}), 400
 
-    config = WebhookConfig.query.filter_by(provider=provider,
-                                           endpoint_token=endpoint_token,
-                                           enabled=True).first()
+    config = TaskSource.query.filter_by(
+        provider=provider,
+        source_type="webhook",
+        endpoint_token=endpoint_token,
+        enabled=True,
+    ).first()
     if config is None:
         return jsonify({"message": "Webhook config not found"}), 404
+
+    if request.method == "GET":
+        return jsonify({
+            "provider": provider,
+            "status": "ok",
+            "message": "Webhook endpoint is ready",
+        }), 200
+
+    if current_app.logger.isEnabledFor(logging.DEBUG):
+        raw_payload = request.get_data(cache=True, as_text=True)
+        current_app.logger.debug(
+            "Webhook payload provider=%s path=%s body=%s",
+            provider,
+            request.path,
+            raw_payload[:4000],
+            extra={"request_id": g.get("request_id", "-")},
+        )
 
     payload = request.get_json(silent=True)
     if payload is None:

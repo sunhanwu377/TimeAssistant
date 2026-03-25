@@ -168,6 +168,7 @@
 脚本行为：
 
 - 自动检查 `python3` 和 `npm`
+- 若后端依赖缺失，会自动执行 `python3 -m pip install -r requirements.txt`
 - 若前端依赖未安装，会先执行 `frontend/npm install`
 - 后端启动在 `5002`
 - 前端 Vite 开发服务器启动在 `5001`
