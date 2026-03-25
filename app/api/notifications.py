@@ -1,4 +1,6 @@
 from flask import Blueprint, g, jsonify, request
+from urllib.error import HTTPError, URLError
+import smtplib
 
 from app.common.auth import jwt_required
 from app.common.time import parse_iso_datetime
@@ -7,6 +9,7 @@ from app.models import NotificationConfig
 from app.services.notifications import (
     SUPPORTED_NOTIFY_PROVIDERS,
     send_due_notifications_for_user,
+    send_user_message,
 )
 
 notifications_bp = Blueprint("notifications", __name__)
@@ -62,10 +65,30 @@ def upsert_notify_config(provider):
     else:
         merged_config = dict(config.config)
 
+    if provider == "feishu":
+        normalized_config = {}
+        existing_app_id = (
+            merged_config.get("app_id")
+            or merged_config.get("client_id")
+        )
+        existing_app_secret = (
+            merged_config.get("app_secret")
+            or merged_config.get("client_secret")
+        )
+        if existing_app_id:
+            normalized_config["app_id"] = existing_app_id
+        if existing_app_secret:
+            normalized_config["app_secret"] = existing_app_secret
+        merged_config = normalized_config
+
     config.enabled = enabled
     for key, value in config_payload.items():
         if value in (None, ""):
             continue
+        if provider == "feishu" and key == "client_id":
+            key = "app_id"
+        if provider == "feishu" and key == "client_secret":
+            key = "app_secret"
         merged_config[key] = value
     config.set_config(merged_config)
     db.session.commit()
@@ -85,6 +108,38 @@ def delete_notify_config(provider):
     db.session.delete(config)
     db.session.commit()
     return jsonify({"message": "Notification config deleted successfully"})
+
+
+@notifications_bp.route("/notify-configs/<provider>/test", methods=["POST"])
+@jwt_required
+def test_notify_config(provider):
+    if provider not in SUPPORTED_NOTIFY_PROVIDERS:
+        return jsonify({"message": "Unsupported provider"}), 400
+
+    config = get_notification_config(provider)
+    if config is None or not config.enabled:
+        return jsonify({"message": "Notification config not found or disabled"}), 404
+
+    payload = request.get_json(silent=True) or {}
+    title = payload.get("title") or "TimeAssistant 测试通知"
+    message = payload.get("message") or (
+        "这是一条测试通知，用于验证当前通道配置是否可用。"
+    )
+    try:
+        send_user_message(
+            provider,
+            config.config,
+            title,
+            message,
+            user=g.current_user,
+        )
+    except (HTTPError, URLError, ValueError, smtplib.SMTPException) as exc:
+        return jsonify({"message": str(exc)}), 400
+
+    return jsonify({
+        "message": "Test notification sent",
+        "provider": provider,
+    })
 
 
 @notifications_bp.route("/notifications/process-due", methods=["POST"])

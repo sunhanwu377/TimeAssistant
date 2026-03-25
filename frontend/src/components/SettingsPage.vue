@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import AppRail from './AppRail.vue'
 import AppMobileTopbar from './AppMobileTopbar.vue'
 
@@ -18,18 +18,23 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  initialSection: {
+    type: String,
+    default: 'task-sources',
+  },
 })
 
-const emit = defineEmits(['back', 'logout', 'configs-updated'])
+const emit = defineEmits(['back', 'open-planning', 'logout', 'configs-updated', 'section-change'])
 
 const sections = [
   { id: 'task-sources', label: '任务源' },
   { id: 'notify', label: '通知组件' },
   { id: 'account', label: '账号设置' },
+  { id: 'planning', label: '规划偏好' },
   { id: 'llm', label: 'LLM 设置' },
 ]
 
-const activeSection = ref('task-sources')
+const activeSection = ref(props.initialSection || 'task-sources')
 const activeSourceProvider = ref('todoist')
 const loading = ref(false)
 const saving = ref(false)
@@ -78,6 +83,13 @@ const gotifyForm = reactive({
   token: '',
   token_masked: '',
   priority: 5,
+})
+
+const feishuForm = reactive({
+  enabled: false,
+  app_id: '',
+  app_secret: '',
+  has_app_secret: false,
 })
 
 const todoistForm = reactive({
@@ -171,6 +183,29 @@ const llmForm = reactive({
   summary_prompt: '',
 })
 
+const llmApiBaseByProvider = {
+  openai_compatible: 'https://api.openai.com/v1',
+  deepseek: 'https://api.deepseek.com/v1',
+}
+
+const planningForm = reactive({
+  learning_enabled: false,
+  planning_horizon_days: 3,
+  weekday_work_morning_start: '09:00',
+  weekday_work_morning_end: '12:00',
+  weekday_work_afternoon_start: '14:00',
+  weekday_work_afternoon_end: '18:00',
+  weekday_study_start: '19:00',
+  weekday_study_end: '21:00',
+  weekend_leisure_start: '14:00',
+  weekend_leisure_end: '22:00',
+  holiday_leisure_start: '10:00',
+  holiday_leisure_end: '22:00',
+  planning_notes: '',
+  last_learning_summary: '',
+  last_learned_at: '',
+})
+
 const sourceMeta = {
   todoist: {
     provider: 'todoist',
@@ -253,6 +288,17 @@ const sectionMeta = computed(() => {
       ],
     }
   }
+  if (activeSection.value === 'planning') {
+    return {
+      title: '规划偏好',
+      description: '定义工作、学习、娱乐核心时间，并可开启基于历史任务的偏好学习。这些信息会进入 LLM 规划上下文。',
+      bullets: [
+        '工作、学习、周末娱乐、节假日娱乐时段会作为规划硬偏好传给模型。',
+        '可补充额外规划说明，例如午休、接娃、健身等限制。',
+        '开启学习后，系统会基于历史任务时间分布总结你的习惯。',
+      ],
+    }
+  }
   return {
     title: 'LLM 设置',
     description: '管理模型、Base URL、API Key 与摘要提示词。',
@@ -265,7 +311,7 @@ const sectionMeta = computed(() => {
 
 const enabledTaskSourceCount = computed(() => taskSources.value.filter((item) => item.enabled).length)
 const enabledNotifyProviderCount = computed(() => {
-  return [barkForm.enabled, emailForm.enabled, gotifyForm.enabled].filter(Boolean).length
+  return [barkForm.enabled, emailForm.enabled, gotifyForm.enabled, feishuForm.enabled].filter(Boolean).length
 })
 const configuredNotifyProviderCount = computed(() => {
   let count = 0
@@ -276,6 +322,9 @@ const configuredNotifyProviderCount = computed(() => {
     count += 1
   }
   if (gotifyForm.base_url || gotifyForm.token || gotifyForm.token_masked) {
+    count += 1
+  }
+  if (feishuForm.app_id || feishuForm.has_app_secret) {
     count += 1
   }
   return count
@@ -315,6 +364,13 @@ const llmOverview = computed(() => ([
   { label: '提供方', value: llmForm.provider || '未设置' },
   { label: '模型', value: llmForm.model_name || '未设置' },
 ]))
+const planningOverview = computed(() => ([
+  { label: '学习', value: planningForm.learning_enabled ? '已开启' : '未开启' },
+  { label: '规划周期', value: `${planningForm.planning_horizon_days || 3} 天` },
+  { label: '上午工作', value: `${planningForm.weekday_work_morning_start} - ${planningForm.weekday_work_morning_end}` },
+  { label: '下午工作', value: `${planningForm.weekday_work_afternoon_start} - ${planningForm.weekday_work_afternoon_end}` },
+  { label: '学习核心时段', value: `${planningForm.weekday_study_start} - ${planningForm.weekday_study_end}` },
+]))
 const sectionOverview = computed(() => {
   if (activeSection.value === 'task-sources') {
     return taskSourceOverview.value
@@ -324,6 +380,9 @@ const sectionOverview = computed(() => {
   }
   if (activeSection.value === 'account') {
     return accountOverview.value
+  }
+  if (activeSection.value === 'planning') {
+    return planningOverview.value
   }
   return llmOverview.value
 })
@@ -528,13 +587,32 @@ async function loadGotifyConfig() {
   }
 }
 
+async function loadFeishuConfig() {
+  try {
+    const data = await request('/api/notify-configs/feishu')
+    feishuForm.enabled = data.enabled
+    feishuForm.app_id = data.config.app_id || data.config.client_id || ''
+    feishuForm.app_secret = ''
+    feishuForm.has_app_secret = Boolean(data.config.app_secret || data.config.client_secret)
+  } catch (err) {
+    if (String(err.message).includes('not found')) {
+      feishuForm.enabled = false
+      feishuForm.app_id = ''
+      feishuForm.app_secret = ''
+      feishuForm.has_app_secret = false
+      return
+    }
+    throw err
+  }
+}
+
 async function loadLlmConfig() {
   try {
     const data = await request('/api/llm-config')
     llmForm.enabled = data.enabled
     llmForm.provider = data.provider || 'openai_compatible'
     llmForm.model_name = data.model_name || 'gpt-4.1-mini'
-    llmForm.api_base = data.api_base || 'https://api.openai.com/v1'
+    llmForm.api_base = data.api_base || llmApiBaseByProvider[llmForm.provider] || 'https://api.openai.com/v1'
     llmForm.api_key = ''
     llmForm.has_api_key = Boolean(data.has_api_key)
     llmForm.summary_prompt = data.config.summary_prompt || ''
@@ -543,7 +621,7 @@ async function loadLlmConfig() {
       llmForm.enabled = false
       llmForm.provider = 'openai_compatible'
       llmForm.model_name = 'gpt-4.1-mini'
-      llmForm.api_base = 'https://api.openai.com/v1'
+      llmForm.api_base = llmApiBaseByProvider.openai_compatible
       llmForm.api_key = ''
       llmForm.has_api_key = false
       llmForm.summary_prompt = ''
@@ -551,6 +629,25 @@ async function loadLlmConfig() {
     }
     throw err
   }
+}
+
+async function loadUserPreferences() {
+  const data = await request('/api/user-preferences')
+  planningForm.learning_enabled = Boolean(data.learning_enabled)
+  planningForm.planning_horizon_days = Number(data.preference.planning_horizon_days || 3)
+  planningForm.weekday_work_morning_start = data.preference.weekday_work_morning_start || data.preference.weekday_work_start || '09:00'
+  planningForm.weekday_work_morning_end = data.preference.weekday_work_morning_end || data.preference.weekday_work_end || '12:00'
+  planningForm.weekday_work_afternoon_start = data.preference.weekday_work_afternoon_start || '14:00'
+  planningForm.weekday_work_afternoon_end = data.preference.weekday_work_afternoon_end || '18:00'
+  planningForm.weekday_study_start = data.preference.weekday_study_start || '19:00'
+  planningForm.weekday_study_end = data.preference.weekday_study_end || '21:00'
+  planningForm.weekend_leisure_start = data.preference.weekend_leisure_start || '14:00'
+  planningForm.weekend_leisure_end = data.preference.weekend_leisure_end || '22:00'
+  planningForm.holiday_leisure_start = data.preference.holiday_leisure_start || '10:00'
+  planningForm.holiday_leisure_end = data.preference.holiday_leisure_end || '22:00'
+  planningForm.planning_notes = data.preference.planning_notes || ''
+  planningForm.last_learning_summary = data.last_learning_summary || ''
+  planningForm.last_learned_at = data.last_learned_at || ''
 }
 
 async function hydrateSettings() {
@@ -564,7 +661,9 @@ async function hydrateSettings() {
       loadBarkConfig(),
       loadEmailConfig(),
       loadGotifyConfig(),
+      loadFeishuConfig(),
       loadLlmConfig(),
+      loadUserPreferences(),
     ])
   } catch (err) {
     setError(err.message)
@@ -805,6 +904,47 @@ async function saveGotifyConfig() {
   }
 }
 
+async function saveFeishuConfig() {
+  saving.value = true
+  try {
+    await request('/api/notify-configs/feishu', {
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled: feishuForm.enabled,
+        config: {
+          app_id: feishuForm.app_id,
+          app_secret: feishuForm.app_secret,
+        },
+      }),
+    })
+    await loadFeishuConfig()
+    emit('configs-updated')
+    setMessage('飞书机器人配置已保存')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function testFeishuConfig() {
+  saving.value = true
+  try {
+    await request('/api/notify-configs/feishu/test', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: 'TimeAssistant 飞书测试通知',
+        message: '这是一条测试消息，用于验证飞书机器人配置是否生效。',
+      }),
+    })
+    setMessage('飞书测试通知已发送，请到目标会话检查')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    saving.value = false
+  }
+}
+
 async function changePassword() {
   if (!passwordForm.current_password || !passwordForm.new_password || !passwordForm.confirm_password) {
     setError('请完整填写当前密码、新密码和确认密码')
@@ -864,9 +1004,68 @@ async function saveLlmConfig() {
   }
 }
 
+
+async function saveUserPreferences() {
+  saving.value = true
+  try {
+    await request('/api/user-preferences', {
+      method: 'PUT',
+      body: JSON.stringify({
+        learning_enabled: planningForm.learning_enabled,
+        preference: {
+          planning_horizon_days: Number(planningForm.planning_horizon_days || 3),
+          weekday_work_morning_start: planningForm.weekday_work_morning_start,
+          weekday_work_morning_end: planningForm.weekday_work_morning_end,
+          weekday_work_afternoon_start: planningForm.weekday_work_afternoon_start,
+          weekday_work_afternoon_end: planningForm.weekday_work_afternoon_end,
+          weekday_study_start: planningForm.weekday_study_start,
+          weekday_study_end: planningForm.weekday_study_end,
+          weekend_leisure_start: planningForm.weekend_leisure_start,
+          weekend_leisure_end: planningForm.weekend_leisure_end,
+          holiday_leisure_start: planningForm.holiday_leisure_start,
+          holiday_leisure_end: planningForm.holiday_leisure_end,
+          planning_notes: planningForm.planning_notes,
+        },
+      }),
+    })
+    await loadUserPreferences()
+    setMessage('规划偏好已保存')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    saving.value = false
+  }
+}
+
 onMounted(() => {
   hydrateSettings()
 })
+
+watch(
+  () => props.initialSection,
+  (value) => {
+    activeSection.value = value || 'task-sources'
+  },
+)
+
+watch(activeSection, (value) => {
+  emit('section-change', value || 'task-sources')
+})
+
+watch(
+  () => llmForm.provider,
+  (nextProvider, prevProvider) => {
+    if (nextProvider === prevProvider) {
+      return
+    }
+    if (!llmForm.api_base || llmForm.api_base === llmApiBaseByProvider[prevProvider]) {
+      llmForm.api_base = llmApiBaseByProvider[nextProvider] || llmForm.api_base
+    }
+    if (nextProvider === 'deepseek' && (!llmForm.model_name || llmForm.model_name === 'gpt-4.1-mini')) {
+      llmForm.model_name = 'deepseek-chat'
+    }
+  },
+)
 
 function parseDateTimeText(value) {
   if (!value) {
@@ -909,6 +1108,7 @@ function getNextSyncTime(form) {
       rail-class="settings-rail"
       current-page="settings"
       @navigate-home="emit('back')"
+      @open-planning="emit('open-planning')"
       @open-settings="activeSection = 'task-sources'"
       @logout="emit('logout')"
     />
@@ -921,6 +1121,7 @@ function getNextSyncTime(form) {
       leading-icon="home-color"
       @leading-click="emit('back')"
       @navigate-home="emit('back')"
+      @open-planning="emit('open-planning')"
       @open-settings="activeSection = 'task-sources'"
       @logout="emit('logout')"
     />
@@ -1528,6 +1729,45 @@ function getNextSyncTime(form) {
           <section class="notify-provider-card">
             <div class="settings-panel-head notify-provider-head">
               <div>
+                <p class="settings-panel-label">飞书</p>
+                <h2>飞书机器人通知</h2>
+              </div>
+              <div class="settings-inline-row">
+                <button type="button" class="ghost-button compact" :disabled="saving || !feishuForm.enabled" @click="testFeishuConfig">测试发送</button>
+                <button type="button" class="primary-button compact" :disabled="saving" @click="saveFeishuConfig">保存飞书</button>
+              </div>
+            </div>
+            <div class="settings-feature-grid single-column">
+              <label class="settings-toggle-card full">
+                <div>
+                  <strong>启用飞书机器人</strong>
+                  <p>任务提醒和规划提醒会通过飞书应用机器人发送，默认投递到当前账号邮箱对应的飞书用户。</p>
+                </div>
+                <input v-model="feishuForm.enabled" type="checkbox" />
+              </label>
+              <label class="settings-field full">
+                <span>App ID</span>
+                <input
+                  v-model="feishuForm.app_id"
+                  type="text"
+                  placeholder="请输入飞书应用的 App ID"
+                />
+              </label>
+              <label class="settings-field full">
+                <span>App Secret</span>
+                <input
+                  v-model="feishuForm.app_secret"
+                  type="password"
+                  :placeholder="feishuForm.has_app_secret ? '已保存旧 Secret，留空则保留' : '请输入飞书应用 Secret'"
+                />
+              </label>
+              <p class="settings-inline-note">发送时会自动使用当前账号邮箱作为飞书接收对象，无需再单独填写 webhook 或 receive_id。</p>
+            </div>
+          </section>
+
+          <section class="notify-provider-card">
+            <div class="settings-panel-head notify-provider-head">
+              <div>
                 <p class="settings-panel-label">Gotify</p>
                 <h2>Gotify 推送</h2>
               </div>
@@ -1602,6 +1842,86 @@ function getNextSyncTime(form) {
         </div>
       </article>
 
+      <article v-else-if="activeSection === 'planning'" class="settings-panel active-panel">
+        <div class="settings-panel-head">
+          <div>
+            <p class="settings-panel-label">规划偏好</p>
+            <h2>工作与学习节律</h2>
+          </div>
+          <button type="button" class="primary-button compact" :disabled="saving" @click="saveUserPreferences">保存偏好</button>
+        </div>
+
+        <div class="settings-feature-grid">
+          <label class="settings-toggle-card full">
+            <div>
+              <strong>开启偏好学习</strong>
+              <p>基于历史任务时间分布分析你的工作与学习节律，并在规划时传给大模型。</p>
+            </div>
+            <input v-model="planningForm.learning_enabled" type="checkbox" />
+          </label>
+          <label class="settings-field">
+            <span>规划周期</span>
+            <select v-model="planningForm.planning_horizon_days">
+              <option :value="1">一日规划</option>
+              <option :value="3">三日规划</option>
+              <option :value="5">五日规划</option>
+            </select>
+          </label>
+          <label class="settings-field">
+            <span>上午工作开始</span>
+            <input v-model="planningForm.weekday_work_morning_start" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>上午工作结束</span>
+            <input v-model="planningForm.weekday_work_morning_end" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>下午工作开始</span>
+            <input v-model="planningForm.weekday_work_afternoon_start" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>下午工作结束</span>
+            <input v-model="planningForm.weekday_work_afternoon_end" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>学习核心开始</span>
+            <input v-model="planningForm.weekday_study_start" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>学习核心结束</span>
+            <input v-model="planningForm.weekday_study_end" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>周末娱乐开始</span>
+            <input v-model="planningForm.weekend_leisure_start" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>周末娱乐结束</span>
+            <input v-model="planningForm.weekend_leisure_end" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>节假日娱乐开始</span>
+            <input v-model="planningForm.holiday_leisure_start" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>节假日娱乐结束</span>
+            <input v-model="planningForm.holiday_leisure_end" type="time" />
+          </label>
+          <label class="settings-field full">
+            <span>额外说明</span>
+            <textarea v-model="planningForm.planning_notes" rows="4" placeholder="例如：午休尽量保留 12:00-13:30；周三晚上适合学习；周末上午保留家庭时间"></textarea>
+          </label>
+          <label class="settings-field full readonly-field">
+            <span>最近学习摘要</span>
+            <textarea :value="planningForm.last_learning_summary || '尚未生成学习摘要'" rows="3" readonly></textarea>
+          </label>
+          <label class="settings-field full readonly-field">
+            <span>最近学习时间</span>
+            <input :value="planningForm.last_learned_at || '暂无'" type="text" readonly />
+          </label>
+        </div>
+      </article>
+
       <article v-else class="settings-panel active-panel">
         <div class="settings-panel-head">
           <div>
@@ -1623,6 +1943,7 @@ function getNextSyncTime(form) {
             <span>服务提供方</span>
             <select v-model="llmForm.provider">
               <option value="openai_compatible">openai_compatible</option>
+              <option value="deepseek">deepseek</option>
             </select>
           </label>
           <label class="settings-field">

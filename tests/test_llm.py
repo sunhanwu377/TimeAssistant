@@ -1,6 +1,6 @@
 from app.common.time import parse_iso_datetime
 from app.extensions import db
-from app.models import Task, TaskScheduleSuggestion
+from app.models import PlanProposal, Task, TaskScheduleSuggestion, WeeklySummaryReport
 
 
 def create_llm_config(client, auth_headers):
@@ -30,6 +30,27 @@ def test_upsert_llm_config(client, auth_headers):
     get_response = client.get("/api/llm-config", headers=auth_headers)
     assert get_response.status_code == 200
     assert get_response.get_json()["api_base"] == "https://example.com/v1"
+
+
+def test_upsert_deepseek_llm_config(client, auth_headers):
+    response = client.put(
+        "/api/llm-config",
+        json={
+            "provider": "deepseek",
+            "model_name": "deepseek-chat",
+            "api_base": "https://api.deepseek.com/v1",
+            "api_key": "secret-key",
+            "enabled": True,
+            "config": {"temperature": 0.3},
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["provider"] == "deepseek"
+    assert data["model_name"] == "deepseek-chat"
+    assert data["api_base"] == "https://api.deepseek.com/v1"
 
 
 def test_generate_weekly_summary(
@@ -73,6 +94,60 @@ def test_generate_weekly_summary(
     assert "本周完成了核心功能开发" in response.get_json()["summary"]
 
 
+def test_generate_weekly_summary_does_not_regenerate_existing_report(
+    app, user, default_list, monkeypatch
+):
+    from app.models import LLMConfig, User
+    from app.services.llm import generate_weekly_summary
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        db.session.add(llm_config)
+        db.session.add(Task(title="Weekly task", list_id=default_list, user_id=user))
+        db.session.commit()
+
+        call_count = {"count": 0}
+
+        def fake_call_llm(*args, **kwargs):
+            call_count["count"] += 1
+            return {
+                "content": (
+                    "# 本周总结\n\n"
+                    "| 指标 | 数值 |\n"
+                    "| --- | --- |\n"
+                    "| 完成任务 | 1 |\n"
+                    "| 待处理任务 | 0 |\n\n"
+                    "**执行评价**\n"
+                ),
+                "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+            }
+
+        monkeypatch.setattr("app.services.llm._call_llm", fake_call_llm)
+
+        current_user = db.session.get(User, user)
+        start_at = parse_iso_datetime("2026-03-23T00:00:00+08:00")
+        end_at = parse_iso_datetime("2026-03-29T23:59:59+08:00")
+
+        first_result = generate_weekly_summary(current_user, start_at=start_at, end_at=end_at)
+        second_result = generate_weekly_summary(current_user, start_at=start_at, end_at=end_at)
+
+        assert first_result["already_exists"] is False
+        assert second_result["already_exists"] is True
+        assert "本周总结" in second_result["summary"]
+        assert first_result["html_summary"]
+        assert "<table>" in first_result["html_summary"]
+        assert first_result["total_tokens"] == 30
+        assert call_count["count"] == 1
+        assert WeeklySummaryReport.query.count() == 1
+
+
 def test_generate_and_accept_schedule_suggestion(
     client, auth_headers, default_list, app, monkeypatch
 ):
@@ -91,7 +166,7 @@ def test_generate_and_accept_schedule_suggestion(
             suggestion = TaskScheduleSuggestion(
                 user_id=user_id,
                 task_id=task_id,
-                suggestion_type="three_day_plan",
+                suggestion_type="plan_window",
                 status="pending",
                 proposed_start_at=parse_iso_datetime(
                     "2026-03-25T09:00:00+08:00"
@@ -155,6 +230,129 @@ def test_generate_and_accept_schedule_suggestion(
     assert task_data["due_date"].startswith("2026-03-25T11:00:00")
 
 
+def test_plan_proposal_generate_requires_new_inbox_task_or_rejection(
+    client, auth_headers, default_list, monkeypatch
+):
+    create_llm_config(client, auth_headers)
+
+    task_response = client.post(
+        "/api/tasks",
+        json={"title": "Prepare roadmap", "list_id": default_list},
+        headers=auth_headers,
+    )
+    task_id = task_response.get_json()["id"]
+
+    monkeypatch.setattr(
+        "app.services.llm._call_llm",
+        lambda *args, **kwargs: {
+            "content": (
+                '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-27T09:00:00+08:00","proposed_due_date":"2026-03-27T11:00:00+08:00","target_list_name":"Inbox","proposed_priority":"q2","needs_reminder":true,"reasoning":"集中处理"}]}'
+                % task_id
+            ),
+            "usage": {"prompt_tokens": 11, "completion_tokens": 22, "total_tokens": 33},
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.llm.send_email_message_to_user",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "app.services.llm.push_message_for_user",
+        lambda *args, **kwargs: {
+            "sent_count": 0,
+            "sent_channels": [],
+            "failed_channels": [],
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.llm.get_enabled_notification_providers_for_user",
+        lambda user_id: [],
+    )
+
+    first_response = client.post(
+        "/api/llm/plan-proposals/generate",
+        json={},
+        headers=auth_headers,
+    )
+    assert first_response.status_code == 200
+
+    blocked_response = client.post(
+        "/api/llm/plan-proposals/generate",
+        json={},
+        headers=auth_headers,
+    )
+    assert blocked_response.status_code == 400
+    assert "收集箱" in blocked_response.get_json()["message"]
+
+    client.post(
+        "/api/tasks",
+        json={"title": "New inbox task", "list_id": default_list},
+        headers=auth_headers,
+    )
+    allowed_response = client.post(
+        "/api/llm/plan-proposals/generate",
+        json={},
+        headers=auth_headers,
+    )
+    assert allowed_response.status_code == 200
+
+
+def test_reject_plan_proposal_stores_feedback(client, auth_headers, default_list, monkeypatch):
+    create_llm_config(client, auth_headers)
+
+    task_response = client.post(
+        "/api/tasks",
+        json={"title": "Draft update", "list_id": default_list},
+        headers=auth_headers,
+    )
+    task_id = task_response.get_json()["id"]
+
+    monkeypatch.setattr(
+        "app.services.llm._call_llm",
+        lambda *args, **kwargs: {
+            "content": (
+                '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-27T13:00:00+08:00","proposed_due_date":"2026-03-27T15:00:00+08:00","target_list_name":"Inbox","proposed_priority":"q2","needs_reminder":false,"reasoning":"下午安排"}]}'
+                % task_id
+            ),
+            "usage": {"prompt_tokens": 9, "completion_tokens": 18, "total_tokens": 27},
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.llm.send_email_message_to_user",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "app.services.llm.push_message_for_user",
+        lambda *args, **kwargs: {
+            "sent_count": 0,
+            "sent_channels": [],
+            "failed_channels": [],
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.llm.get_enabled_notification_providers_for_user",
+        lambda user_id: [],
+    )
+
+    proposal_response = client.post(
+        "/api/llm/plan-proposals/generate",
+        json={},
+        headers=auth_headers,
+    )
+    proposal_id = proposal_response.get_json()["id"]
+
+    reject_response = client.post(
+        f"/api/llm/plan-proposals/{proposal_id}/reject",
+        json={"feedback": "上午留给深度工作，下午不要超过两小时"},
+        headers=auth_headers,
+    )
+
+    assert reject_response.status_code == 200
+    payload = reject_response.get_json()
+    assert payload["status"] == "rejected"
+    assert payload["raw_response"]["rejection_feedback"] == "上午留给深度工作，下午不要超过两小时"
+
+
 def test_reject_schedule_suggestion(client, auth_headers, default_list, app):
     create_llm_config(client, auth_headers)
 
@@ -172,7 +370,7 @@ def test_reject_schedule_suggestion(client, auth_headers, default_list, app):
         suggestion = TaskScheduleSuggestion(
             user_id=user_id,
             task_id=task_id,
-            suggestion_type="three_day_plan",
+            suggestion_type="plan_window",
             status="pending",
             proposed_start_at=datetime(2026, 3, 26, 14, 0, 0),
             proposed_due_date=datetime(2026, 3, 26, 16, 0, 0),
@@ -191,3 +389,328 @@ def test_reject_schedule_suggestion(client, auth_headers, default_list, app):
 
     assert response.status_code == 200
     assert response.get_json()["status"] == "rejected"
+
+
+def test_generate_schedule_ignores_fully_scheduled_tasks_and_keeps_partial_time(
+    app,
+    user,
+    default_list,
+    monkeypatch,
+):
+    from app.models import LLMConfig, TaskList, User
+    from app.services.llm import generate_three_day_schedule
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+
+        fixed_task = Task(
+            title="Fixed slot",
+            list_id=default_list,
+            user_id=user,
+            start_at=parse_iso_datetime("2026-03-25T09:00:00+08:00"),
+            due_date=parse_iso_datetime("2026-03-25T10:00:00+08:00"),
+        )
+        partial_task = Task(
+            title="Need due date only",
+            list_id=default_list,
+            user_id=user,
+            start_at=parse_iso_datetime("2026-03-26T14:00:00+08:00"),
+        )
+        work_list = TaskList(name="工作", description="", user_id=user)
+        db.session.add(work_list)
+        db.session.add_all([fixed_task, partial_task])
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm._call_llm",
+            lambda *args, **kwargs: {
+                "content": (
+                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T14:00:00+08:00","proposed_due_date":"2026-03-26T16:00:00+08:00","target_list_name":"工作","proposed_priority":"q2","needs_reminder":true,"reasoning":"补齐结束时间"}]}'
+                    % partial_task.id
+                ),
+                "usage": {"prompt_tokens": 8, "completion_tokens": 12, "total_tokens": 20},
+            },
+        )
+
+        result = generate_three_day_schedule(db.session.get(User, user))
+        assert len(result["suggestions"]) == 1
+        suggestion = TaskScheduleSuggestion.query.one()
+        assert suggestion.task_id == partial_task.id
+        assert suggestion.proposed_start_at == partial_task.start_at
+        assert suggestion.proposed_due_date == parse_iso_datetime(
+            "2026-03-26T16:00:00+08:00"
+        )
+        assert suggestion.proposed_priority == "q2"
+        assert suggestion.proposed_list_id == work_list.id
+        assert suggestion.proposed_notify_enabled is True
+
+
+def test_generate_schedule_does_not_move_task_to_inbox(app, user, default_list, monkeypatch):
+    from app.models import LLMConfig, TaskList, User
+    from app.services.llm import generate_three_day_schedule
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+
+        inbox_task = Task(
+            title="Inbox candidate",
+            list_id=default_list,
+            user_id=user,
+        )
+        work_list = TaskList(name="工作", description="", user_id=user)
+        db.session.add(work_list)
+        db.session.add(inbox_task)
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm._call_llm",
+            lambda *args, **kwargs: {
+                "content": (
+                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T10:00:00+08:00","proposed_due_date":"2026-03-26T12:00:00+08:00","target_list_name":"Inbox","proposed_priority":"q2","needs_reminder":false,"reasoning":"错误地想放回收集箱"}]}'
+                    % inbox_task.id
+                ),
+                "usage": {"prompt_tokens": 6, "completion_tokens": 10, "total_tokens": 16},
+            },
+        )
+
+        result = generate_three_day_schedule(db.session.get(User, user))
+        assert len(result["suggestions"]) == 1
+        suggestion = TaskScheduleSuggestion.query.one()
+        assert suggestion.proposed_list_id == default_list
+
+
+def test_fixed_inbox_task_can_get_ai_list_assignment(app, user, default_list, monkeypatch):
+    from app.models import LLMConfig, TaskList, User
+    from app.services.llm import generate_three_day_schedule
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+
+        work_list = TaskList(name="工作", description="", user_id=user)
+        db.session.add(work_list)
+        db.session.flush()
+
+        inbox_fixed_task = Task(
+            title="Inbox fixed slot",
+            list_id=default_list,
+            user_id=user,
+            start_at=parse_iso_datetime("2026-03-26T10:00:00+08:00"),
+            due_date=parse_iso_datetime("2026-03-26T11:00:00+08:00"),
+        )
+        db.session.add(inbox_fixed_task)
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm._call_llm",
+            lambda *args, **kwargs: {
+                "content": (
+                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T10:00:00+08:00","proposed_due_date":"2026-03-26T11:00:00+08:00","target_list_name":"工作","proposed_priority":"q2","needs_reminder":false,"reasoning":"保留固定时间，只调整清单"}]}'
+                    % inbox_fixed_task.id
+                ),
+                "usage": {"prompt_tokens": 7, "completion_tokens": 11, "total_tokens": 18},
+            },
+        )
+
+        result = generate_three_day_schedule(db.session.get(User, user))
+        assert len(result["suggestions"]) == 1
+        suggestion = TaskScheduleSuggestion.query.one()
+        assert suggestion.task_id == inbox_fixed_task.id
+        assert suggestion.proposed_start_at == inbox_fixed_task.start_at
+        assert suggestion.proposed_due_date == inbox_fixed_task.due_date
+        assert suggestion.proposed_list_id == work_list.id
+
+
+def test_accept_schedule_suggestion_preserves_existing_start_at(app, user, default_list):
+    from app.models import TaskList
+    from app.services.llm import accept_schedule_suggestion
+
+    with app.app_context():
+        life_list = TaskList(name="生活", description="", user_id=user)
+        db.session.add(life_list)
+        db.session.flush()
+        task = Task(
+            title="Partial task",
+            list_id=default_list,
+            user_id=user,
+            start_at=parse_iso_datetime("2026-03-25T13:00:00+08:00"),
+        )
+        db.session.add(task)
+        db.session.flush()
+
+        suggestion = TaskScheduleSuggestion(
+            user_id=user,
+            task_id=task.id,
+            suggestion_type="plan_window",
+            status="pending",
+            proposed_start_at=parse_iso_datetime("2026-03-25T09:00:00+08:00"),
+            proposed_due_date=parse_iso_datetime("2026-03-25T15:00:00+08:00"),
+            proposed_list_id=life_list.id,
+            proposed_priority="q1",
+            reasoning="补齐时间",
+            model_name="gpt-test",
+        )
+        suggestion.set_raw_response({})
+        db.session.add(suggestion)
+        db.session.commit()
+
+        accept_schedule_suggestion(suggestion)
+        db.session.refresh(task)
+
+        assert task.start_at == parse_iso_datetime("2026-03-25T13:00:00+08:00")
+        assert task.due_date == parse_iso_datetime("2026-03-25T15:00:00+08:00")
+        assert task.list_id == life_list.id
+        assert task.priority == "q1"
+
+
+def test_public_plan_proposal_accept_link(client, app, user, default_list, monkeypatch):
+    from app.models import LLMConfig, User
+    from app.services.llm import create_three_day_plan_proposal
+
+    with app.app_context():
+        app.config["APP_BASE_URL"] = "http://localhost:5001"
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+        task = Task(title="Plan me", list_id=default_list, user_id=user)
+        db.session.add(task)
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm._call_llm",
+            lambda *args, **kwargs: {
+                "content": (
+                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-27T09:00:00+08:00","proposed_due_date":"2026-03-27T10:00:00+08:00","needs_reminder":true,"reasoning":"上午处理"}]}'
+                    % task.id
+                ),
+                "usage": {"prompt_tokens": 7, "completion_tokens": 9, "total_tokens": 16},
+            },
+        )
+        monkeypatch.setattr(
+            "app.services.llm.send_email_message_to_user",
+            lambda *args, **kwargs: None,
+        )
+        monkeypatch.setattr(
+            "app.services.llm.push_message_for_user",
+            lambda *args, **kwargs: {
+                "sent_count": 0,
+                "sent_channels": [],
+                "failed_channels": [],
+            },
+        )
+        monkeypatch.setattr(
+            "app.services.llm.get_enabled_notification_providers_for_user",
+            lambda user_id: [],
+        )
+
+        payload = create_three_day_plan_proposal(
+            db.session.get(User, user),
+            window_start_at=parse_iso_datetime("2026-03-27T00:00:00+08:00"),
+            window_end_at=parse_iso_datetime("2026-03-29T23:59:59+08:00"),
+            delivery_kind="manual",
+        )
+        proposal = db.session.get(PlanProposal, payload["id"])
+        assert proposal.status == "pending"
+
+        from app.services.llm import _build_plan_proposal_token
+
+        response = client.get(
+            "/api/llm/plan-proposals/respond",
+            query_string={
+                "token": _build_plan_proposal_token(proposal, "accept"),
+                "action": "accept",
+            },
+        )
+
+        assert response.status_code == 200
+        db.session.refresh(proposal)
+        db.session.refresh(task)
+        assert proposal.status == "accepted"
+        assert task.start_at == parse_iso_datetime("2026-03-27T09:00:00+08:00")
+        assert task.due_date == parse_iso_datetime("2026-03-27T10:00:00+08:00")
+
+
+def test_plan_email_content_uses_metadata_instead_of_raw_reasoning(app, user, default_list):
+    from app.models import PlanProposal, TaskList
+    from app.services.llm import _build_plan_email_content
+
+    with app.app_context():
+        task_list = TaskList.query.get(default_list)
+        proposal = PlanProposal(
+            user_id=user,
+            proposal_type="plan_window_batch",
+            status="pending",
+            delivery_kind="manual",
+            window_start_at=parse_iso_datetime("2026-03-27T00:00:00+08:00"),
+            window_end_at=parse_iso_datetime("2026-03-29T23:59:59+08:00"),
+            title="三日工作规划",
+            summary="测试摘要",
+            model_name="gpt-test",
+        )
+        db.session.add(proposal)
+        db.session.flush()
+
+        task = Task(
+            title="Write report",
+            list_id=task_list.id,
+            user_id=user,
+            priority="q2",
+        )
+        db.session.add(task)
+        db.session.flush()
+
+        suggestion = TaskScheduleSuggestion(
+            user_id=user,
+            proposal_id=proposal.id,
+            task_id=task.id,
+            suggestion_type="plan_window",
+            status="pending",
+            proposed_start_at=parse_iso_datetime("2026-03-27T09:00:00+08:00"),
+            proposed_due_date=parse_iso_datetime("2026-03-27T11:00:00+08:00"),
+            proposed_list_id=task_list.id,
+            proposed_priority="q2",
+            reasoning="Task scheduled at the beginning of the window with a full workday duration, considering medium priority and typical work hours.",
+            model_name="gpt-test",
+        )
+        suggestion.set_raw_response({})
+        db.session.add(suggestion)
+        db.session.commit()
+
+        plain_text, html_text = _build_plan_email_content(proposal, [])
+        assert "Task scheduled at the beginning of the window" not in plain_text
+        assert "Task scheduled at the beginning of the window" not in html_text
+        assert "清单：Inbox" in html_text
+        assert "优先级：q2" in html_text

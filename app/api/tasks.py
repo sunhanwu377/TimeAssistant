@@ -5,6 +5,10 @@ from app.common.nlp import parse_natural_language_task
 from app.common.time import parse_iso_datetime, utc_now
 from app.extensions import db
 from app.models import Task, TaskSource
+from app.services.llm import (
+    get_llm_config_for_user,
+    parse_natural_language_task_with_llm,
+)
 from app.services.tasks import (
     build_task_calendar_view,
     build_task_search_query,
@@ -189,20 +193,36 @@ def create_task_from_natural_language():
     list_id = payload.get("list_id")
     if not text:
         return jsonify({"message": "text is required"}), 400
-    if not list_id:
+    llm_config = get_llm_config_for_user(g.current_user.id)
+    use_llm_parser = llm_config is not None and llm_config.enabled
+
+    if not list_id and not use_llm_parser:
         return jsonify({"message": "list_id is required"}), 400
 
-    try:
-        parsed = parse_natural_language_task(text)
-    except ValueError as exc:
-        return jsonify({"message": str(exc)}), 400
+    parsed = None
+    if use_llm_parser:
+        try:
+            llm_result = parse_natural_language_task_with_llm(
+                g.current_user,
+                text,
+                fallback_list_id=list_id,
+            )
+        except ValueError as exc:
+            return jsonify({"message": str(exc)}), 400
+        task_payload = llm_result["task_payload"]
+        parsed = llm_result["raw_response"]
+    else:
+        try:
+            parsed = parse_natural_language_task(text)
+        except ValueError as exc:
+            return jsonify({"message": str(exc)}), 400
 
-    task_payload = {
-        "title": parsed["title"],
-        "list_id": list_id,
-        "start_at": parsed["scheduled_at"].isoformat(),
-        "due_date": parsed["scheduled_at"].isoformat(),
-    }
+        task_payload = {
+            "title": parsed["title"],
+            "list_id": list_id,
+            "start_at": parsed["scheduled_at"].isoformat(),
+            "due_date": parsed["scheduled_at"].isoformat(),
+        }
 
     optional_fields = (
         "description",
@@ -225,7 +245,7 @@ def create_task_from_natural_language():
         if field in payload:
             task_payload[field] = payload[field]
 
-    parsed_tags = parsed.get("tags", [])
+    parsed_tags = parsed.get("tags", []) if isinstance(parsed, dict) else []
     task_payload["title"], inline_tags = extract_inline_tags(task_payload["title"])
     merged_tags = merge_tag_lists(parsed_tags, inline_tags, task_payload.get("tags"))
     if merged_tags:

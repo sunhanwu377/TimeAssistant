@@ -56,6 +56,23 @@ const props = defineProps({
       <path d="M12 8.8A3.2 3.2 0 1 1 12 15.2A3.2 3.2 0 0 1 12 8.8Z" :stroke-width="strokeWidth" stroke="url(#settings-color-stroke)" />
       <path d="M18.6 12A6.7 6.7 0 0 0 18.5 10.9L20.1 9.7L18.4 6.8L16.3 7.4A6.9 6.9 0 0 0 14.7 6.4L14.4 4H9.6L9.3 6.4A6.9 6.9 0 0 0 7.7 7.4L5.6 6.8L3.9 9.7L5.5 10.9A6.7 6.7 0 0 0 5.4 12C5.4 12.4 5.4 12.8 5.5 13.1L3.9 14.3L5.6 17.2L7.7 16.6C8.2 17 8.9 17.4 9.6 17.6L9.9 20H14.1L14.4 17.6C15.1 17.4 15.8 17 16.3 16.6L18.4 17.2L20.1 14.3L18.5 13.1C18.6 12.8 18.6 12.4 18.6 12Z" :stroke-width="strokeWidth" stroke="url(#settings-color-stroke)" stroke-linecap="round" stroke-linejoin="round" />
     </template>
+    <template v-else-if="name === 'planning-color'">
+      <defs>
+        <linearGradient id="planning-color-bg" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#ecfbf4" />
+          <stop offset="1" stop-color="#dff6ea" />
+        </linearGradient>
+        <linearGradient id="planning-color-stroke" x1="7" y1="7" x2="17" y2="17" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#24a870" />
+          <stop offset="1" stop-color="#177f53" />
+        </linearGradient>
+      </defs>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="5" fill="url(#planning-color-bg)" />
+      <path d="M8 7.5H16" :stroke-width="strokeWidth" stroke="url(#planning-color-stroke)" stroke-linecap="round" />
+      <path d="M8 12H13.5" :stroke-width="strokeWidth" stroke="url(#planning-color-stroke)" stroke-linecap="round" />
+      <path d="M8 16.5H11.5" :stroke-width="strokeWidth" stroke="url(#planning-color-stroke)" stroke-linecap="round" />
+      <path d="M16.7 11.4L18.4 13.1L15.4 16.1" :stroke-width="strokeWidth" stroke="#2c8b61" stroke-linecap="round" stroke-linejoin="round" />
+    </template>
     <template v-if="name === 'check'">
       <path d="M5 12.5L9.2 16.5L19 6.5" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" />
     </template>

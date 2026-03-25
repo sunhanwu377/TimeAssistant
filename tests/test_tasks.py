@@ -733,6 +733,63 @@ def test_create_task_from_natural_language(client, auth_headers, default_list,
     assert data["task"]["notify_at"].startswith("2026-03-22T14:30:00")
 
 
+def test_create_task_from_natural_language_uses_llm_when_enabled(
+        client, auth_headers, default_list, app, monkeypatch):
+    from app.models import LLMConfig, TaskList
+    from app.extensions import db
+
+    with app.app_context():
+        task_list = TaskList(name="生活", description="", user_id=1)
+        db.session.add(task_list)
+        config = LLMConfig(
+            user_id=1,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        config.set_config({})
+        db.session.add(config)
+        db.session.commit()
+        llm_list_id = task_list.id
+
+    monkeypatch.setattr(
+        "app.api.tasks.parse_natural_language_task_with_llm",
+        lambda user, text, fallback_list_id=None: {
+            "task_payload": {
+                "title": "买菜",
+                "list_id": llm_list_id,
+                "priority": "q3",
+                "tags": ["life", "errand"],
+                "start_at": "2026-03-23T18:30:00",
+                "due_date": "2026-03-23T19:00:00",
+            },
+            "raw_response": {
+                "title": "买菜",
+                "target_list_name": "生活",
+                "priority": "q3",
+                "tags": ["life", "errand"],
+            },
+            "model_name": "gpt-test",
+        },
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language",
+        json={"text": "今晚下班后去买菜"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["task"]["title"] == "买菜"
+    assert data["task"]["priority"] == "q3"
+    assert data["task"]["list_id"] == llm_list_id
+    assert sorted(data["task"]["tags"]) == ["errand", "life"]
+    assert data["parsed"]["target_list_name"] == "生活"
+
+
 def test_create_task_from_natural_language_extracts_inline_tags(
         client, auth_headers, default_list, monkeypatch):
     from datetime import datetime
