@@ -90,6 +90,25 @@ docker compose up --build -d
 ./scripts/deploy_local.sh
 ```
 
+## Release
+
+发布流程说明见：[release-process.md](release-process.md)
+
+推荐发布命令：
+
+```bash
+./scripts/release_version.sh 1.6.9
+```
+
+然后提交版本变更并创建 annotated tag：
+
+```bash
+git commit -m "Release v1.6.9"
+git tag -a v1.6.9 -m "Release v1.6.9"
+git push origin <branch>
+git push origin v1.6.9
+```
+
 ## Runtime Notes
 
 - Flask 会在启动时执行 `db.create_all()` 并运行兼容性 schema patch

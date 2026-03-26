@@ -368,6 +368,57 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
     assert task_titles.count("Prepare slides") == 1
 
 
+def test_complete_task_exposes_on_time_completion_metrics(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Prepare review",
+            "list_id": default_list,
+            "start_at": "2020-03-27T09:00:00",
+            "due_date": "2099-03-27T18:00:00",
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    complete_response = client.post(
+        f"/api/tasks/{task_id}/complete",
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    task = complete_response.get_json()["task"]
+    assert task["completed_at"] is not None
+    assert task["completion_timing"] == "completed_on_time"
+    assert task["completed_on_time"] is True
+    assert task["completed_late"] is False
+    assert task["completion_delay_seconds"] is not None
+    assert task["completion_delay_seconds"] < 0
+
+
+def test_completed_task_marks_late_completion_metrics(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Late follow-up",
+            "list_id": default_list,
+            "due_date": "2000-01-01T09:00:00",
+            "status": "completed",
+        },
+        headers=auth_headers,
+    )
+
+    assert create_response.status_code == 201
+    task = create_response.get_json()
+    assert task["completion_timing"] == "completed_late"
+    assert task["completed_on_time"] is False
+    assert task["completed_late"] is True
+    assert task["completion_delay_seconds"] is not None
+    assert task["completion_delay_seconds"] > 0
+
+
 def test_reopen_completed_overdue_cleanup_task_with_new_due_date(
         client, auth_headers, default_list):
     create_response = client.post(

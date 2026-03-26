@@ -80,6 +80,7 @@ def get_llm_config_for_user(user_id):
 
 
 def _build_task_snapshot(task):
+    completion_timing = task.get_completion_timing()
     return {
         "id": task.id,
         "title": task.title,
@@ -89,6 +90,13 @@ def _build_task_snapshot(task):
         "start_at": serialize_datetime(task.start_at),
         "due_date": serialize_datetime(task.due_date),
         "completed_at": serialize_datetime(task.completed_at),
+        "completion_timing": completion_timing,
+        "completed_on_time": completion_timing in (
+            "completed_on_time",
+            "completed_early",
+        ),
+        "completed_late": completion_timing == "completed_late",
+        "completion_delay_seconds": task.get_completion_delay_seconds(),
         "tags": task.tags,
         "list_id": task.list_id,
         "list_name": getattr(getattr(task, "task_list", None), "name", None),
@@ -367,6 +375,8 @@ def _build_weekly_summary_stats(tasks, end_at):
     overdue_count = 0
     scheduled_count = 0
     completed_count = 0
+    completed_on_time_count = 0
+    completed_late_count = 0
     pending_count = 0
     priority_counts = {"high": 0, "medium": 0, "low": 0}
     list_counts = {}
@@ -375,10 +385,15 @@ def _build_weekly_summary_stats(tasks, end_at):
         due_date = parse_iso_datetime(task["due_date"]) if task.get("due_date") else None
         priority = str(task.get("priority") or "medium").lower()
         list_name = str(task.get("list_name") or "未分类")
+        completion_timing = str(task.get("completion_timing") or "")
         if task.get("start_at") or task.get("due_date"):
             scheduled_count += 1
         if status == "completed":
             completed_count += 1
+            if completion_timing in ("completed_on_time", "completed_early"):
+                completed_on_time_count += 1
+            elif completion_timing == "completed_late":
+                completed_late_count += 1
         else:
             pending_count += 1
             if due_date is not None and due_date < end_at:
@@ -393,6 +408,8 @@ def _build_weekly_summary_stats(tasks, end_at):
     return {
         "total_task_count": len(tasks),
         "completed_task_count": completed_count,
+        "completed_on_time_count": completed_on_time_count,
+        "completed_late_count": completed_late_count,
         "pending_task_count": pending_count,
         "overdue_task_count": overdue_count,
         "scheduled_task_count": scheduled_count,

@@ -1,0 +1,44 @@
+name: Main Post Merge
+
+on:
+  push:
+    branches:
+      - main
+
+defaults:
+  run:
+    shell: sh
+
+jobs:
+  post-merge:
+    name: Run post-merge checks on main
+    runs-on:
+      - docker-deploy
+    steps:
+      - name: Checkout code
+        env:
+          REPO_URL: ${{ gitea.server_url }}/${{ gitea.repository }}.git
+          REPO_SHA: ${{ gitea.sha }}
+          REPO_TOKEN: ${{ gitea.token }}
+        run: |
+          set -eu
+          git init .
+          git remote add origin "$REPO_URL"
+          git -c http.extraHeader="Authorization: token ${REPO_TOKEN}" fetch --depth=1 origin "$REPO_SHA"
+          git checkout --detach FETCH_HEAD
+
+      - name: Show revision
+        run: |
+          set -eu
+          echo "branch: ${GITEA_REF_NAME:-main}"
+          git rev-parse HEAD
+          git log -1 --pretty=format:'%h %s'
+
+      - name: Verify Docker
+        run: docker version
+
+      - name: Placeholder post-merge task
+        run: |
+          set -eu
+          echo "main post-merge workflow triggered"
+          echo "add tests, lint, image build, sync, or notification steps here"
