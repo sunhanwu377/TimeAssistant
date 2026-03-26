@@ -1,3 +1,4 @@
+from app.common.time import parse_timezone
 import app.services.scheduler as scheduler_module
 
 
@@ -40,6 +41,8 @@ def test_init_scheduler_registers_persistent_notification_job(
     app.config["SCHEDULER_WEEKLY_SUMMARY_DELIVERY_HOUR"] = 20
     app.config["SCHEDULER_WEEKLY_SUMMARY_DELIVERY_MINUTE"] = 55
     app.config["SCHEDULER_MISFIRE_GRACE_TIME"] = 300
+    app.config["APP_TIMEZONE"] = "+1"
+    app.config["SCHEDULER_TIMEZONE"] = parse_timezone("+1")
 
     scheduler_module.init_scheduler(app)
 
@@ -89,6 +92,7 @@ def test_init_scheduler_registers_persistent_notification_job(
     assert plan_job["day_of_week"] == "mon,tue,wed,thu,fri,sat,sun"
     assert plan_job["hour"] == 21
     assert plan_job["minute"] == 0
+    assert plan_job["timezone"] == app.config["SCHEDULER_TIMEZONE"]
 
     weekly_job = jobs_by_id["weekly_summary_sunday_delivery"]
     assert (
@@ -99,6 +103,7 @@ def test_init_scheduler_registers_persistent_notification_job(
     assert weekly_job["day_of_week"] == "sun"
     assert weekly_job["hour"] == 20
     assert weekly_job["minute"] == 55
+    assert weekly_job["timezone"] == app.config["SCHEDULER_TIMEZONE"]
 
 
 def test_init_scheduler_can_be_disabled(monkeypatch, app):
