@@ -167,6 +167,7 @@ const listMoveSourceId = ref(null)
 const calendarLoading = ref(false)
 const calendarData = ref(null)
 const dailyCapacity = ref(null)
+const openCapacityMarkerKey = ref('')
 const draggedCalendarTask = ref(null)
 const suppressTaskOpenUntil = ref(0)
 const timeAxisDrag = reactive({
@@ -541,6 +542,15 @@ function getTaskListColorStyle(task) {
   return getListColorStyle(list)
 }
 
+function getTaskMarkerStyle(task) {
+  const style = getTaskListColorStyle(task)
+  return {
+    ...style,
+    '--marker-accent': style['--list-accent'] || '#3650cf',
+    '--marker-border': style['--list-border'] || '#d9e2f2',
+  }
+}
+
 function getTaskSourceLabel(task) {
   const provider = task?.source?.provider
   if (!provider || provider === 'timeassistant') {
@@ -636,6 +646,82 @@ function getCapacitySegments(capacity) {
     })
   }
   return segments
+}
+
+function getTaskIdLabel(task) {
+  const taskId = Number(task?.id || 0)
+  return taskId > 0 ? `#${taskId}` : '#-'
+}
+
+function parseClockMinutes(value) {
+  const match = String(value || '').match(/^(\d{2}):(\d{2})$/)
+  if (!match) {
+    return 0
+  }
+  return (Number(match[1]) * 60) + Number(match[2])
+}
+
+function getCapacityMarkers(capacity, segment, tasks) {
+  const dateKey = String(capacity?.date || '')
+  if (!dateKey || !segment?.duration_minutes) {
+    return []
+  }
+  const segmentStart = parseClockMinutes(segment.start)
+  const segmentEnd = parseClockMinutes(segment.end)
+  if (segmentEnd <= segmentStart) {
+    return []
+  }
+
+  return (tasks || [])
+    .filter((task) => task && task.status !== 'completed')
+    .map((task) => {
+      const range = getTaskRangeForDay(task, dateKey)
+      if (!range) {
+        return null
+      }
+      const markerMinute = Math.min(Math.max(range.startMinutes, segmentStart), Math.max(segmentStart, segmentEnd - 1))
+      if (markerMinute < segmentStart || markerMinute >= segmentEnd) {
+        return null
+      }
+      const left = ((markerMinute - segmentStart) / (segmentEnd - segmentStart)) * 100
+      return {
+        key: `${dateKey}-${task.id}-${segment.start}-${segment.end}`,
+        task,
+        left,
+      }
+    })
+    .filter((item) => Boolean(item))
+}
+
+function getDailyCapacityMarkers(capacity, tasks) {
+  const dateKey = String(capacity?.date || '')
+  if (!dateKey) {
+    return []
+  }
+
+  return (tasks || [])
+    .filter((task) => task && task.status !== 'completed')
+    .map((task) => {
+      const range = getTaskRangeForDay(task, dateKey)
+      if (!range) {
+        return null
+      }
+      const markerMinute = Math.min(Math.max(range.startMinutes, 0), 1439)
+      return {
+        key: `${dateKey}-${task.id}-day`,
+        task,
+        left: (markerMinute / 1440) * 100,
+      }
+    })
+    .filter((item) => Boolean(item))
+}
+
+function toggleCapacityMarker(key) {
+  openCapacityMarkerKey.value = openCapacityMarkerKey.value === key ? '' : key
+}
+
+function isCapacityMarkerOpen(key) {
+  return openCapacityMarkerKey.value === key
 }
 
 function getCapacityBarStyle(minutes, ratio, minimumPercent = 10) {
@@ -2296,6 +2382,9 @@ function closeMenusOnOutsideClick(event) {
   if (!target.closest('.notify-multi-select')) {
     openNotifyDropdown.value = ''
   }
+  if (!target.closest('.capacity-task-marker')) {
+    openCapacityMarkerKey.value = ''
+  }
 }
 
 function renameList(list) {
@@ -3051,6 +3140,25 @@ onBeforeUnmount(() => {
             :class="{ overload: dailyCapacity.has_overload }"
             :style="getCapacityBarStyle(dailyCapacity.occupied_minutes, dailyCapacity.usage_ratio)"
           ></div>
+          <button
+            v-for="marker in getDailyCapacityMarkers(dailyCapacity, pendingTasks)"
+            :key="marker.key"
+            type="button"
+            class="capacity-task-marker capacity-task-marker-main"
+            :style="{ left: `${marker.left}%`, ...getTaskMarkerStyle(marker.task) }"
+            :title="`${getTaskIdLabel(marker.task)} ${marker.task.title}`"
+            @click.stop="toggleCapacityMarker(marker.key)"
+          >
+            <span class="capacity-task-marker-pin"></span>
+            <span
+              v-if="isCapacityMarkerOpen(marker.key)"
+              class="capacity-task-popover"
+            >
+              <strong>{{ getTaskIdLabel(marker.task) }} {{ marker.task.title }}</strong>
+              <small v-if="getTaskTimeRangeLabel(marker.task)">{{ getTaskTimeRangeLabel(marker.task) }}</small>
+              <small v-if="formatEstimatedDuration(marker.task.estimated_duration_minutes)">{{ formatEstimatedDuration(marker.task.estimated_duration_minutes) }}</small>
+            </span>
+          </button>
         </div>
         <div class="capacity-window-list">
           <span
@@ -3062,7 +3170,7 @@ onBeforeUnmount(() => {
           >
             <span class="capacity-window-head">
               <strong>{{ segment.label }}</strong>
-              <em>{{ segment.start }}-{{ segment.end }}</em>
+              <em>{{ segment.start }} - {{ segment.end }}</em>
               <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
             </span>
             <span class="capacity-window-track">
@@ -3408,7 +3516,7 @@ onBeforeUnmount(() => {
                         {{ showCompleted ? '✓' : '' }}
                       </button>
                       <div class="tick-main">
-                        <strong>{{ task.title }}</strong>
+                        <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
                         <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
                       </div>
                       <div class="tick-meta">
@@ -3521,7 +3629,7 @@ onBeforeUnmount(() => {
                     {{ showCompleted ? '✓' : '' }}
                   </button>
                   <div class="tick-main">
-                    <strong>{{ task.title }}</strong>
+                    <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
                     <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
                   </div>
                   <div class="tick-meta">
@@ -3618,7 +3726,7 @@ onBeforeUnmount(() => {
                   class="check-circle"
                   @click.stop="handleToggleTask(task)"
                 ></button>
-                <strong>{{ task.title }}</strong>
+                <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
               </div>
               <p>{{ task.description || '未填写描述' }}</p>
               <div v-if="getTaskSourceLabel(task)" class="quadrant-source-line">来源 {{ getTaskSourceLabel(task) }}</div>
@@ -3670,7 +3778,7 @@ onBeforeUnmount(() => {
                 @click="emit('select-task', task.id)"
               >
                 <div>
-                  <strong>{{ task.title }}</strong>
+                  <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
                   <p>{{ task.description || '未填写描述' }}</p>
                 </div>
                 <span>{{ formatDateTimeShort(getTaskCalendarSource(task)) }}</span>
@@ -3692,7 +3800,7 @@ onBeforeUnmount(() => {
                 :style="getTaskListColorStyle(task)"
                 @click="emit('select-task', task.id)"
               >
-                {{ task.title }}
+                {{ getTaskIdLabel(task) }} {{ task.title }}
               </button>
             </div>
           </section>
@@ -3769,7 +3877,7 @@ onBeforeUnmount(() => {
                     class="time-axis-task-handle top"
                     @pointerdown.stop.prevent="startTimeAxisTaskDrag(layout, day.key, $event, 'resize-start')"
                   ></span>
-                  <span class="time-axis-task-title">{{ layout.task.title }}</span>
+                  <span class="time-axis-task-title">{{ getTaskIdLabel(layout.task) }} {{ layout.task.title }}</span>
                   <small v-if="getTimeAxisTaskTimeLabel(layout.task, getTimeAxisTaskDensity(layout))">
                     {{ getTimeAxisTaskTimeLabel(layout.task, getTimeAxisTaskDensity(layout)) }}
                   </small>
@@ -3843,7 +3951,7 @@ onBeforeUnmount(() => {
                   @dragend="onCalendarTaskDragEnd"
                   @click="openTaskFromCalendar(task.id)"
                 >
-                  <span>{{ task.title }}</span>
+                  <span>{{ getTaskIdLabel(task) }} {{ task.title }}</span>
                   <small>{{ formatDateTimeShort(getTaskCalendarSource(task)) }}</small>
                 </button>
               </div>

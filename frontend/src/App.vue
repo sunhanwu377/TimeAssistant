@@ -552,6 +552,8 @@ async function createTask() {
           description: payload.description,
           priority: payload.priority,
           estimated_duration_minutes: payload.estimated_duration_minutes,
+          start_at: payload.start_at,
+          due_date: payload.due_date,
           tags: payload.tags,
           reminder_at: payload.reminder_at,
           auto_complete_on_overdue: payload.auto_complete_on_overdue,

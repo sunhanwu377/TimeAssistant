@@ -6,6 +6,7 @@ import {
   buildWallClockDate,
   formatWallClockDateShort,
   formatWallClockRange,
+  getTaskRangeForDay,
   parseDateParts,
 } from '../utils/calendarDateTime.js'
 import { renderMarkdown } from '../utils/markdown.js'
@@ -37,6 +38,7 @@ const error = ref('')
 const weeklySummaryMeta = ref(null)
 const dailyCapacity = ref(null)
 const openExplanationKey = ref('')
+const openCapacityMarkerKey = ref('')
 const planGenerationState = ref({
   can_generate: true,
   reason: '',
@@ -134,6 +136,97 @@ function getCapacitySegments(capacity) {
     })
   }
   return segments
+}
+
+function getTaskIdLabel(task) {
+  const taskId = Number(task?.id || 0)
+  return taskId > 0 ? `#${taskId}` : '#-'
+}
+
+function getTaskMarkerStyle(task) {
+  const list = props.lists.find((item) => String(item.id) === String(task?.list_id))
+  const palette = ['#3650cf', '#2f855a', '#b7791f', '#b83280', '#0f766e', '#c05621']
+  const raw = String(list?.id ?? task?.list_id ?? '0')
+  let hash = 0
+  for (const char of raw) {
+    hash = ((hash * 31) + char.charCodeAt(0)) >>> 0
+  }
+  const accent = list?.color || palette[hash % palette.length]
+  return {
+    '--marker-accent': accent || '#3650cf',
+    '--marker-border': accent || '#d9e2f2',
+  }
+}
+
+function parseClockMinutes(value) {
+  const match = String(value || '').match(/^(\d{2}):(\d{2})$/)
+  if (!match) {
+    return 0
+  }
+  return (Number(match[1]) * 60) + Number(match[2])
+}
+
+function getCapacityMarkers(capacity, segment, tasks) {
+  const dateKey = String(capacity?.date || '')
+  if (!dateKey || !segment?.duration_minutes) {
+    return []
+  }
+  const segmentStart = parseClockMinutes(segment.start)
+  const segmentEnd = parseClockMinutes(segment.end)
+  if (segmentEnd <= segmentStart) {
+    return []
+  }
+
+  return (tasks || [])
+    .filter((task) => task && task.status !== 'completed')
+    .map((task) => {
+      const range = getTaskRangeForDay(task, dateKey)
+      if (!range) {
+        return null
+      }
+      const markerMinute = Math.min(Math.max(range.startMinutes, segmentStart), Math.max(segmentStart, segmentEnd - 1))
+      if (markerMinute < segmentStart || markerMinute >= segmentEnd) {
+        return null
+      }
+      const left = ((markerMinute - segmentStart) / (segmentEnd - segmentStart)) * 100
+      return {
+        key: `${dateKey}-${task.id}-${segment.start}-${segment.end}`,
+        task,
+        left,
+      }
+    })
+    .filter((item) => Boolean(item))
+}
+
+function getDailyCapacityMarkers(capacity, tasks) {
+  const dateKey = String(capacity?.date || '')
+  if (!dateKey) {
+    return []
+  }
+
+  return (tasks || [])
+    .filter((task) => task && task.status !== 'completed')
+    .map((task) => {
+      const range = getTaskRangeForDay(task, dateKey)
+      if (!range) {
+        return null
+      }
+      const markerMinute = Math.min(Math.max(range.startMinutes, 0), 1439)
+      return {
+        key: `${dateKey}-${task.id}-day`,
+        task,
+        left: (markerMinute / 1440) * 100,
+      }
+    })
+    .filter((item) => Boolean(item))
+}
+
+function toggleCapacityMarker(key) {
+  openCapacityMarkerKey.value = openCapacityMarkerKey.value === key ? '' : key
+}
+
+function isCapacityMarkerOpen(key) {
+  return openCapacityMarkerKey.value === key
 }
 
 function getCapacityBarStyle(minutes, ratio, minimumPercent = 10) {
@@ -319,6 +412,9 @@ function isExplanationOpen(key) {
 function closeExplanationOnOutsideClick(event) {
   if (!(event.target instanceof Element)) {
     return
+  }
+  if (!event.target.closest('.capacity-task-marker')) {
+    openCapacityMarkerKey.value = ''
   }
   if (event.target.closest('.planning-explanation-wrap')) {
     return
@@ -694,6 +790,25 @@ onBeforeUnmount(() => {
                   :class="{ overload: dailyCapacity.has_overload }"
                   :style="getCapacityBarStyle(dailyCapacity.occupied_minutes, dailyCapacity.usage_ratio)"
                 ></div>
+                <button
+                  v-for="marker in getDailyCapacityMarkers(dailyCapacity, props.allTasks)"
+                  :key="marker.key"
+                  type="button"
+                  class="capacity-task-marker capacity-task-marker-main"
+                  :style="{ left: `${marker.left}%`, ...getTaskMarkerStyle(marker.task) }"
+                  :title="`${getTaskIdLabel(marker.task)} ${marker.task.title}`"
+                  @click.stop="toggleCapacityMarker(marker.key)"
+                >
+                  <span class="capacity-task-marker-pin"></span>
+                  <span
+                    v-if="isCapacityMarkerOpen(marker.key)"
+                    class="capacity-task-popover"
+                  >
+                    <strong>{{ getTaskIdLabel(marker.task) }} {{ marker.task.title }}</strong>
+                    <small v-if="formatWallClockRange(marker.task.start_at, marker.task.due_date)">{{ formatWallClockRange(marker.task.start_at, marker.task.due_date) }}</small>
+                    <small v-if="formatEstimatedDuration(marker.task.estimated_duration_minutes)">{{ formatEstimatedDuration(marker.task.estimated_duration_minutes) }}</small>
+                  </span>
+                </button>
               </div>
               <div class="capacity-window-list">
                 <span
@@ -705,7 +820,7 @@ onBeforeUnmount(() => {
                 >
                   <span class="capacity-window-head">
                     <strong>{{ segment.label }}</strong>
-                    <em>{{ segment.start }}-{{ segment.end }}</em>
+                    <em>{{ segment.start }} - {{ segment.end }}</em>
                     <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
                   </span>
                   <span class="capacity-window-track">

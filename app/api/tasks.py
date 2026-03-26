@@ -6,6 +6,7 @@ from app.common.time import parse_iso_datetime, utc_now
 from app.extensions import db
 from app.models import Task, TaskSource
 from app.services.daily_capacity import (
+    build_daily_capacity_display_payload,
     build_daily_capacity_payload,
     parse_capacity_date,
 )
@@ -166,7 +167,7 @@ def get_daily_capacity():
         target_date = parse_capacity_date(request.args.get("date"))
     except ValueError:
         return jsonify({"message": "Invalid date format"}), 400
-    return jsonify(build_daily_capacity_payload(g.current_user.id, target_date))
+    return jsonify(build_daily_capacity_display_payload(g.current_user.id, target_date))
 
 
 @tasks_bp.route("/tasks", methods=["POST"])
@@ -206,10 +207,23 @@ def create_task_from_natural_language():
     payload = request.get_json(silent=True) or {}
     text = payload.get("text")
     list_id = payload.get("list_id")
+    manual_schedule_fields = (
+        "start_at",
+        "due_date",
+        "estimated_duration_minutes",
+    )
+    has_manual_schedule_override = any(
+        payload.get(field) not in (None, "")
+        for field in manual_schedule_fields
+    )
     if not text:
         return jsonify({"message": "text is required"}), 400
     llm_config = get_llm_config_for_user(g.current_user.id)
-    use_llm_parser = llm_config is not None and llm_config.enabled
+    use_llm_parser = (
+        llm_config is not None
+        and llm_config.enabled
+        and not has_manual_schedule_override
+    )
 
     if not list_id and not use_llm_parser:
         return jsonify({"message": "list_id is required"}), 400
@@ -230,14 +244,20 @@ def create_task_from_natural_language():
         try:
             parsed = parse_natural_language_task(text)
         except ValueError as exc:
-            return jsonify({"message": str(exc)}), 400
+            if not has_manual_schedule_override:
+                return jsonify({"message": str(exc)}), 400
+            parsed = {
+                "title": text,
+                "source_text": text,
+            }
 
         task_payload = {
             "title": parsed["title"],
             "list_id": list_id,
-            "start_at": parsed["scheduled_at"].isoformat(),
-            "due_date": parsed["scheduled_at"].isoformat(),
         }
+        if parsed.get("scheduled_at"):
+            task_payload["start_at"] = parsed["scheduled_at"].isoformat()
+            task_payload["due_date"] = parsed["scheduled_at"].isoformat()
         if parsed.get("estimated_duration_minutes"):
             task_payload["estimated_duration_minutes"] = parsed[
                 "estimated_duration_minutes"
@@ -247,6 +267,8 @@ def create_task_from_natural_language():
         "description",
         "priority",
         "estimated_duration_minutes",
+        "start_at",
+        "due_date",
         "status",
         "reminder_at",
         "is_pinned",
