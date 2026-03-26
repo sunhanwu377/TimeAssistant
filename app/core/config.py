@@ -2,6 +2,7 @@ import os
 
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 
+from app.common.time import parse_timezone
 from app.core.version import VERSION
 
 BASE_DIR = os.path.dirname(
@@ -21,7 +22,8 @@ class Config(object):
     JSON_SORT_KEYS = False
     TESTING = False
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
-    APP_TIMEZONE = os.getenv("TZ", "Asia/Shanghai")
+    APP_TIMEZONE = os.getenv("APP_TIMEZONE",
+                             os.getenv("TIMEZONE", "+8"))
     APP_BASE_URL = os.getenv("APP_BASE_URL", "http://localhost:5001")
     LOG_DIR = os.getenv("LOG_DIR", os.path.join(BASE_DIR, "instance", "logs"))
     LOG_FILE_NAME = os.getenv("LOG_FILE_NAME", "time_assistant.log")
@@ -46,7 +48,9 @@ class Config(object):
     CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS",
                                      "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080")
     SCHEDULER_API_ENABLED = False
-    SCHEDULER_TIMEZONE = os.getenv("SCHEDULER_TIMEZONE", "UTC")
+    SCHEDULER_TIMEZONE = parse_timezone(
+        os.getenv("SCHEDULER_TIMEZONE", APP_TIMEZONE)
+    )
     SCHEDULER_NOTIFICATION_JOB_ID = "notification_scan"
     SCHEDULER_NOTIFICATION_INTERVAL_SECONDS = int(
         os.getenv("SCHEDULER_NOTIFICATION_INTERVAL_SECONDS", "60"))

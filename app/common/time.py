@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime, timezone
 
 from dateutil import parser, tz
@@ -6,19 +7,61 @@ from dateutil import parser, tz
 from flask import current_app, has_app_context
 
 DEFAULT_TIMEZONE = "Asia/Shanghai"
+TIMEZONE_OFFSET_PATTERN = re.compile(
+    r"^(?:UTC)?(?P<sign>[+-])(?P<hours>\d{1,2})(?::?(?P<minutes>\d{2}))?$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_timezone_name(value):
+    return str(value or "").strip()
+
+
+def parse_timezone(value):
+    normalized = _normalize_timezone_name(value)
+    if not normalized:
+        normalized = DEFAULT_TIMEZONE
+
+    resolved = tz.gettz(normalized)
+    if resolved is not None:
+        return resolved
+
+    match = TIMEZONE_OFFSET_PATTERN.match(normalized)
+    if not match:
+        raise ValueError("Invalid timezone: {0}".format(normalized))
+
+    hours = int(match.group("hours"))
+    minutes = int(match.group("minutes") or "0")
+    if hours > 14 or minutes > 59:
+        raise ValueError("Invalid timezone: {0}".format(normalized))
+
+    total_minutes = hours * 60 + minutes
+    if match.group("sign") == "-":
+        total_minutes = -total_minutes
+
+    sign = "+" if total_minutes >= 0 else "-"
+    abs_minutes = abs(total_minutes)
+    offset_name = "UTC{0}{1:02d}:{2:02d}".format(
+        sign,
+        abs_minutes // 60,
+        abs_minutes % 60,
+    )
+    return tz.tzoffset(offset_name, total_minutes * 60)
 
 
 def get_app_timezone_name():
     if has_app_context():
         return current_app.config.get("APP_TIMEZONE", DEFAULT_TIMEZONE)
-    return os.getenv("TZ", DEFAULT_TIMEZONE)
+    return (
+        os.getenv("APP_TIMEZONE")
+        or os.getenv("TIMEZONE")
+        or os.getenv("TZ")
+        or DEFAULT_TIMEZONE
+    )
 
 
 def get_app_timezone():
-    resolved = tz.gettz(get_app_timezone_name())
-    if resolved is None:
-        raise ValueError("Invalid timezone: {0}".format(get_app_timezone_name()))
-    return resolved
+    return parse_timezone(get_app_timezone_name())
 
 
 def utc_now():

@@ -1,6 +1,9 @@
 import logging
 import os
+from datetime import datetime
 from logging.handlers import RotatingFileHandler
+
+from app.common.time import parse_timezone
 
 
 class RequestContextFilter(logging.Filter):
@@ -10,14 +13,29 @@ class RequestContextFilter(logging.Filter):
         return True
 
 
+class AppTimezoneFormatter(logging.Formatter):
+    def __init__(self, fmt=None, datefmt=None, timezone_name=None):
+        super().__init__(fmt=fmt, datefmt=datefmt)
+        self.timezone_name = timezone_name
+        self.timezone = parse_timezone(timezone_name)
+
+    def formatTime(self, record, datefmt=None):
+        dt = datetime.fromtimestamp(record.created, tz=self.timezone)
+        if datefmt:
+            return dt.strftime(datefmt)
+        return dt.isoformat(timespec="milliseconds")
+
+
 def configure_logging(app):
     log_level_name = app.config.get("LOG_LEVEL", "INFO").upper()
     log_level = getattr(logging, log_level_name, logging.INFO)
     log_dir = app.config["LOG_DIR"]
     os.makedirs(log_dir, exist_ok=True)
 
-    formatter = logging.Formatter(
-        "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s")
+    formatter = AppTimezoneFormatter(
+        "%(asctime)s %(levelname)s [%(request_id)s] %(name)s: %(message)s",
+        timezone_name=app.config.get("APP_TIMEZONE"),
+    )
     context_filter = RequestContextFilter()
 
     app.logger.handlers = []

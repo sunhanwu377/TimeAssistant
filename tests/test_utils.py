@@ -1,5 +1,6 @@
 from datetime import datetime
 
+from app.common.time import parse_timezone
 from app.common.nlp import parse_natural_language_task
 from app.common.nlp_util import NLPUtil
 
@@ -53,3 +54,10 @@ def test_parse_natural_language_extracts_inline_tags():
 
     assert result["title"] == "代码开发"
     assert result["tags"] == ["work", "后端"]
+
+
+def test_parse_timezone_supports_offset_format():
+    resolved = parse_timezone("+8")
+    converted = datetime(2026, 3, 22, 12, 0, 0, tzinfo=resolved)
+
+    assert converted.utcoffset().total_seconds() == 8 * 3600
