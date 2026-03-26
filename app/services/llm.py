@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from flask import current_app
 from itsdangerous import BadSignature, BadTimeSignature, URLSafeTimedSerializer
 
+from app.common.priority import coerce_priority_for_display
 from app.common.time import (
     get_app_timezone,
     local_date,
@@ -82,7 +83,7 @@ def _build_task_snapshot(task):
         "title": task.title,
         "description": task.description,
         "status": task.status,
-        "priority": task.priority,
+        "priority": coerce_priority_for_display(task.priority),
         "start_at": serialize_datetime(task.start_at),
         "due_date": serialize_datetime(task.due_date),
         "completed_at": serialize_datetime(task.completed_at),
@@ -246,7 +247,14 @@ def _call_openai_compatible(config, messages, response_format=None):
         },
     )
 
-    response_body = urlopen(request, timeout=30).read().decode("utf-8")
+    timeout_seconds = current_app.config["LLM_REQUEST_TIMEOUT_SECONDS"]
+    try:
+        timeout_seconds = int(config.config.get("timeout_seconds", timeout_seconds))
+    except (TypeError, ValueError):
+        timeout_seconds = current_app.config["LLM_REQUEST_TIMEOUT_SECONDS"]
+    timeout_seconds = max(60, timeout_seconds)
+
+    response_body = urlopen(request, timeout=timeout_seconds).read().decode("utf-8")
     parsed = json.loads(response_body)
     return {
         "content": parsed["choices"][0]["message"]["content"],
@@ -513,6 +521,7 @@ def _has_new_inbox_tasks_since(user_id, since_at):
 def _get_latest_plan_proposal_for_user(user_id):
     return (
         PlanProposal.query.filter_by(user_id=user_id)
+        .filter(PlanProposal.status != "failed")
         .order_by(PlanProposal.created_at.desc(), PlanProposal.id.desc())
         .first()
     )
@@ -705,7 +714,7 @@ def parse_natural_language_task_with_llm(user, text, fallback_list_id=None):
                 "priority, tags, start_at, due_date, and reminder_at. "
                 "Prefer concise titles. If the user mentions work/life/study context, "
                 "map it to the most suitable list name from available_lists. "
-                "Priority must be one of q1,q2,q3,q4,high,medium,low."
+                "Priority must be one of high,medium,low."
             ),
         },
         {
@@ -856,6 +865,8 @@ def _generate_schedule_suggestions(
                 "`proposed_start_at`, `proposed_due_date`, `target_list_name`, "
                 "`proposed_priority`, `needs_reminder`, and `reasoning`. "
                 "Only schedule tasks into the requested time window. "
+                "It is allowed to leave some non-urgent or lower-priority tasks "
+                "unscheduled for a later cycle when the window is tight. "
                 "Do not modify tasks that already have both start_at and due_date. "
                 "If a task already has start_at or due_date, preserve the existing "
                 "value and infer only the missing side. "
@@ -885,15 +896,7 @@ def _generate_schedule_suggestions(
                         for task in candidate_tasks
                     ],
                     "available_lists": available_lists,
-                    "available_priorities": [
-                        "q1",
-                        "q2",
-                        "q3",
-                        "q4",
-                        "high",
-                        "medium",
-                        "low",
-                    ],
+                    "available_priorities": ["high", "medium", "low"],
                     "user_preference": _build_user_preference_payload(user.id),
                     "learning_context": learning_context,
                     "rejection_feedback": rejection_feedback,
@@ -909,6 +912,7 @@ def _generate_schedule_suggestions(
     usage = _extract_token_usage(llm_result)
     suggestions = []
 
+    accepted_task_ids = set()
     for item in parsed.get("suggestions", []):
         task_id = item.get("task_id")
         if not isinstance(task_id, int):
@@ -956,11 +960,19 @@ def _generate_schedule_suggestions(
         db.session.add(suggestion)
         db.session.flush()
         suggestions.append(suggestion.to_dict())
+        accepted_task_ids.add(task.id)
+
+    deferred_tasks = [
+        _build_candidate_task_snapshot(task)
+        for task in schedulable_tasks
+        if task.id not in accepted_task_ids
+    ]
 
     return {
         "config": config,
         "fixed_tasks": fixed_tasks,
         "suggestions": suggestions,
+        "deferred_tasks": deferred_tasks,
         "raw_content": raw_content,
         "usage": usage,
     }
@@ -1080,16 +1092,17 @@ def _build_proposal_title(window_start_at, window_end_at):
     )
 
 
-def _build_plan_summary(window_start_at, window_end_at, fixed_tasks, suggestions):
+def _build_plan_summary(window_start_at, window_end_at, fixed_tasks, suggestions, deferred_tasks):
     planning_days = (to_local_datetime(window_end_at).date() - to_local_datetime(window_start_at).date()).days + 1
     return (
-        "{0}窗口：{1} - {2}；已固定任务 {3} 项；待确认建议 {4} 项。"
+        "{0}窗口：{1} - {2}；已固定任务 {3} 项；待确认建议 {4} 项；暂缓到后续周期 {5} 项。"
     ).format(
         _get_planning_horizon_label(planning_days),
         _format_date_label(window_start_at),
         _format_date_label(window_end_at),
         len(fixed_tasks),
         len(suggestions),
+        len(deferred_tasks),
     )
 
 
@@ -1137,7 +1150,9 @@ def _build_plan_email_content(proposal, fixed_tasks):
                 serialize_datetime(due_date) or "-",
             ),
             "清单: {0}".format(list_name or "-"),
-            "优先级: {0}".format(priority or "-"),
+            "优先级: {0}".format(
+                coerce_priority_for_display(priority, fallback="-")
+            ),
         ]
         if tags:
             metadata.append("标签: {0}".format("、".join(tags)))
@@ -1257,7 +1272,7 @@ def _build_plan_email_content(proposal, fixed_tasks):
                 escape(serialize_datetime(task.start_at) or "-"),
                 escape(serialize_datetime(task.due_date) or "-"),
                 escape(getattr(getattr(task, "task_list", None), "name", None) or "-"),
-                escape(task.priority or "-"),
+                escape(coerce_priority_for_display(task.priority, fallback="-")),
             )
             for task in fixed_tasks
         ]
@@ -1270,7 +1285,12 @@ def _build_plan_email_content(proposal, fixed_tasks):
                 escape(serialize_datetime(suggestion.proposed_start_at) or "-"),
                 escape(serialize_datetime(suggestion.proposed_due_date) or "-"),
                 escape(list_name_map.get(suggestion.proposed_list_id or suggestion.task.list_id) or "-"),
-                escape((suggestion.proposed_priority or suggestion.task.priority) or "-"),
+                escape(
+                    coerce_priority_for_display(
+                        suggestion.proposed_priority or suggestion.task.priority,
+                        fallback="-",
+                    )
+                ),
             )
             for suggestion in suggestions
         ]
@@ -1287,7 +1307,12 @@ def _build_plan_email_content(proposal, fixed_tasks):
                             escape(serialize_datetime(item["start_at"]) or "-"),
                             escape(serialize_datetime(item["due_date"]) or "-"),
                             escape(item["list_name"] or "-"),
-                            escape(item["priority"] or "-"),
+                            escape(
+                                coerce_priority_for_display(
+                                    item["priority"],
+                                    fallback="-",
+                                )
+                            ),
                             escape(item["note"]),
                         )
                         for item in agenda_by_day[day_key]
@@ -1399,6 +1424,7 @@ def _resolve_next_plan_window(user):
             user_id=user.id,
             delivery_kind="scheduled",
         )
+        .filter(PlanProposal.status != "failed")
         .order_by(PlanProposal.window_end_at.desc(), PlanProposal.id.desc())
         .first()
     )
@@ -1447,18 +1473,30 @@ def create_three_day_plan_proposal(
     db.session.add(proposal)
     db.session.flush()
 
-    result = _generate_schedule_suggestions(
-        user,
-        window_start_at=window_start_at,
-        window_end_at=window_end_at,
-        suggestion_type="plan_window",
-        proposal=proposal,
-    )
+    try:
+        result = _generate_schedule_suggestions(
+            user,
+            window_start_at=window_start_at,
+            window_end_at=window_end_at,
+            suggestion_type="plan_window",
+            proposal=proposal,
+        )
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "plan proposal generation failed user_id=%s window_start_at=%s window_end_at=%s",
+            user.id,
+            serialize_datetime(window_start_at),
+            serialize_datetime(window_end_at),
+            extra={"request_id": "-"},
+        )
+        raise
     proposal.summary = _build_plan_summary(
         window_start_at,
         window_end_at,
         result["fixed_tasks"],
         result["suggestions"],
+        result["deferred_tasks"],
     )
     proposal.prompt_tokens = result["usage"]["prompt_tokens"]
     proposal.completion_tokens = result["usage"]["completion_tokens"]
@@ -1467,6 +1505,8 @@ def create_three_day_plan_proposal(
         {
             "fixed_task_ids": [task.id for task in result["fixed_tasks"]],
             "suggestion_count": len(result["suggestions"]),
+            "deferred_task_ids": [task["id"] for task in result["deferred_tasks"]],
+            "deferred_task_count": len(result["deferred_tasks"]),
             "llm_raw_content": result["raw_content"],
             "generation_reason": generation_state["reason"],
             "has_new_inbox_tasks": generation_state["has_new_inbox_tasks"],

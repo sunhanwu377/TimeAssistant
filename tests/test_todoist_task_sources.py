@@ -56,7 +56,7 @@ def test_sync_todoist_task_source_creates_local_tasks(
                 "status": "pending",
                 "completed": False,
                 "due_date": None,
-                "priority": "q2",
+                "priority": "medium",
                 "tags": ["work"],
                 "raw": {"id": "remote-1"},
                 "external_updated_at": None,

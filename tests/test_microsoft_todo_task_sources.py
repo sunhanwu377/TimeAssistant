@@ -62,7 +62,7 @@ def test_sync_microsoft_todo_task_source_creates_local_tasks(
             "completed": False,
             "start_at": None,
             "due_date": None,
-            "priority": "q1",
+            "priority": "high",
             "notify_enabled": True,
             "notify_offset_minutes": 15,
             "tags": ["work"],

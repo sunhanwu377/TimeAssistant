@@ -141,6 +141,13 @@ const selectedProposal = computed(() => {
   return proposals.value.find((item) => String(item.id) === String(selectedProposalId.value)) || proposals.value[0] || null
 })
 
+const deferredTasks = computed(() => {
+  const taskIds = selectedProposal.value?.raw_response?.deferred_task_ids || []
+  return taskIds
+    .map((taskId) => resolveTask(taskId))
+    .filter((task) => Boolean(task))
+})
+
 const selectedWeeklyReport = computed(() => {
   return weeklyReports.value.find((item) => String(item.id) === String(selectedWeeklyReportId.value))
     || weeklySummaryMeta.value
@@ -266,7 +273,8 @@ const proposalAgenda = computed(() => {
 async function loadProposals() {
   loading.value = true
   try {
-    proposals.value = await request('/api/llm/plan-proposals')
+    const data = await request('/api/llm/plan-proposals')
+    proposals.value = data.filter((item) => String(item.status || '').toLowerCase() !== 'failed')
     if (!selectedProposalId.value && proposals.value.length) {
       selectedProposalId.value = String(proposals.value[0].id)
     }
@@ -569,6 +577,12 @@ onMounted(() => {
                 >
                   最近一次拒绝反馈：{{ selectedProposal.raw_response.rejection_feedback }}
                 </p>
+                <p
+                  v-if="selectedProposal?.raw_response?.deferred_task_count"
+                  class="planning-feedback-note"
+                >
+                  本周期暂缓安排 {{ selectedProposal.raw_response.deferred_task_count }} 项任务。
+                </p>
               </div>
               <div v-if="selectedProposal" class="planning-response-actions">
                 <button type="button" class="ghost-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('reject')">拒绝</button>
@@ -612,6 +626,21 @@ onMounted(() => {
                 </div>
               </section>
             </div>
+            <section v-if="selectedProposal && deferredTasks.length" class="planning-deferred-panel">
+              <div class="settings-panel-head">
+                <div>
+                  <p class="settings-panel-label">后续周期</p>
+                  <h3>暂缓安排任务</h3>
+                </div>
+              </div>
+              <div class="planning-proposal-list">
+                <article v-for="task in deferredTasks" :key="task.id" class="planning-proposal-card">
+                  <strong>{{ task.title }}</strong>
+                  <span>{{ task.description || '当前窗口未安排，留待后续周期处理' }}</span>
+                  <small>{{ task.priority || 'medium' }}</small>
+                </article>
+              </div>
+            </section>
             <p v-else class="planning-empty-state">{{ `从左侧选择一个预案即可预览${currentPlanningLabel}安排。` }}</p>
           </article>
         </section>

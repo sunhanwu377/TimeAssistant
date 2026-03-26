@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from app.common.priority import coerce_priority_for_display
 from app.common.time import serialize_datetime, utc_now
 from app.extensions import db
 from app.models import NotificationConfig, Task, User
@@ -122,7 +123,7 @@ def _build_email_plain_text(task, notify_at):
     ).format(
         title=task.title,
         status=task.status,
-        priority=getattr(task, "priority", "medium"),
+        priority=coerce_priority_for_display(getattr(task, "priority", "medium")),
         start_at=start_at,
         due_date=due_date,
         notify_time=notify_time,
@@ -137,7 +138,9 @@ def _build_email_html(task, notify_at):
     description = escape(task.description or "暂无任务描述").replace("\n", "<br />")
     title = escape(task.title)
     status = escape(task.status)
-    priority = escape(getattr(task, "priority", "medium"))
+    priority = escape(
+        coerce_priority_for_display(getattr(task, "priority", "medium"))
+    )
     list_id = escape(str(getattr(task, "list_id", "-")))
     return """
 <!doctype html>
@@ -225,7 +228,7 @@ def _resolve_email_recipients(task, config):
 
 
 def _is_bark_critical_priority(task):
-    return getattr(task, "priority", None) in ("high", "q1")
+    return coerce_priority_for_display(getattr(task, "priority", None)) == "high"
 
 
 def _build_bark_params(task):

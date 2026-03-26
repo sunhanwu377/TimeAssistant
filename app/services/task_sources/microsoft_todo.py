@@ -187,23 +187,19 @@ class MicrosoftTodoAdapter(BaseTaskSourceAdapter):
 
     def _map_priority_to_importance(self, priority):
         mapping = {
-            "q1": "high",
             "high": "high",
-            "q2": "normal",
             "medium": "normal",
-            "q3": "low",
             "low": "low",
-            "q4": "low",
         }
         return mapping.get(priority, "normal")
 
     def _map_importance_to_priority(self, importance):
         mapping = {
-            "high": "q1",
-            "normal": "q2",
-            "low": "q4",
+            "high": "high",
+            "normal": "medium",
+            "low": "low",
         }
-        return mapping.get(str(importance or "").lower(), "q4")
+        return mapping.get(str(importance or "").lower(), "medium")
 
     def _parse_updated_at(self, payload):
         value = payload.get("lastModifiedDateTime") or payload.get("completedDateTime")

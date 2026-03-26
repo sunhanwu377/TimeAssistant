@@ -89,7 +89,7 @@ END:VCALENDAR
     assert data["tasks"][0]["title"] == "滴答任务一"
     assert sorted(data["tasks"][0]["tags"]) == ["ics", "work"]
     assert data["tasks"][0]["source"]["provider"] == "ticktick"
-    assert data["tasks"][0]["priority"] == "q4"
+    assert data["tasks"][0]["priority"] == "low"
 
 
 def test_sync_ticktick_task_source_supports_parameterized_ics_fields(
@@ -126,7 +126,7 @@ END:VCALENDAR
     data = response.get_json()
     assert len(data["tasks"]) == 1
     assert data["tasks"][0]["title"] == "真实任务标题"
-    assert data["tasks"][0]["priority"] == "q1"
+    assert data["tasks"][0]["priority"] == "high"
     assert data["tasks"][0]["start_at"] is not None
     assert data["tasks"][0]["due_date"] is not None
 

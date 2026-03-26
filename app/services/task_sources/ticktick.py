@@ -191,14 +191,12 @@ class TickTickIcsAdapter(BaseTaskSourceAdapter):
         try:
             value = int(priority)
         except (TypeError, ValueError):
-            return "q4"
+            return "low"
         if value <= 3:
-            return "q1"
-        if value <= 5:
-            return "q2"
+            return "high"
         if value <= 7:
-            return "q3"
-        return "q4"
+            return "medium"
+        return "low"
 
     def _extract_alarm_offset_minutes(self, alarms):
         for alarm in alarms:
