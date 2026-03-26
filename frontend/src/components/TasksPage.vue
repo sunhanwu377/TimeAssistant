@@ -271,10 +271,9 @@ const searchFilters = reactive({
 const metadataSearchOpen = ref(false)
 
 const quadrantMeta = {
-  q1: { title: '重要且紧急', tone: 'q1' },
-  q2: { title: '重要不紧急', tone: 'q2' },
-  q3: { title: '不重要但紧急', tone: 'q3' },
-  q4: { title: '不重要不紧急', tone: 'q4' },
+  high: { title: '高优先级', tone: 'high' },
+  medium: { title: '中优先级', tone: 'medium' },
+  low: { title: '低优先级', tone: 'low' },
 }
 
 const priorityOptions = [
@@ -335,19 +334,7 @@ const listColorPalette = [
 ]
 
 function normalizeQuadrant(priority) {
-  if (priority === 'q1' || priority === 'q2' || priority === 'q3' || priority === 'q4') {
-    return priority
-  }
-  if (priority === 'high') {
-    return 'q1'
-  }
-  if (priority === 'medium') {
-    return 'q2'
-  }
-  if (priority === 'low') {
-    return 'q4'
-  }
-  return 'q4'
+  return toDisplayPriority(priority)
 }
 
 function toDisplayPriority(priority) {
@@ -994,10 +981,9 @@ const activeMetadataFilterCount = computed(() => {
 })
 const quadrantGroups = computed(() => {
   const groups = {
-    q1: [],
-    q2: [],
-    q3: [],
-    q4: [],
+    high: [],
+    medium: [],
+    low: [],
   }
 
   for (const task of activeTasks.value) {
@@ -1015,7 +1001,7 @@ const boardTitle = computed(() => {
     return `#${props.selectedTag}`
   }
   if (currentView.value === 'quadrant') {
-    return '四象限'
+    return '优先级看板'
   }
   if (currentView.value === 'calendar') {
     return '日历'
@@ -2703,7 +2689,7 @@ onBeforeUnmount(() => {
         >
           <span class="shortcut-meta">
             <AppIcon class="shortcut-icon" name="quadrant" :size="14" />
-            <span>四象限</span>
+            <span>优先级看板</span>
           </span>
           <strong>{{ globalActiveTaskCount }}</strong>
         </button>
@@ -2883,7 +2869,7 @@ onBeforeUnmount(() => {
         <div class="board-actions">
           <div v-if="!showCompleted" class="view-switch">
             <button type="button" :class="{ active: currentView === 'list' }" @click="currentView = 'list'">列表</button>
-            <button type="button" :class="{ active: currentView === 'quadrant' }" @click="currentView = 'quadrant'">四象限</button>
+            <button type="button" :class="{ active: currentView === 'quadrant' }" @click="currentView = 'quadrant'">优先级看板</button>
             <button type="button" :class="{ active: currentView === 'calendar' }" @click="currentView = 'calendar'">日历</button>
           </div>
         </div>
@@ -3372,7 +3358,7 @@ onBeforeUnmount(() => {
 
       <section v-else-if="currentView === 'quadrant'" class="quadrant-board">
         <article
-          v-for="quadrantKey in ['q1', 'q2', 'q3', 'q4']"
+          v-for="quadrantKey in ['high', 'medium', 'low']"
           :key="quadrantKey"
           class="quadrant-card"
           :class="[

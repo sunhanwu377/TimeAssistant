@@ -1,5 +1,6 @@
 import json
 
+from app.common.priority import coerce_priority_for_display
 from app.common.time import serialize_datetime
 from app.extensions import db
 from app.models.mixins import TimestampMixin
@@ -93,7 +94,11 @@ class TaskScheduleSuggestion(TimestampMixin, db.Model):
             "proposed_start_at": serialize_datetime(self.proposed_start_at),
             "proposed_due_date": serialize_datetime(self.proposed_due_date),
             "proposed_list_id": self.proposed_list_id,
-            "proposed_priority": self.proposed_priority,
+            "proposed_priority": (
+                coerce_priority_for_display(self.proposed_priority)
+                if self.proposed_priority is not None
+                else None
+            ),
             "proposed_notify_enabled": self.proposed_notify_enabled,
             "reasoning": self.reasoning,
             "model_name": self.model_name,

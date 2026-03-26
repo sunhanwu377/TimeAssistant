@@ -217,7 +217,7 @@ def test_task_search_supports_status_priority_and_time_range(
     assert tasks[0]["title"] == "In range"
 
 
-def test_task_supports_quadrant_priority_strategy(
+def test_task_normalizes_legacy_quadrant_priority_strategy(
         client, auth_headers, default_list):
     create_response = client.post(
         "/api/tasks",
@@ -230,7 +230,7 @@ def test_task_supports_quadrant_priority_strategy(
     )
 
     assert create_response.status_code == 201
-    assert create_response.get_json()["priority"] == "q2"
+    assert create_response.get_json()["priority"] == "high"
 
     search_response = client.get(
         "/api/tasks?priority=q2",
@@ -760,7 +760,7 @@ def test_create_task_from_natural_language_uses_llm_when_enabled(
             "task_payload": {
                 "title": "买菜",
                 "list_id": llm_list_id,
-                "priority": "q3",
+                "priority": "medium",
                 "tags": ["life", "errand"],
                 "start_at": "2026-03-23T18:30:00",
                 "due_date": "2026-03-23T19:00:00",
@@ -768,7 +768,7 @@ def test_create_task_from_natural_language_uses_llm_when_enabled(
             "raw_response": {
                 "title": "买菜",
                 "target_list_name": "生活",
-                "priority": "q3",
+                "priority": "medium",
                 "tags": ["life", "errand"],
             },
             "model_name": "gpt-test",
@@ -784,7 +784,7 @@ def test_create_task_from_natural_language_uses_llm_when_enabled(
     assert response.status_code == 201
     data = response.get_json()
     assert data["task"]["title"] == "买菜"
-    assert data["task"]["priority"] == "q3"
+    assert data["task"]["priority"] == "medium"
     assert data["task"]["list_id"] == llm_list_id
     assert sorted(data["task"]["tags"]) == ["errand", "life"]
     assert data["parsed"]["target_list_name"] == "生活"

@@ -4,6 +4,7 @@ from app.common.time import utc_now
 from app.extensions import db
 from app.models import Task, TaskSource, TaskSourceLink
 from app.services.tasks import ensure_user_tags, next_sort_order
+from app.services.tasks.service import normalize_priority
 from app.services.task_sources import get_task_source_adapter
 
 
@@ -127,7 +128,7 @@ def apply_remote_task_to_local(task_source, task, remote_task):
     task.completed_at = utc_now() if task.status == "completed" else None
     task.start_at = remote_task.get("start_at")
     task.due_date = remote_task.get("due_date")
-    task.priority = remote_task.get("priority") or "q4"
+    task.priority = normalize_priority(remote_task.get("priority") or "medium")
     task.notify_enabled = bool(remote_task.get("notify_enabled"))
     task.notify_offset_minutes = int(remote_task.get("notify_offset_minutes") or 30)
     task.set_tags(tags)

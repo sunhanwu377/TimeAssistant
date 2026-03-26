@@ -1382,19 +1382,15 @@ select:focus {
   box-shadow: inset 0 0 0 1px rgba(75, 107, 251, 0.18);
 }
 
-.quadrant-q1 {
+.quadrant-high {
   background: linear-gradient(180deg, rgba(255, 98, 113, 0.05), #fff 24%);
 }
 
-.quadrant-q2 {
+.quadrant-medium {
   background: linear-gradient(180deg, rgba(255, 183, 58, 0.06), #fff 24%);
 }
 
-.quadrant-q3 {
-  background: linear-gradient(180deg, rgba(90, 120, 255, 0.05), #fff 24%);
-}
-
-.quadrant-q4 {
+.quadrant-low {
   background: linear-gradient(180deg, rgba(44, 198, 145, 0.05), #fff 24%);
 }
 
@@ -3737,6 +3733,10 @@ select:focus {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+.planning-deferred-panel {
+  margin-top: 18px;
 }
 
 .planning-day-column {

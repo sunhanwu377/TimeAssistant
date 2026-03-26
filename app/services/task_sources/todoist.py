@@ -114,13 +114,9 @@ class TodoistAdapter(BaseTaskSourceAdapter):
             body["due_datetime"] = serialize_datetime(task.start_at)
 
         priority_map = {
-            "q1": 4,
             "high": 4,
-            "q2": 3,
             "medium": 3,
-            "q3": 2,
             "low": 1,
-            "q4": 1,
         }
         body["priority"] = priority_map.get(task.priority, 1)
 
@@ -168,15 +164,15 @@ class TodoistAdapter(BaseTaskSourceAdapter):
 
     def _map_priority(self, priority):
         mapping = {
-            4: "q1",
-            3: "q2",
-            2: "q3",
-            1: "q4",
+            4: "high",
+            3: "medium",
+            2: "low",
+            1: "low",
         }
         try:
-            return mapping.get(int(priority), "q4")
+            return mapping.get(int(priority), "low")
         except (TypeError, ValueError):
-            return "q4"
+            return "low"
 
     def _build_headers(self, task_source):
         token = str(task_source.auth_config.get("token") or "").strip()

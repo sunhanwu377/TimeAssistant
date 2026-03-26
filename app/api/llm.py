@@ -208,7 +208,9 @@ def list_schedule_suggestions():
 @jwt_required
 def list_plan_proposals():
     status = request.args.get("status")
-    query = PlanProposal.query.filter_by(user_id=g.current_user.id)
+    query = PlanProposal.query.filter_by(user_id=g.current_user.id).filter(
+        PlanProposal.status != "failed"
+    )
     if status:
         query = query.filter_by(status=status)
     proposals = query.order_by(PlanProposal.created_at.desc()).all()

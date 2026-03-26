@@ -1,6 +1,7 @@
 import json
 from datetime import timedelta
 
+from app.common.priority import coerce_priority_for_display
 from app.common.time import serialize_datetime
 from app.extensions import db
 from app.models.mixins import TimestampMixin
@@ -155,7 +156,7 @@ class Task(TimestampMixin, db.Model):
             "status":
             self.status,
             "priority":
-            self.priority,
+            coerce_priority_for_display(self.priority),
             "start_at":
             serialize_datetime(self.start_at),
             "due_date":

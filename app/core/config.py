@@ -33,6 +33,9 @@ class Config(object):
     PLAN_PROPOSAL_TOKEN_EXPIRES_IN = int(
         os.getenv("PLAN_PROPOSAL_TOKEN_EXPIRES_IN", str(7 * 24 * 3600))
     )
+    LLM_REQUEST_TIMEOUT_SECONDS = int(
+        os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "180")
+    )
     AUTH_EMAIL_HOST = os.getenv("AUTH_EMAIL_HOST", "")
     AUTH_EMAIL_PORT = int(os.getenv("AUTH_EMAIL_PORT", "587"))
     AUTH_EMAIL_USERNAME = os.getenv("AUTH_EMAIL_USERNAME", "")

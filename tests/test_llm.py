@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from app.common.time import parse_iso_datetime
 from app.extensions import db
 from app.models import PlanProposal, Task, TaskScheduleSuggestion, WeeklySummaryReport
@@ -246,7 +248,7 @@ def test_plan_proposal_generate_requires_new_inbox_task_or_rejection(
         "app.services.llm._call_llm",
         lambda *args, **kwargs: {
             "content": (
-                '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-27T09:00:00+08:00","proposed_due_date":"2026-03-27T11:00:00+08:00","target_list_name":"Inbox","proposed_priority":"q2","needs_reminder":true,"reasoning":"集中处理"}]}'
+                '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-27T09:00:00+08:00","proposed_due_date":"2026-03-27T11:00:00+08:00","target_list_name":"Inbox","proposed_priority":"high","needs_reminder":true,"reasoning":"集中处理"}]}'
                 % task_id
             ),
             "usage": {"prompt_tokens": 11, "completion_tokens": 22, "total_tokens": 33},
@@ -311,7 +313,7 @@ def test_reject_plan_proposal_stores_feedback(client, auth_headers, default_list
         "app.services.llm._call_llm",
         lambda *args, **kwargs: {
             "content": (
-                '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-27T13:00:00+08:00","proposed_due_date":"2026-03-27T15:00:00+08:00","target_list_name":"Inbox","proposed_priority":"q2","needs_reminder":false,"reasoning":"下午安排"}]}'
+                '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-27T13:00:00+08:00","proposed_due_date":"2026-03-27T15:00:00+08:00","target_list_name":"Inbox","proposed_priority":"high","needs_reminder":false,"reasoning":"下午安排"}]}'
                 % task_id
             ),
             "usage": {"prompt_tokens": 9, "completion_tokens": 18, "total_tokens": 27},
@@ -351,6 +353,33 @@ def test_reject_plan_proposal_stores_feedback(client, auth_headers, default_list
     payload = reject_response.get_json()
     assert payload["status"] == "rejected"
     assert payload["raw_response"]["rejection_feedback"] == "上午留给深度工作，下午不要超过两小时"
+
+
+def test_plan_proposal_generation_failure_does_not_persist_failed_record(
+    client, auth_headers, default_list, monkeypatch
+):
+    create_llm_config(client, auth_headers)
+
+    client.post(
+        "/api/tasks",
+        json={"title": "Prepare roadmap", "list_id": default_list},
+        headers=auth_headers,
+    )
+
+    monkeypatch.setattr(
+        "app.services.llm._call_llm",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("LLM timed out")),
+    )
+
+    response = client.post(
+        "/api/llm/plan-proposals/generate",
+        json={},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "LLM timed out"
+    assert PlanProposal.query.count() == 0
 
 
 def test_reject_schedule_suggestion(client, auth_headers, default_list, app):
@@ -434,7 +463,7 @@ def test_generate_schedule_ignores_fully_scheduled_tasks_and_keeps_partial_time(
             "app.services.llm._call_llm",
             lambda *args, **kwargs: {
                 "content": (
-                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T14:00:00+08:00","proposed_due_date":"2026-03-26T16:00:00+08:00","target_list_name":"工作","proposed_priority":"q2","needs_reminder":true,"reasoning":"补齐结束时间"}]}'
+                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T14:00:00+08:00","proposed_due_date":"2026-03-26T16:00:00+08:00","target_list_name":"工作","proposed_priority":"medium","needs_reminder":true,"reasoning":"补齐结束时间"}]}'
                     % partial_task.id
                 ),
                 "usage": {"prompt_tokens": 8, "completion_tokens": 12, "total_tokens": 20},
@@ -449,7 +478,7 @@ def test_generate_schedule_ignores_fully_scheduled_tasks_and_keeps_partial_time(
         assert suggestion.proposed_due_date == parse_iso_datetime(
             "2026-03-26T16:00:00+08:00"
         )
-        assert suggestion.proposed_priority == "q2"
+        assert suggestion.proposed_priority == "medium"
         assert suggestion.proposed_list_id == work_list.id
         assert suggestion.proposed_notify_enabled is True
 
@@ -484,7 +513,7 @@ def test_generate_schedule_does_not_move_task_to_inbox(app, user, default_list, 
             "app.services.llm._call_llm",
             lambda *args, **kwargs: {
                 "content": (
-                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T10:00:00+08:00","proposed_due_date":"2026-03-26T12:00:00+08:00","target_list_name":"Inbox","proposed_priority":"q2","needs_reminder":false,"reasoning":"错误地想放回收集箱"}]}'
+                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T10:00:00+08:00","proposed_due_date":"2026-03-26T12:00:00+08:00","target_list_name":"Inbox","proposed_priority":"medium","needs_reminder":false,"reasoning":"错误地想放回收集箱"}]}'
                     % inbox_task.id
                 ),
                 "usage": {"prompt_tokens": 6, "completion_tokens": 10, "total_tokens": 16},
@@ -500,6 +529,7 @@ def test_generate_schedule_does_not_move_task_to_inbox(app, user, default_list, 
 def test_fixed_inbox_task_can_get_ai_list_assignment(app, user, default_list, monkeypatch):
     from app.models import LLMConfig, TaskList, User
     from app.services.llm import generate_three_day_schedule
+    from app.common.time import serialize_datetime, utc_now
 
     with app.app_context():
         llm_config = LLMConfig(
@@ -517,12 +547,14 @@ def test_fixed_inbox_task_can_get_ai_list_assignment(app, user, default_list, mo
         db.session.add(work_list)
         db.session.flush()
 
+        start_at = utc_now() + timedelta(hours=1)
+        due_date = start_at + timedelta(hours=1)
         inbox_fixed_task = Task(
             title="Inbox fixed slot",
             list_id=default_list,
             user_id=user,
-            start_at=parse_iso_datetime("2026-03-26T10:00:00+08:00"),
-            due_date=parse_iso_datetime("2026-03-26T11:00:00+08:00"),
+            start_at=start_at,
+            due_date=due_date,
         )
         db.session.add(inbox_fixed_task)
         db.session.commit()
@@ -531,8 +563,12 @@ def test_fixed_inbox_task_can_get_ai_list_assignment(app, user, default_list, mo
             "app.services.llm._call_llm",
             lambda *args, **kwargs: {
                 "content": (
-                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T10:00:00+08:00","proposed_due_date":"2026-03-26T11:00:00+08:00","target_list_name":"工作","proposed_priority":"q2","needs_reminder":false,"reasoning":"保留固定时间，只调整清单"}]}'
-                    % inbox_fixed_task.id
+                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"%s","proposed_due_date":"%s","target_list_name":"工作","proposed_priority":"medium","needs_reminder":false,"reasoning":"保留固定时间，只调整清单"}]}'
+                    % (
+                        inbox_fixed_task.id,
+                        serialize_datetime(start_at),
+                        serialize_datetime(due_date),
+                    )
                 ),
                 "usage": {"prompt_tokens": 7, "completion_tokens": 11, "total_tokens": 18},
             },
@@ -572,7 +608,7 @@ def test_accept_schedule_suggestion_preserves_existing_start_at(app, user, defau
             proposed_start_at=parse_iso_datetime("2026-03-25T09:00:00+08:00"),
             proposed_due_date=parse_iso_datetime("2026-03-25T15:00:00+08:00"),
             proposed_list_id=life_list.id,
-            proposed_priority="q1",
+            proposed_priority="high",
             reasoning="补齐时间",
             model_name="gpt-test",
         )
@@ -586,7 +622,7 @@ def test_accept_schedule_suggestion_preserves_existing_start_at(app, user, defau
         assert task.start_at == parse_iso_datetime("2026-03-25T13:00:00+08:00")
         assert task.due_date == parse_iso_datetime("2026-03-25T15:00:00+08:00")
         assert task.list_id == life_list.id
-        assert task.priority == "q1"
+        assert task.priority == "high"
 
 
 def test_public_plan_proposal_accept_link(client, app, user, default_list, monkeypatch):
@@ -687,7 +723,7 @@ def test_plan_email_content_uses_metadata_instead_of_raw_reasoning(app, user, de
             title="Write report",
             list_id=task_list.id,
             user_id=user,
-            priority="q2",
+            priority="high",
         )
         db.session.add(task)
         db.session.flush()
@@ -701,7 +737,7 @@ def test_plan_email_content_uses_metadata_instead_of_raw_reasoning(app, user, de
             proposed_start_at=parse_iso_datetime("2026-03-27T09:00:00+08:00"),
             proposed_due_date=parse_iso_datetime("2026-03-27T11:00:00+08:00"),
             proposed_list_id=task_list.id,
-            proposed_priority="q2",
+            proposed_priority="high",
             reasoning="Task scheduled at the beginning of the window with a full workday duration, considering medium priority and typical work hours.",
             model_name="gpt-test",
         )
@@ -713,4 +749,4 @@ def test_plan_email_content_uses_metadata_instead_of_raw_reasoning(app, user, de
         assert "Task scheduled at the beginning of the window" not in plain_text
         assert "Task scheduled at the beginning of the window" not in html_text
         assert "清单：Inbox" in html_text
-        assert "优先级：q2" in html_text
+        assert "优先级：high" in html_text
