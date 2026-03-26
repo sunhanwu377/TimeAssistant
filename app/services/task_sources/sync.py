@@ -119,6 +119,10 @@ def apply_remote_task_to_local(task_source, task, remote_task):
         cleaned = str(tag or "").strip().lower()
         if cleaned:
             tags.append(cleaned)
+    for tag in task_source.sync_config.get("default_tags") or []:
+        cleaned = str(tag or "").strip().lower()
+        if cleaned and cleaned not in tags:
+            tags.append(cleaned)
     if tags:
         ensure_user_tags(task_source.user_id, tags)
 

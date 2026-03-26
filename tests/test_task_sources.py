@@ -27,7 +27,7 @@ def test_list_task_source_providers(client, auth_headers):
     assert response.status_code == 200
     providers = response.get_json()
     provider_names = {item["provider"] for item in providers}
-    assert {"memos", "todoist", "ticktick", "microsoft_todo", "custom_api"} <= provider_names
+    assert {"memos", "todoist", "ticktick", "microsoft_todo", "imap_email", "custom_api"} <= provider_names
 
 
 def test_create_todoist_task_source_uses_default_sync_interval(

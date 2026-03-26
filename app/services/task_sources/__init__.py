@@ -60,6 +60,20 @@ TASK_SOURCE_PROVIDER_DEFINITIONS = {
             "sync_interval_minutes": 5,
         },
     },
+    "imap_email": {
+        "provider": "imap_email",
+        "name": "邮件收件箱",
+        "source_type": "email",
+        "sync_mode": "import_only",
+        "capabilities": ["pull", "import_tasks"],
+        "default_sync_config": {
+            "mailbox": "INBOX",
+            "sync_interval_minutes": 5,
+            "max_messages_per_sync": 50,
+            "unread_only": False,
+            "subject_keywords": [],
+        },
+    },
     "custom_api": {
         "provider": "custom_api",
         "name": "External API",
@@ -71,12 +85,14 @@ TASK_SOURCE_PROVIDER_DEFINITIONS = {
 }
 
 from app.services.task_sources.google_calendar import GoogleCalendarIcsAdapter
+from app.services.task_sources.imap_email import ImapEmailAdapter
 from app.services.task_sources.icloud_calendar import ICloudCalendarIcsAdapter
 from app.services.task_sources.microsoft_todo import MicrosoftTodoAdapter
 from app.services.task_sources.ticktick import TickTickIcsAdapter
 from app.services.task_sources.todoist import TodoistAdapter
 
 _ADAPTERS = {
+    "imap_email": ImapEmailAdapter(),
     "todoist": TodoistAdapter(),
     "ticktick": TickTickIcsAdapter(),
     "google_calendar": GoogleCalendarIcsAdapter(),
