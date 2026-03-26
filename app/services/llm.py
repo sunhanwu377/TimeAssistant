@@ -559,6 +559,13 @@ def get_plan_proposal_generation_state(user):
 
 
 def _get_latest_rejected_proposal_feedback(user_id):
+    proposal_context = _get_latest_rejected_proposal_context(user_id)
+    if proposal_context is None:
+        return None
+    return proposal_context["rejection_feedback"]
+
+
+def _get_latest_rejected_proposal_context(user_id):
     proposal = (
         PlanProposal.query.filter_by(user_id=user_id, status="rejected")
         .order_by(PlanProposal.responded_at.desc(), PlanProposal.id.desc())
@@ -567,7 +574,47 @@ def _get_latest_rejected_proposal_feedback(user_id):
     if proposal is None:
         return None
     feedback = proposal.parsed_raw_response.get("rejection_feedback")
-    return feedback.strip() if isinstance(feedback, str) and feedback.strip() else None
+    if not isinstance(feedback, str) or not feedback.strip():
+        return None
+
+    fixed_task_ids = proposal.parsed_raw_response.get("fixed_task_ids") or []
+    fixed_tasks = []
+    if fixed_task_ids:
+        fixed_tasks = [
+            _build_task_snapshot(task)
+            for task in Task.query.filter(Task.id.in_(fixed_task_ids)).all()
+        ]
+
+    suggestions = sorted(
+        proposal.suggestions,
+        key=lambda item: (
+            item.proposed_start_at or datetime.max,
+            item.proposed_due_date or datetime.max,
+            item.id,
+        ),
+    )
+    return {
+        "proposal_id": proposal.id,
+        "title": proposal.title,
+        "summary": proposal.summary,
+        "window_start_at": serialize_datetime(proposal.window_start_at),
+        "window_end_at": serialize_datetime(proposal.window_end_at),
+        "fixed_tasks": fixed_tasks,
+        "suggestions": [
+            {
+                "task_id": item.task_id,
+                "task_title": item.task.title if item.task else None,
+                "proposed_start_at": serialize_datetime(item.proposed_start_at),
+                "proposed_due_date": serialize_datetime(item.proposed_due_date),
+                "proposed_list_id": item.proposed_list_id,
+                "proposed_priority": item.proposed_priority,
+                "needs_reminder": item.proposed_notify_enabled,
+                "reasoning": item.reasoning,
+            }
+            for item in suggestions
+        ],
+        "rejection_feedback": feedback.strip(),
+    }
 
 
 def generate_weekly_summary(
@@ -840,7 +887,12 @@ def _generate_schedule_suggestions(
     candidate_tasks = _get_candidate_tasks_for_window(user.id)
     schedulable_tasks = candidate_tasks + fixed_inbox_tasks
     learning_context = _build_learning_summary(user)
-    rejection_feedback = _get_latest_rejected_proposal_feedback(user.id)
+    rejected_proposal_context = _get_latest_rejected_proposal_context(user.id)
+    rejection_feedback = (
+        rejected_proposal_context["rejection_feedback"]
+        if rejected_proposal_context is not None
+        else None
+    )
     available_lists = [
         {"id": item.id, "name": item.name}
         for item in TaskList.query.filter_by(user_id=user.id)
@@ -883,6 +935,36 @@ def _generate_schedule_suggestions(
                 "Respect lunch break and the user's work/study preference windows."
             ),
         },
+    ]
+    if rejected_proposal_context is not None:
+        messages.append(
+            {
+                "role": "assistant",
+                "content": json.dumps(
+                    {"previous_rejected_plan": rejected_proposal_context},
+                    ensure_ascii=True,
+                ),
+            }
+        )
+        messages.append(
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {
+                        "feedback_on_previous_plan": rejected_proposal_context[
+                            "rejection_feedback"
+                        ],
+                        "instruction": (
+                            "The previous plan was rejected. Reuse it as context, "
+                            "address the feedback explicitly, and avoid repeating "
+                            "the same mistakes."
+                        ),
+                    },
+                    ensure_ascii=True,
+                ),
+            }
+        )
+    messages.append(
         {
             "role": "user",
             "content": json.dumps(
@@ -910,8 +992,8 @@ def _generate_schedule_suggestions(
                 },
                 ensure_ascii=True,
             ),
-        },
-    ]
+        }
+    )
 
     llm_result = _call_llm(config, messages, expect_json=True)
     raw_content = llm_result["content"]

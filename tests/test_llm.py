@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 
 from app.common.time import parse_iso_datetime
@@ -353,6 +354,97 @@ def test_reject_plan_proposal_stores_feedback(client, auth_headers, default_list
     payload = reject_response.get_json()
     assert payload["status"] == "rejected"
     assert payload["raw_response"]["rejection_feedback"] == "上午留给深度工作，下午不要超过两小时"
+
+
+def test_generate_schedule_uses_previous_rejected_plan_as_multi_turn_context(
+    app, user, default_list, monkeypatch
+):
+    from app.models import LLMConfig, User
+    from app.services.llm import generate_three_day_schedule
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+
+        task = Task(
+            title="Prepare roadmap",
+            list_id=default_list,
+            user_id=user,
+        )
+        db.session.add(task)
+        db.session.flush()
+
+        proposal = PlanProposal(
+            user_id=user,
+            proposal_type="plan_window_batch",
+            status="rejected",
+            delivery_kind="manual",
+            window_start_at=parse_iso_datetime("2026-03-27T00:00:00+08:00"),
+            window_end_at=parse_iso_datetime("2026-03-29T23:59:59+08:00"),
+            title="三日工作规划",
+            summary="上一轮预案摘要",
+            model_name="gpt-test",
+            responded_at=parse_iso_datetime("2026-03-26T18:00:00+08:00"),
+        )
+        proposal.set_raw_response(
+            {
+                "fixed_task_ids": [],
+                "rejection_feedback": "上午不要排会，下午任务块不要超过两小时",
+            }
+        )
+        db.session.add(proposal)
+        db.session.flush()
+
+        suggestion = TaskScheduleSuggestion(
+            user_id=user,
+            proposal_id=proposal.id,
+            task_id=task.id,
+            suggestion_type="plan_window",
+            status="rejected",
+            proposed_start_at=parse_iso_datetime("2026-03-27T13:00:00+08:00"),
+            proposed_due_date=parse_iso_datetime("2026-03-27T16:00:00+08:00"),
+            proposed_priority="high",
+            proposed_notify_enabled=False,
+            reasoning="上一轮安排在下午",
+            model_name="gpt-test",
+        )
+        suggestion.set_raw_response({})
+        db.session.add(suggestion)
+        db.session.commit()
+
+        captured = {}
+
+        def fake_call_llm(config, messages, expect_json=False):
+            captured["messages"] = messages
+            return {
+                "content": '{"suggestions":[]}',
+                "usage": {"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12},
+            }
+
+        monkeypatch.setattr("app.services.llm._call_llm", fake_call_llm)
+
+        generate_three_day_schedule(db.session.get(User, user))
+
+        assert len(captured["messages"]) == 4
+        assert captured["messages"][1]["role"] == "assistant"
+        assert captured["messages"][2]["role"] == "user"
+
+        previous_plan_payload = json.loads(captured["messages"][1]["content"])
+        feedback_payload = json.loads(captured["messages"][2]["content"])
+        current_payload = json.loads(captured["messages"][3]["content"])
+
+        assert previous_plan_payload["previous_rejected_plan"]["proposal_id"] == proposal.id
+        assert previous_plan_payload["previous_rejected_plan"]["suggestions"][0]["task_title"] == "Prepare roadmap"
+        assert feedback_payload["feedback_on_previous_plan"] == "上午不要排会，下午任务块不要超过两小时"
+        assert current_payload["rejection_feedback"] == "上午不要排会，下午任务块不要超过两小时"
 
 
 def test_plan_proposal_generation_failure_does_not_persist_failed_record(

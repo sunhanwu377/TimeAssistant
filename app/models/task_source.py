@@ -85,7 +85,7 @@ class TaskSource(TimestampMixin, db.Model):
     def to_dict(self, webhook_url=None):
         masked_auth_config = {}
         for key, value in self.auth_config.items():
-            if key in {"token", "secret", "api_key"} and value:
+            if key in {"token", "secret", "api_key", "password", "access_token"} and value:
                 masked_auth_config[key] = "***" + str(value)[-4:]
             else:
                 masked_auth_config[key] = value

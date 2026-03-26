@@ -159,6 +159,26 @@ const microsoftTodoForm = reactive({
   last_error: '',
 })
 
+const imapEmailForm = reactive({
+  id: null,
+  name: '邮件收件箱',
+  enabled: false,
+  list_id: '',
+  host: '',
+  port: 993,
+  username: '',
+  password: '',
+  password_masked: '',
+  mailbox: 'INBOX',
+  sync_interval_minutes: 5,
+  max_messages_per_sync: 50,
+  unread_only: false,
+  subject_keywords_text: '',
+  default_tags_text: '',
+  last_synced_at: '',
+  last_error: '',
+})
+
 const memosForm = reactive({
   id: null,
   name: 'Memos',
@@ -242,6 +262,13 @@ const sourceMeta = {
     tone: 'todo',
     description: '通过 Microsoft Graph 与 Microsoft To Do 任务清单双向同步任务状态、时间和提醒。',
   },
+  imap_email: {
+    provider: 'imap_email',
+    title: '邮件收件箱',
+    caption: 'IMAP 单向同步',
+    tone: 'todo',
+    description: '通过 IMAP 只读拉取收件箱邮件，并把邮件转换成任务。不会删除邮件，也不会影响其他客户端查看。',
+  },
   memos: {
     provider: 'memos',
     title: 'Memos',
@@ -262,6 +289,7 @@ const sectionMeta = computed(() => {
         '滴答清单通过公开订阅地址单向导入任务。',
         'Google Calendar 通过 ICS 订阅地址单向导入日程。',
         'iCloud Calendar 通过日历订阅地址单向导入日程。',
+        '邮件收件箱通过 IMAP 只读导入邮件，不改已读状态也不删除原邮件。',
         'Memos 保持 Webhook 单向导入。',
         '任务页面会显示任务来源，便于区分外部任务与本地任务。',
       ],
@@ -331,7 +359,7 @@ const configuredNotifyProviderCount = computed(() => {
 })
 const selectedSectionLabel = computed(() => sections.find((item) => item.id === activeSection.value)?.label || '设置')
 const taskSourceCards = computed(() => {
-  return ['todoist', 'microsoft_todo', 'ticktick', 'google_calendar', 'icloud_calendar', 'memos'].map((provider) => {
+  return ['todoist', 'microsoft_todo', 'ticktick', 'google_calendar', 'icloud_calendar', 'imap_email', 'memos'].map((provider) => {
     const existing = taskSources.value.find((item) => item.provider === provider) || null
     const meta = sourceMeta[provider]
     return {
@@ -486,6 +514,25 @@ function hydrateTaskSourceForms() {
   microsoftTodoForm.default_tags_text = normalizeTagsText(microsoftTodo?.sync_config?.default_tags)
   microsoftTodoForm.last_synced_at = microsoftTodo?.last_synced_at || ''
   microsoftTodoForm.last_error = microsoftTodo?.last_error || ''
+
+  const imapEmail = taskSources.value.find((item) => item.provider === 'imap_email') || null
+  imapEmailForm.id = imapEmail?.id || null
+  imapEmailForm.name = imapEmail?.name || '邮件收件箱'
+  imapEmailForm.enabled = Boolean(imapEmail?.enabled)
+  imapEmailForm.list_id = imapEmail?.list_id ? String(imapEmail.list_id) : (props.lists[0] ? String(props.lists[0].id) : '')
+  imapEmailForm.host = imapEmail?.auth_config?.host || imapEmail?.config?.host || ''
+  imapEmailForm.port = Number(imapEmail?.auth_config?.port || imapEmail?.config?.port || 993)
+  imapEmailForm.username = imapEmail?.auth_config?.username || imapEmail?.config?.username || ''
+  imapEmailForm.password = ''
+  imapEmailForm.password_masked = imapEmail?.auth_config?.password || imapEmail?.config?.password || ''
+  imapEmailForm.mailbox = imapEmail?.sync_config?.mailbox || 'INBOX'
+  imapEmailForm.sync_interval_minutes = Number(imapEmail?.sync_config?.sync_interval_minutes || 5)
+  imapEmailForm.max_messages_per_sync = Number(imapEmail?.sync_config?.max_messages_per_sync || 50)
+  imapEmailForm.unread_only = Boolean(imapEmail?.sync_config?.unread_only)
+  imapEmailForm.subject_keywords_text = normalizeTagsText(imapEmail?.sync_config?.subject_keywords)
+  imapEmailForm.default_tags_text = normalizeTagsText(imapEmail?.sync_config?.default_tags)
+  imapEmailForm.last_synced_at = imapEmail?.last_synced_at || ''
+  imapEmailForm.last_error = imapEmail?.last_error || ''
 
   const memos = taskSources.value.find((item) => item.provider === 'memos') || null
   memosForm.id = memos?.id || null
@@ -679,6 +726,7 @@ async function saveTaskSource(provider) {
     ticktick: ticktickForm,
     google_calendar: googleCalendarForm,
     icloud_calendar: iCloudCalendarForm,
+    imap_email: imapEmailForm,
     memos: memosForm,
   }
   const form = formByProvider[provider]
@@ -753,6 +801,31 @@ async function saveTaskSource(provider) {
       lookback_days: Number(iCloudCalendarForm.lookback_days ?? 7),
       default_tags: tags,
     }
+  } else if (provider === 'imap_email') {
+    const tags = imapEmailForm.default_tags_text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+    const keywords = imapEmailForm.subject_keywords_text
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+    payload.sync_config = {
+      mailbox: imapEmailForm.mailbox.trim() || 'INBOX',
+      sync_interval_minutes: Number(imapEmailForm.sync_interval_minutes || 5),
+      max_messages_per_sync: Number(imapEmailForm.max_messages_per_sync || 50),
+      unread_only: Boolean(imapEmailForm.unread_only),
+      subject_keywords: keywords,
+      default_tags: tags,
+    }
+    payload.auth_config = {
+      host: imapEmailForm.host.trim(),
+      port: Number(imapEmailForm.port || 993),
+      username: imapEmailForm.username.trim(),
+    }
+    if (imapEmailForm.password) {
+      payload.auth_config.password = imapEmailForm.password
+    }
   } else {
     const tags = memosForm.default_tags_text
       .split(',')
@@ -801,6 +874,7 @@ async function syncTaskSource(provider) {
     ticktick: ticktickForm,
     google_calendar: googleCalendarForm,
     icloud_calendar: iCloudCalendarForm,
+    imap_email: imapEmailForm,
     memos: memosForm,
   }
   const form = formByProvider[provider]
@@ -1550,6 +1624,110 @@ function getNextSyncTime(form) {
             <label class="settings-field full readonly-field">
               <span>最近错误</span>
               <input :value="iCloudCalendarForm.last_error || '无'" type="text" readonly />
+            </label>
+          </div>
+        </section>
+
+        <section v-else-if="activeSourceProvider === 'imap_email'" class="settings-panel source-editor-panel">
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-panel-label">邮件收件箱</p>
+              <h2>IMAP 邮件任务源</h2>
+            </div>
+            <div class="settings-inline-row">
+              <button
+                type="button"
+                class="ghost-button compact"
+                :disabled="syncingSourceId === imapEmailForm.id || !imapEmailForm.id"
+                @click="syncTaskSource('imap_email')"
+              >
+                {{ syncingSourceId === imapEmailForm.id ? '同步中...' : '立即同步' }}
+              </button>
+              <button type="button" class="primary-button compact" :disabled="saving" @click="saveTaskSource('imap_email')">保存任务源</button>
+            </div>
+          </div>
+
+          <div class="settings-feature-grid">
+            <label class="settings-toggle-card full">
+              <div>
+                <strong>启用邮件收件箱导入</strong>
+                <p>通过 IMAP 只读扫描邮箱，将邮件转换为任务，不删除邮件，也不会影响其他客户端查看。</p>
+              </div>
+              <input v-model="imapEmailForm.enabled" type="checkbox" />
+            </label>
+            <label class="settings-field">
+              <span>显示名称</span>
+              <input v-model="imapEmailForm.name" type="text" placeholder="例如：Support Inbox" />
+            </label>
+            <label class="settings-field">
+              <span>接收清单</span>
+              <select v-model="imapEmailForm.list_id">
+                <option value="">请选择清单</option>
+                <option v-for="list in lists" :key="list.id" :value="String(list.id)">{{ list.name }}</option>
+              </select>
+            </label>
+            <label class="settings-field">
+              <span>IMAP Host</span>
+              <input v-model="imapEmailForm.host" type="text" placeholder="例如：imap.gmail.com" />
+            </label>
+            <label class="settings-field">
+              <span>端口</span>
+              <input v-model="imapEmailForm.port" type="number" min="1" step="1" placeholder="默认 993" />
+            </label>
+            <label class="settings-field">
+              <span>用户名</span>
+              <input v-model="imapEmailForm.username" type="text" placeholder="通常为邮箱地址" />
+            </label>
+            <label class="settings-field">
+              <span>密码</span>
+              <input
+                v-model="imapEmailForm.password"
+                type="password"
+                :placeholder="imapEmailForm.password_masked || '输入 IMAP 授权码或密码'"
+              />
+            </label>
+            <label class="settings-field">
+              <span>邮箱文件夹</span>
+              <input v-model="imapEmailForm.mailbox" type="text" placeholder="默认 INBOX" />
+            </label>
+            <label class="settings-field">
+              <span>自动同步间隔</span>
+              <input v-model="imapEmailForm.sync_interval_minutes" type="number" min="1" step="1" placeholder="默认 5 分钟" />
+            </label>
+            <label class="settings-field">
+              <span>单次最多拉取</span>
+              <input v-model="imapEmailForm.max_messages_per_sync" type="number" min="1" step="1" placeholder="默认 50 封" />
+            </label>
+            <label class="settings-field full">
+              <span>主题关键字</span>
+              <input
+                v-model="imapEmailForm.subject_keywords_text"
+                type="text"
+                placeholder="多个关键字用逗号分隔，仅主题包含关键字时导入"
+              />
+            </label>
+            <label class="settings-field">
+              <span>默认标签</span>
+              <input v-model="imapEmailForm.default_tags_text" type="text" placeholder="多个标签用逗号分隔" />
+            </label>
+            <label class="settings-toggle-card full">
+              <div>
+                <strong>仅导入未读邮件</strong>
+                <p>开启后只扫描未读邮件；关闭时会按 UID 增量扫描所有新邮件。</p>
+              </div>
+              <input v-model="imapEmailForm.unread_only" type="checkbox" />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近同步时间</span>
+              <input :value="imapEmailForm.last_synced_at || '尚未同步'" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>下次预计同步时间</span>
+              <input :value="getNextSyncTime(imapEmailForm)" type="text" readonly />
+            </label>
+            <label class="settings-field full readonly-field">
+              <span>最近错误</span>
+              <input :value="imapEmailForm.last_error || '无'" type="text" readonly />
             </label>
           </div>
         </section>
