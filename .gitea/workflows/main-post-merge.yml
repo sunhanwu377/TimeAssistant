@@ -51,30 +51,57 @@ jobs:
           export PYTHON_BASE_IMAGE="${PYTHON_BASE_IMAGE:-docker.m.daocloud.io/library/python:3.10-slim}"
           export PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
           export PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-pypi.tuna.tsinghua.edu.cn}"
-          docker run --rm \
-            -v "$PWD:/workspace" \
-            -w /workspace \
-            "${PYTHON_BASE_IMAGE}" \
-            sh -lc "pip install --no-cache-dir -i \"${PIP_INDEX_URL}\" --trusted-host \"${PIP_TRUSTED_HOST}\" -r requirements.txt && PYTHONPATH=. pytest -q"
+          docker build \
+            --build-arg PYTHON_BASE_IMAGE="${PYTHON_BASE_IMAGE}" \
+            --build-arg PIP_INDEX_URL="${PIP_INDEX_URL}" \
+            --build-arg PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST}" \
+            -f - . <<'EOF'
+          ARG PYTHON_BASE_IMAGE
+          FROM ${PYTHON_BASE_IMAGE}
+          WORKDIR /workspace
+          ARG PIP_INDEX_URL
+          ARG PIP_TRUSTED_HOST
+          COPY requirements.txt ./
+          RUN pip install --no-cache-dir -i "${PIP_INDEX_URL}" --trusted-host "${PIP_TRUSTED_HOST}" -r requirements.txt
+          COPY . .
+          ENV PYTHONPATH=/workspace
+          RUN pytest -q
+          EOF
 
       - name: Run frontend tests
         run: |
           set -eu
           export FRONTEND_BASE_IMAGE="${FRONTEND_BASE_IMAGE:-docker.m.daocloud.io/library/node:20-alpine}"
           export NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
-          docker run --rm \
-            -v "$PWD:/workspace" \
-            -w /workspace/frontend \
-            "${FRONTEND_BASE_IMAGE}" \
-            sh -lc "npm config set registry \"${NPM_REGISTRY}\" && npm ci && npm run test"
+          docker build \
+            --build-arg FRONTEND_BASE_IMAGE="${FRONTEND_BASE_IMAGE}" \
+            --build-arg NPM_REGISTRY="${NPM_REGISTRY}" \
+            -f - . <<'EOF'
+          ARG FRONTEND_BASE_IMAGE
+          FROM ${FRONTEND_BASE_IMAGE}
+          WORKDIR /workspace/frontend
+          ARG NPM_REGISTRY
+          COPY frontend/package.json frontend/package-lock.json ./
+          RUN npm config set registry "${NPM_REGISTRY}" && npm ci
+          COPY frontend/ ./
+          RUN npm run test
+          EOF
 
       - name: Run frontend build
         run: |
           set -eu
           export FRONTEND_BASE_IMAGE="${FRONTEND_BASE_IMAGE:-docker.m.daocloud.io/library/node:20-alpine}"
           export NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
-          docker run --rm \
-            -v "$PWD:/workspace" \
-            -w /workspace/frontend \
-            "${FRONTEND_BASE_IMAGE}" \
-            sh -lc "npm config set registry \"${NPM_REGISTRY}\" && npm ci && npm run build"
+          docker build \
+            --build-arg FRONTEND_BASE_IMAGE="${FRONTEND_BASE_IMAGE}" \
+            --build-arg NPM_REGISTRY="${NPM_REGISTRY}" \
+            -f - . <<'EOF'
+          ARG FRONTEND_BASE_IMAGE
+          FROM ${FRONTEND_BASE_IMAGE}
+          WORKDIR /workspace/frontend
+          ARG NPM_REGISTRY
+          COPY frontend/package.json frontend/package-lock.json ./
+          RUN npm config set registry "${NPM_REGISTRY}" && npm ci
+          COPY frontend/ ./
+          RUN npm run build
+          EOF
