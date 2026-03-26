@@ -8,6 +8,7 @@ import {
   addMinutesToDateTime,
   buildWallClockDate,
   formatWallClockDate,
+  formatWallClockRange,
   getDayOffset,
   getTaskRangeForDay,
   parseDateParts,
@@ -565,6 +566,13 @@ function formatDateTimeShort(dateText) {
     return formatDate(dateText)
   }
   return `${parts.month}/${parts.day} ${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
+}
+
+function getTaskTimeRangeLabel(task) {
+  if (!task) {
+    return ''
+  }
+  return formatWallClockRange(task.start_at, task.due_date)
 }
 
 function toDateTimeLocal(dateText) {
@@ -3209,8 +3217,8 @@ onBeforeUnmount(() => {
                         <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
                           🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
                         </span>
-                        <span v-if="task.due_date" class="meta-badge">
-                          📅 {{ formatDate(task.due_date) }}
+                        <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
+                          🕒 {{ getTaskTimeRangeLabel(task) }}
                         </span>
                         <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                         <div
@@ -3319,8 +3327,8 @@ onBeforeUnmount(() => {
                     <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
                       🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
                     </span>
-                    <span v-if="task.due_date" class="meta-badge">
-                      📅 {{ formatDate(task.due_date) }}
+                    <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
+                      🕒 {{ getTaskTimeRangeLabel(task) }}
                     </span>
                     <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                     <div

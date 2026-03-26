@@ -46,6 +46,42 @@ export function formatWallClockDate(date, withTime = true) {
   return `${year}-${month}-${day}T${hour}:${minute}:${second}`
 }
 
+export function formatWallClockDateShort(value, options = {}) {
+  const parts = parseDateParts(value)
+  if (!parts) {
+    return String(value || '')
+  }
+  const withDate = options.withDate !== false
+  const dateLabel = `${parts.month}/${parts.day}`
+  const timeLabel = `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
+  return withDate ? `${dateLabel} ${timeLabel}` : timeLabel
+}
+
+export function formatWallClockRange(startValue, endValue, options = {}) {
+  const startParts = parseDateParts(startValue)
+  const endParts = parseDateParts(endValue)
+  if (startParts && endParts) {
+    const sameDay = (
+      startParts.year === endParts.year
+      && startParts.month === endParts.month
+      && startParts.day === endParts.day
+    )
+    if (sameDay) {
+      return `${formatWallClockDateShort(startValue)} - ${formatWallClockDateShort(endValue, { withDate: false })}`
+    }
+  }
+  if (startParts && endParts) {
+    return `${formatWallClockDateShort(startValue)} - ${formatWallClockDateShort(endValue)}`
+  }
+  if (startParts) {
+    return `开始 ${formatWallClockDateShort(startValue)}`
+  }
+  if (endParts) {
+    return `截止 ${formatWallClockDateShort(endValue)}`
+  }
+  return ''
+}
+
 export function addDaysToDateTime(dateText, offsetDays) {
   if (!dateText) {
     return null
