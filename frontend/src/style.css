@@ -3969,7 +3969,7 @@ select:focus {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 250, 255, 0.96) 100%);
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .planning-day-head {
@@ -3990,10 +3990,17 @@ select:focus {
 }
 
 .planning-task-card {
+  position: relative;
   border-radius: 16px;
   padding: 12px;
   background: #f8fbff;
   border: 1px solid rgba(214, 222, 235, 0.78);
+  z-index: 0;
+}
+
+.planning-task-card:hover,
+.planning-task-card:focus-within {
+  z-index: 4;
 }
 
 .planning-task-card.fixed {
@@ -4017,6 +4024,35 @@ select:focus {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.planning-explanation-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.planning-explain-button {
+  border: 1px solid rgba(137, 157, 191, 0.9);
+  background: rgba(248, 250, 254, 0.98);
+  color: #4a5d7e;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.planning-explain-button:hover {
+  background: #eef3fb;
+}
+
+.planning-explain-button.active {
+  background: #eaf1ff;
+  border-color: rgba(94, 121, 193, 0.95);
+  color: #324a78;
 }
 
 .planning-task-topline strong {
@@ -4052,6 +4088,35 @@ select:focus {
 .planning-task-badge.status.pending {
   background: rgba(141, 92, 246, 0.12);
   color: #7347d8;
+}
+
+.planning-explanation-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: min(280px, 52vw);
+  border: 1px solid rgba(206, 218, 237, 0.9);
+  border-radius: 14px;
+  background: rgba(252, 253, 255, 0.985);
+  padding: 11px 13px;
+  color: #54647c;
+  font-size: 12px;
+  line-height: 1.65;
+  box-shadow: 0 16px 34px rgba(40, 63, 111, 0.16);
+}
+
+.planning-explanation-popover::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: 8px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-top: 1px solid rgba(206, 218, 237, 0.9);
+  border-left: 1px solid rgba(206, 218, 237, 0.9);
+  transform: rotate(45deg);
 }
 
 .planning-task-badge.status.accepted {

@@ -912,6 +912,60 @@ def _normalize_proposed_priority(task, raw_priority):
         return task.priority
 
 
+def _build_fallback_suggestion_reasoning(task, proposed_start_at, proposed_due_date):
+    clauses = []
+    if task.due_date is not None:
+        clauses.append(
+            "优先靠近截止时间 {0}".format(
+                serialize_datetime(task.due_date) or "-"
+            )
+        )
+    if task.priority:
+        clauses.append(
+            "任务优先级为 {0}".format(
+                coerce_priority_for_display(task.priority)
+            )
+        )
+    clauses.append(
+        "安排在 {0} - {1}，更符合当前可用时间窗口".format(
+            serialize_datetime(proposed_start_at) or "-",
+            serialize_datetime(proposed_due_date) or "-",
+        )
+    )
+    if task.estimated_duration_minutes:
+        clauses.append(
+            "预计耗时 {0} 分钟，适合集中处理".format(
+                task.estimated_duration_minutes
+            )
+        )
+    return "；".join(clauses[:3])
+
+
+def _build_fallback_deferred_reason(task):
+    clauses = []
+    if task.due_date is not None:
+        clauses.append(
+            "当前窗口内没有找到更合适且不冲突的时间块，但仍需关注截止时间 {0}".format(
+                serialize_datetime(task.due_date) or "-"
+            )
+        )
+    else:
+        clauses.append("当前窗口优先安排了更紧急或约束更强的任务")
+    if task.priority:
+        clauses.append(
+            "该任务优先级为 {0}".format(
+                coerce_priority_for_display(task.priority)
+            )
+        )
+    if task.estimated_duration_minutes:
+        clauses.append(
+            "预计耗时 {0} 分钟，建议放到后续周期再安排".format(
+                task.estimated_duration_minutes
+            )
+        )
+    return "；".join(clauses[:3])
+
+
 def _generate_schedule_suggestions(
     user,
     window_start_at,
@@ -955,7 +1009,10 @@ def _generate_schedule_suggestions(
             "fixed_tasks": fixed_tasks,
             "fixed_inbox_tasks": fixed_inbox_tasks,
             "suggestions": [],
-            "raw_content": json.dumps({"suggestions": []}, ensure_ascii=True),
+            "raw_content": json.dumps(
+                {"suggestions": [], "deferred_tasks": []},
+                ensure_ascii=True,
+            ),
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
             "deferred_tasks": [],
             "window_capacity": window_capacity,
@@ -967,9 +1024,11 @@ def _generate_schedule_suggestions(
             "role": "system",
             "content": (
                 "You are a scheduling assistant. Return strict JSON with a "
-                "`suggestions` array. Each item must include `task_id`, "
+                "`suggestions` array and a `deferred_tasks` array. "
+                "Each suggestion item must include `task_id`, "
                 "`proposed_start_at`, `proposed_due_date`, `target_list_name`, "
                 "`proposed_priority`, `needs_reminder`, and `reasoning`. "
+                "Each deferred task item must include `task_id` and `reasoning`. "
                 "Only schedule tasks into the requested time window. "
                 "It is allowed to leave some non-urgent or lower-priority tasks "
                 "unscheduled for a later cycle when the window is tight. "
@@ -984,7 +1043,12 @@ def _generate_schedule_suggestions(
                 "Never schedule tasks into Inbox/收集箱. "
                 "Prefer focused blocks of 60-180 minutes. "
                 "Do not assign a task to the entire day unless absolutely necessary. "
-                "Respect lunch break and the user's work/study preference windows."
+                "Respect lunch break and the user's work/study preference windows. "
+                "Write reasoning in concise Chinese. "
+                "Each reasoning must cite at least 2 concrete factors chosen from "
+                "deadline pressure, task priority, user work/study preference, "
+                "historical habit/learning context, and current capacity limits. "
+                "Avoid generic filler."
             ),
         },
     ]
@@ -1054,6 +1118,7 @@ def _generate_schedule_suggestions(
     parsed = json.loads(raw_content)
     usage = _extract_token_usage(llm_result)
     suggestions = []
+    deferred_reason_by_task_id = {}
 
     accepted_task_ids = set()
     for item in parsed.get("suggestions", []):
@@ -1096,7 +1161,14 @@ def _generate_schedule_suggestions(
             proposed_list_id=proposed_list_id,
             proposed_priority=proposed_priority,
             proposed_notify_enabled=bool(item.get("needs_reminder")),
-            reasoning=item.get("reasoning"),
+            reasoning=(
+                str(item.get("reasoning") or "").strip()
+                or _build_fallback_suggestion_reasoning(
+                    task,
+                    final_start_at,
+                    final_due_date,
+                )
+            ),
             model_name=config.model_name,
         )
         suggestion.set_raw_response(item)
@@ -1105,8 +1177,22 @@ def _generate_schedule_suggestions(
         suggestions.append(suggestion.to_dict())
         accepted_task_ids.add(task.id)
 
+    for item in parsed.get("deferred_tasks", []):
+        task_id = item.get("task_id")
+        if not isinstance(task_id, int):
+            continue
+        reasoning = str(item.get("reasoning") or "").strip()
+        if reasoning:
+            deferred_reason_by_task_id[task_id] = reasoning
+
     deferred_tasks = [
-        _build_candidate_task_snapshot(task)
+        {
+            **_build_candidate_task_snapshot(task),
+            "reasoning": (
+                deferred_reason_by_task_id.get(task.id)
+                or _build_fallback_deferred_reason(task)
+            ),
+        }
         for task in schedulable_tasks
         if task.id not in accepted_task_ids
     ]
@@ -1676,6 +1762,7 @@ def create_three_day_plan_proposal(
             "suggestion_count": len(result["suggestions"]),
             "deferred_task_ids": [task["id"] for task in result["deferred_tasks"]],
             "deferred_task_count": len(result["deferred_tasks"]),
+            "deferred_tasks": result["deferred_tasks"],
             "llm_raw_content": result["raw_content"],
             "generation_reason": generation_state["reason"],
             "has_new_inbox_tasks": generation_state["has_new_inbox_tasks"],

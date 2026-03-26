@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AppRail from './AppRail.vue'
 import AppMobileTopbar from './AppMobileTopbar.vue'
 import {
@@ -36,6 +36,7 @@ const message = ref('')
 const error = ref('')
 const weeklySummaryMeta = ref(null)
 const dailyCapacity = ref(null)
+const openExplanationKey = ref('')
 const planGenerationState = ref({
   can_generate: true,
   reason: '',
@@ -217,9 +218,18 @@ const selectedProposal = computed(() => {
 })
 
 const deferredTasks = computed(() => {
-  const taskIds = selectedProposal.value?.raw_response?.deferred_task_ids || []
-  return taskIds
-    .map((taskId) => resolveTask(taskId))
+  const items = selectedProposal.value?.raw_response?.deferred_tasks || []
+  return items
+    .map((item) => {
+      const task = resolveTask(item?.id || item?.task_id)
+      if (!task) {
+        return null
+      }
+      return {
+        ...task,
+        reasoning: String(item?.reasoning || ''),
+      }
+    })
     .filter((task) => Boolean(task))
 })
 
@@ -298,6 +308,24 @@ function resolveListName(listId) {
   return props.lists.find((item) => String(item.id) === String(listId))?.name || '-'
 }
 
+function toggleExplanation(key) {
+  openExplanationKey.value = openExplanationKey.value === key ? '' : key
+}
+
+function isExplanationOpen(key) {
+  return openExplanationKey.value === key
+}
+
+function closeExplanationOnOutsideClick(event) {
+  if (!(event.target instanceof Element)) {
+    return
+  }
+  if (event.target.closest('.planning-explanation-wrap')) {
+    return
+  }
+  openExplanationKey.value = ''
+}
+
 const proposalAgenda = computed(() => {
   if (!selectedProposal.value) {
     return {}
@@ -339,6 +367,7 @@ const proposalAgenda = computed(() => {
       status: selectedProposal.value.status === 'pending' ? '待确认' : selectedProposal.value.status === 'accepted' ? '已接受' : '已拒绝',
       source_kind: 'ai',
       needs_reminder: Boolean(suggestion.proposed_notify_enabled),
+      reasoning: suggestion.reasoning || suggestion.raw_response?.reasoning || '',
     })
   }
   for (const key of Object.keys(agenda)) {
@@ -552,6 +581,7 @@ watch(activeView, (value) => {
 })
 
 watch(selectedProposalId, (value) => {
+  openExplanationKey.value = ''
   emit('proposal-change', value || '')
 })
 
@@ -560,12 +590,17 @@ watch(selectedWeeklyReportId, (value) => {
 })
 
 onMounted(() => {
+  document.addEventListener('pointerdown', closeExplanationOnOutsideClick)
   loadProposals()
   loadPlanGenerationState()
   loadUserPreferences()
   loadDailyCapacity()
   loadWeeklySummary()
   loadWeeklyReports()
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', closeExplanationOnOutsideClick)
 })
 </script>
 
@@ -768,6 +803,23 @@ onMounted(() => {
                       <div class="planning-task-chip-row">
                         <span :class="['planning-task-badge', item.source_kind]">{{ item.source_kind === 'fixed' ? '固定任务' : 'AI 规划' }}</span>
                         <span
+                          v-if="item.source_kind === 'ai' && item.reasoning"
+                          class="planning-explanation-wrap"
+                        >
+                          <button
+                            type="button"
+                            class="planning-explain-button"
+                            :class="{ active: isExplanationOpen(item.id) }"
+                            @click.stop="toggleExplanation(item.id)"
+                          >?</button>
+                          <div
+                            v-if="isExplanationOpen(item.id)"
+                            class="planning-explanation-popover"
+                          >
+                            {{ item.reasoning }}
+                          </div>
+                        </span>
+                        <span
                           v-if="item.source_kind !== 'fixed'"
                           :class="['planning-task-badge', 'status', item.status === '待确认' ? 'pending' : item.status === '已接受' ? 'accepted' : item.status === '已拒绝' ? 'rejected' : 'fixed']"
                         >
@@ -796,7 +848,26 @@ onMounted(() => {
               </div>
               <div class="planning-proposal-list">
                 <article v-for="task in deferredTasks" :key="task.id" class="planning-proposal-card">
-                  <strong>{{ task.title }}</strong>
+                  <div class="planning-task-topline">
+                    <strong>{{ task.title }}</strong>
+                    <span
+                      v-if="task.reasoning"
+                      class="planning-explanation-wrap"
+                    >
+                      <button
+                        type="button"
+                        class="planning-explain-button"
+                        :class="{ active: isExplanationOpen(`deferred-${task.id}`) }"
+                        @click.stop="toggleExplanation(`deferred-${task.id}`)"
+                      >?</button>
+                      <div
+                        v-if="isExplanationOpen(`deferred-${task.id}`)"
+                        class="planning-explanation-popover"
+                      >
+                        {{ task.reasoning }}
+                      </div>
+                    </span>
+                  </div>
                   <span>{{ task.description || '当前窗口未安排，留待后续周期处理' }}</span>
                   <small v-if="formatEstimatedDuration(task.estimated_duration_minutes)">{{ formatEstimatedDuration(task.estimated_duration_minutes) }}</small>
                   <small>{{ task.priority || 'medium' }}</small>
