@@ -312,11 +312,22 @@ def apply_task_payload(user_id, task, payload, partial=True):
     if "due_date" in payload:
         if payload["due_date"] in (None, ""):
             task.due_date = None
+            task.due_date_inferred = False
         else:
             try:
                 task.due_date = parse_iso_datetime(payload["due_date"])
             except ValueError:
                 return "Invalid due_date format, use ISO 8601"
+    if "start_at" in payload and payload["start_at"] in (None, ""):
+        task.start_at_inferred = False
+    if (
+        "start_at" in payload
+        and payload["start_at"] not in (None, "")
+        and "due_date" in payload
+        and payload["due_date"] not in (None, "")
+    ):
+        task.start_at_inferred = False
+        task.due_date_inferred = False
     if "reminder_at" in payload:
         if payload["reminder_at"] in (None, ""):
             task.reminder_at = None

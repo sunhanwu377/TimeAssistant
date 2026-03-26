@@ -34,12 +34,26 @@ def resolve_schedule_triplet(
 
 def sync_task_schedule_fields(task):
     """Apply the resolved schedule back to a task-like object."""
+    original_start = getattr(task, "start_at", None)
+    original_due = getattr(task, "due_date", None)
     start_at, due_date, estimated_duration_minutes = resolve_schedule_triplet(
-        start_at=getattr(task, "start_at", None),
-        due_date=getattr(task, "due_date", None),
+        start_at=original_start,
+        due_date=original_due,
         estimated_duration_minutes=getattr(task, "estimated_duration_minutes", None),
     )
     changed = False
+    start_at_inferred = getattr(task, "start_at_inferred", False)
+    due_date_inferred = getattr(task, "due_date_inferred", False)
+    if original_start is None and start_at is not None and original_due is not None:
+        start_at_inferred = True
+        due_date_inferred = False
+    elif original_due is None and due_date is not None and original_start is not None:
+        due_date_inferred = True
+        start_at_inferred = False
+    elif start_at is None:
+        start_at_inferred = False
+    elif due_date is None:
+        due_date_inferred = False
     if getattr(task, "start_at", None) != start_at:
         task.start_at = start_at
         changed = True
@@ -48,6 +62,12 @@ def sync_task_schedule_fields(task):
         changed = True
     if getattr(task, "estimated_duration_minutes", None) != estimated_duration_minutes:
         task.estimated_duration_minutes = estimated_duration_minutes
+        changed = True
+    if getattr(task, "start_at_inferred", False) != start_at_inferred:
+        task.start_at_inferred = start_at_inferred
+        changed = True
+    if getattr(task, "due_date_inferred", False) != due_date_inferred:
+        task.due_date_inferred = due_date_inferred
         changed = True
     return changed
 

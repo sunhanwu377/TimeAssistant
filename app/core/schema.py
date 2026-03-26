@@ -83,6 +83,14 @@ def ensure_compatible_schema():
         )
     if "start_at" not in columns:
         ddl_statements.append("ALTER TABLE tasks ADD COLUMN start_at DATETIME")
+    if "start_at_inferred" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN start_at_inferred BOOLEAN NOT NULL DEFAULT 0"
+        )
+    if "due_date_inferred" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN due_date_inferred BOOLEAN NOT NULL DEFAULT 0"
+        )
     if "estimated_duration_minutes" not in columns:
         ddl_statements.append(
             "ALTER TABLE tasks ADD COLUMN estimated_duration_minutes INTEGER NOT NULL DEFAULT 30"
@@ -184,6 +192,11 @@ def ensure_compatible_schema():
     db.session.execute(text(
         "UPDATE tasks "
         "SET estimated_duration_minutes = COALESCE(estimated_duration_minutes, 30)"
+    ))
+    db.session.execute(text(
+        "UPDATE tasks "
+        "SET start_at_inferred = COALESCE(start_at_inferred, 0), "
+        "due_date_inferred = COALESCE(due_date_inferred, 0)"
     ))
     db.session.commit()
 

@@ -23,6 +23,8 @@ class Task(TimestampMixin, db.Model):
         nullable=False,
         default=30,
     )
+    start_at_inferred = db.Column(db.Boolean, nullable=False, default=False)
+    due_date_inferred = db.Column(db.Boolean, nullable=False, default=False)
     start_at = db.Column(db.DateTime, nullable=True, index=True)
     due_date = db.Column(db.DateTime, nullable=True, index=True)
     reminder_at = db.Column(db.DateTime, nullable=True, index=True)
@@ -136,16 +138,7 @@ class Task(TimestampMixin, db.Model):
             return self.start_at
         if self.start_at is None:
             return self.due_date
-        interval_seconds = max(
-            0,
-            int((self.due_date - self.start_at).total_seconds()),
-        )
-        estimated_seconds = max(
-            0,
-            int((self.estimated_duration_minutes or 0) * 60),
-        )
-        # If due_date is only the inferred end of a duration block, remind from start_at.
-        if estimated_seconds and interval_seconds == estimated_seconds:
+        if self.due_date_inferred and not self.start_at_inferred:
             return self.start_at
         return self.due_date
 
@@ -200,6 +193,10 @@ class Task(TimestampMixin, db.Model):
             coerce_priority_for_display(self.priority),
             "estimated_duration_minutes":
             self.estimated_duration_minutes,
+            "start_at_inferred":
+            self.start_at_inferred,
+            "due_date_inferred":
+            self.due_date_inferred,
             "start_at":
             serialize_datetime(self.start_at),
             "due_date":
