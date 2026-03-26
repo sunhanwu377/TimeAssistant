@@ -35,7 +35,11 @@ jobs:
       - name: Verify release tag matches app version
         run: |
           set -eu
-          RELEASE_TAG="$(git describe --tags --exact-match)"
+          RELEASE_TAG="${GITEA_REF_NAME:-}"
+          if [ -z "${RELEASE_TAG}" ]; then
+            echo "missing GITEA_REF_NAME for tag push"
+            exit 1
+          fi
           APP_VERSION="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' app/core/version.py)"
           if [ -z "${APP_VERSION}" ]; then
             echo "failed to read app version from app/core/version.py"
@@ -89,7 +93,7 @@ jobs:
         run: |
           set -eu
           STATUS="${{ job.status }}"
-          RELEASE_TAG="$(git describe --tags --exact-match 2>/dev/null || echo unknown)"
+          RELEASE_TAG="${GITEA_REF_NAME:-unknown}"
           if [ "${STATUS}" = "success" ]; then
             TITLE="TimeAssistant 发布成功"
             BODY="版本 ${RELEASE_TAG} 已完成构建与部署"

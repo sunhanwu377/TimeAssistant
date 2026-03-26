@@ -125,11 +125,29 @@ class Task(TimestampMixin, db.Model):
         if self.reminder_at:
             return self.reminder_at
 
-        reference_time = self.due_date or self.start_at
+        reference_time = self._get_notify_reference_time()
         if not reference_time or not self.notify_enabled:
             return None
 
         return reference_time - timedelta(minutes=self.notify_offset_minutes)
+
+    def _get_notify_reference_time(self):
+        if self.due_date is None:
+            return self.start_at
+        if self.start_at is None:
+            return self.due_date
+        interval_seconds = max(
+            0,
+            int((self.due_date - self.start_at).total_seconds()),
+        )
+        estimated_seconds = max(
+            0,
+            int((self.estimated_duration_minutes or 0) * 60),
+        )
+        # If due_date is only the inferred end of a duration block, remind from start_at.
+        if estimated_seconds and interval_seconds == estimated_seconds:
+            return self.start_at
+        return self.due_date
 
     def build_source_payload(self):
         kind = self.source_kind or "manual"

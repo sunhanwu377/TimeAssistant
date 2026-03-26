@@ -270,6 +270,28 @@ def test_notify_offset_prefers_due_date_over_start_at(
     assert data["notify_at"].startswith("2026-03-30T17:30:00")
 
 
+def test_notify_offset_uses_start_at_when_due_date_is_inferred_from_duration(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Focus session",
+            "list_id": default_list,
+            "start_at": "2026-03-30T09:00:00",
+            "estimated_duration_minutes": 30,
+            "notify_enabled": True,
+            "notify_offset_minutes": 15,
+            "notify_channels": ["bark"],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["due_date"].startswith("2026-03-30T09:30:00")
+    assert data["notify_at"].startswith("2026-03-30T08:45:00")
+
+
 def test_list_tasks_supports_keyword_search(client, auth_headers,
                                             default_list):
     client.post(
