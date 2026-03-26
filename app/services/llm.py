@@ -14,10 +14,12 @@ from itsdangerous import BadSignature, BadTimeSignature, URLSafeTimedSerializer
 from app.common.priority import coerce_priority_for_display
 from app.common.time import (
     get_app_timezone,
+    get_app_timezone_name,
     local_date,
     local_now,
     parse_iso_datetime,
     serialize_datetime,
+    serialize_local_datetime,
     to_local_datetime,
     to_utc_naive,
     utc_now,
@@ -867,6 +869,9 @@ def _generate_schedule_suggestions(
                 "Only schedule tasks into the requested time window. "
                 "It is allowed to leave some non-urgent or lower-priority tasks "
                 "unscheduled for a later cycle when the window is tight. "
+                "Use the provided current_system_timezone/current_system_time as the "
+                "authoritative timezone context. Return proposed timestamps aligned "
+                "with that timezone instead of assuming UTC+8 by default. "
                 "Do not modify tasks that already have both start_at and due_date. "
                 "If a task already has start_at or due_date, preserve the existing "
                 "value and infer only the missing side. "
@@ -884,6 +889,8 @@ def _generate_schedule_suggestions(
                 {
                     "window_start_at": serialize_datetime(window_start_at),
                     "window_end_at": serialize_datetime(window_end_at),
+                    "current_system_time": serialize_local_datetime(local_now()),
+                    "current_system_timezone": get_app_timezone_name(),
                     "existing_fixed_tasks": [
                         _build_task_snapshot(task) for task in fixed_tasks
                     ],

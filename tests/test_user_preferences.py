@@ -46,6 +46,7 @@ def test_generate_three_day_schedule_includes_user_preferences(
     auth_headers,
     monkeypatch,
 ):
+    app.config["APP_TIMEZONE"] = "+1"
     client.put(
         "/api/user-preferences",
         json={
@@ -96,7 +97,7 @@ def test_generate_three_day_schedule_includes_user_preferences(
             captured["messages"] = messages
             return {
                 "content": (
-                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T20:00:00+08:00","proposed_due_date":"2026-03-26T21:30:00+08:00","reasoning":"根据学习时段安排"}]}'
+                    '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-26T20:00:00+01:00","proposed_due_date":"2026-03-26T21:30:00+01:00","reasoning":"根据学习时段安排"}]}'
                     % task.id
                 ),
                 "usage": {"prompt_tokens": 6, "completion_tokens": 8, "total_tokens": 14},
@@ -109,5 +110,7 @@ def test_generate_three_day_schedule_includes_user_preferences(
         assert user_payload["user_preference"]["preference"]["weekday_work_morning_start"] == "08:30"
         assert user_payload["user_preference"]["preference"]["planning_horizon_days"] == 5
         assert user_payload["user_preference"]["preference"]["planning_notes"] == "午休尽量不排会。"
+        assert user_payload["current_system_timezone"] == "+1"
+        assert user_payload["current_system_time"].endswith("+01:00")
         assert "learning_context" in user_payload
         assert "recent_tasks" in user_payload["learning_context"]

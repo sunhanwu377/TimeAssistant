@@ -2,6 +2,12 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import AppRail from './AppRail.vue'
 import AppMobileTopbar from './AppMobileTopbar.vue'
+import {
+  buildWallClockDate,
+  formatWallClockDateShort,
+  formatWallClockRange,
+  parseDateParts,
+} from '../utils/calendarDateTime.js'
 import { renderMarkdown } from '../utils/markdown.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
@@ -65,19 +71,7 @@ async function request(path, options = {}) {
 }
 
 function formatDateTimeShort(dateText) {
-  if (!dateText) {
-    return ''
-  }
-  const date = new Date(dateText)
-  if (Number.isNaN(date.getTime())) {
-    return dateText
-  }
-  return date.toLocaleString('zh-CN', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return formatWallClockDateShort(dateText)
 }
 
 function formatTokenText(item) {
@@ -99,9 +93,9 @@ function getPlanningHorizonLabel(days) {
 }
 
 function getProposalDayCount(proposal) {
-  const start = new Date(proposal?.window_start_at)
-  const end = new Date(proposal?.window_end_at)
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+  const start = buildWallClockDate(parseDateParts(proposal?.window_start_at))
+  const end = buildWallClockDate(parseDateParts(proposal?.window_end_at))
+  if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
     return Number(planningHorizonDays.value || 3)
   }
   const diff = Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000))
@@ -196,21 +190,21 @@ const proposalDays = computed(() => {
   if (!selectedProposal.value) {
     return []
   }
-  const start = new Date(selectedProposal.value.window_start_at)
-  if (Number.isNaN(start.getTime())) {
+  const start = buildWallClockDate(parseDateParts(selectedProposal.value.window_start_at))
+  if (!start || Number.isNaN(start.getTime())) {
     return []
   }
   return Array.from({ length: getProposalDayCount(selectedProposal.value) }, (_, offset) => {
     const date = new Date(start)
-    date.setDate(start.getDate() + offset)
+    date.setUTCDate(start.getUTCDate() + offset)
     const key = [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, '0'),
-      String(date.getDate()).padStart(2, '0'),
+      date.getUTCFullYear(),
+      String(date.getUTCMonth() + 1).padStart(2, '0'),
+      String(date.getUTCDate()).padStart(2, '0'),
     ].join('-')
     return {
       key,
-      label: date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric', weekday: 'short' }),
+      label: `${date.getUTCMonth() + 1}/${date.getUTCDate()} 周${['日', '一', '二', '三', '四', '五', '六'][date.getUTCDay()]}`,
     }
   })
 })
@@ -550,7 +544,7 @@ onMounted(() => {
               >
                 <strong>{{ proposal.title }}</strong>
                 <span>{{ proposal.status }}</span>
-                <small>{{ formatDateTimeShort(proposal.window_start_at) }} - {{ formatDateTimeShort(proposal.window_end_at) }}</small>
+                <small>{{ formatWallClockRange(proposal.window_start_at, proposal.window_end_at) }}</small>
                 <small>{{ formatTokenText(proposal) }}</small>
                 <small
                   v-if="proposal.raw_response?.rejection_feedback"
@@ -615,7 +609,7 @@ onMounted(() => {
                         </span>
                       </div>
                     </div>
-                    <p>{{ formatDateTimeShort(item.start_at) }} - {{ formatDateTimeShort(item.due_date) }}</p>
+                    <p>{{ formatWallClockRange(item.start_at, item.due_date) }}</p>
                     <div class="planning-task-meta-row">
                       <span class="planning-meta-chip list">{{ item.list_name }}</span>
                       <span :class="['planning-meta-chip', 'priority', String(item.priority || 'medium').toLowerCase()]">{{ item.priority || 'medium' }}</span>
