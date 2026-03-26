@@ -38,8 +38,8 @@
 | ID | 任务 | 类型 | 状态 | 文档 |
 | --- | --- | --- | --- | --- |
 | P0-01 | 任务预计时长字段与基础交互 | 竞争力特性 | 已完成 | [P0-01](./p0/p0-01-estimated-duration.md) |
-| P0-02 | 今日容量与过载提示 | 竞争力特性 | 未完成 | [P0-02](./p0/p0-02-daily-capacity.md) |
-| P0-03 | AI 规划解释卡片 | 竞争力特性 | 未完成 | [P0-03](./p0/p0-03-ai-explanations.md) |
+| P0-02 | 今日容量与过载提示 | 竞争力特性 | 已完成 | [P0-02](./p0/p0-02-daily-capacity.md) |
+| P0-03 | AI 规划解释卡片 | 竞争力特性 | 已完成 | [P0-03](./p0/p0-03-ai-explanations.md) |
 | P0-04 | 延期率、计划命中率与周报增强 | 竞争力特性 | 未完成 | [P0-04](./p0/p0-04-planning-quality-metrics.md) |
 | P0-05 | 快速捕获入口 | 竞争力特性 | 未完成 | [P0-05](./p0/p0-05-quick-capture.md) |
 | P0-06 | Planning 服务拆分 | 架构演进 | 未完成 | [P0-06](./p0/p0-06-planning-service-split.md) |
