@@ -97,19 +97,13 @@ jobs:
             TITLE="TimeAssistant 发布失败"
             BODY="版本 ${RELEASE_TAG} 构建或部署失败，请尽快处理"
           fi
-          ENCODED_TITLE="$(python3 - "${TITLE}" <<'PY'
-import sys
-from urllib.parse import quote
-print(quote(sys.argv[1]))
-PY
-)"
-          ENCODED_BODY="$(python3 - "${BODY}" <<'PY'
-import sys
-from urllib.parse import quote
-print(quote(sys.argv[1]))
-PY
-)"
-          if ! curl --fail --silent --show-error \
-            "${BARK_URL}?title=${ENCODED_TITLE}&body=${ENCODED_BODY}&group=TimeAssistant&level=critical&volume=10&isArchive=1"; then
+          if ! curl --fail --silent --show-error --get \
+            --data-urlencode "title=${TITLE}" \
+            --data-urlencode "body=${BODY}" \
+            --data-urlencode "group=TimeAssistant" \
+            --data-urlencode "level=critical" \
+            --data-urlencode "volume=10" \
+            --data-urlencode "isArchive=1" \
+            "${BARK_URL}"; then
             echo "warning: bark notification failed"
           fi
