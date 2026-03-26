@@ -9,6 +9,7 @@ services:
     environment:
       SECRET_KEY: ${SECRET_KEY}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-86400}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: sqlite:////app/instance/time_assistant.db
       TZ: ${TZ:-Asia/Shanghai}
       APP_TIMEZONE: ${APP_TIMEZONE:-+8}

@@ -1,5 +1,11 @@
 import re
 
+from app.common.priority import (
+    PRIORITY_SORT_WEIGHTS,
+    VALID_PRIORITIES,
+    get_priority_error_message as get_common_priority_error_message,
+    normalize_priority_value,
+)
 from app.common.time import parse_iso_datetime, utc_now
 from sqlalchemy import case
 
@@ -14,32 +20,10 @@ from app.services.tasks.statuses import TASK_STATUSES, derive_task_status
 
 
 VALID_STATUSES = TASK_STATUSES
-VALID_PRIORITIES = (
-    "q1",
-    "q2",
-    "q3",
-    "q4",
-    "high",
-    "medium",
-    "low",
-)
 PRIORITY_LABELS = {
-    "q1": "important_urgent",
-    "q2": "important_not_urgent",
-    "q3": "not_important_urgent",
-    "q4": "not_important_not_urgent",
-    "high": "legacy_high",
-    "medium": "legacy_medium",
-    "low": "legacy_low",
-}
-PRIORITY_SORT_WEIGHTS = {
-    "q1": 7,
-    "high": 6,
-    "q2": 5,
-    "medium": 4,
-    "q3": 3,
-    "low": 2,
-    "q4": 1,
+    "high": "high",
+    "medium": "medium",
+    "low": "low",
 }
 
 INLINE_TAG_PATTERN = re.compile(r"#([^\s#]+)")
@@ -47,22 +31,12 @@ INLINE_TAG_PATTERN = re.compile(r"#([^\s#]+)")
 
 def get_priority_error_message():
     """Return one shared validation message for supported priorities."""
-    return (
-        "Priority must be one of: q1, q2, q3, q4, high, medium, low"
-    )
+    return get_common_priority_error_message()
 
 
 def normalize_priority(value):
     """Normalize priority text while keeping legacy values compatible."""
-    if value is None:
-        return None
-    if not isinstance(value, str):
-        raise ValueError(get_priority_error_message())
-
-    normalized = value.strip().lower()
-    if normalized not in VALID_PRIORITIES:
-        raise ValueError(get_priority_error_message())
-    return normalized
+    return normalize_priority_value(value)
 
 
 def build_priority_ordering(column):

@@ -2,7 +2,7 @@ import re
 
 from app.common.time import utc_now
 from app.extensions import db
-from app.models import Task, WebhookTaskLink
+from app.models import Task, TaskSourceLink
 from app.services.tasks import ensure_user_tags, next_sort_order
 from app.services.webhooks.base import BaseWebhookHandler
 
@@ -16,16 +16,43 @@ class MemosWebhookHandler(BaseWebhookHandler):
     """
     provider = "memos"
     supported_events = ("memo.created", "memo.updated", "memo.deleted")
-    todo_pattern = re.compile(r"^\+\s\[( |x|X)\]\s+(.+?)\s*$")
+    todo_pattern = re.compile(r"^[+-]\s\[( |x|X)\]\s+(.+?)\s*$")
 
-    def handle_event(self, webhook_config, event, data, payload):
+    def validate_payload(self, payload):
+        if not isinstance(payload, dict):
+            raise ValueError("Webhook payload must be a JSON object")
+
+        event = payload.get("event") or payload.get("activityType")
+        if isinstance(event, str) and event.startswith("memos."):
+            event = event[len("memos."):]
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            memo = payload.get("memo")
+            if isinstance(memo, dict):
+                data = dict(memo)
+                if data.get("id") in (None, ""):
+                    if data.get("uid") not in (None, ""):
+                        data["id"] = str(data["uid"])
+                    elif data.get("name"):
+                        data["id"] = str(data["name"])
+
+        if not event:
+            raise ValueError("Webhook payload missing event")
+        if event not in self.supported_events:
+            raise ValueError("Unsupported event: {0}".format(event))
+        if not isinstance(data, dict):
+            raise ValueError("Webhook payload missing data")
+
+        return event, data
+
+    def handle_event(self, task_source, event, data, payload):
         """Route one Memos event to create, update or delete sync."""
         external_id = data.get("id")
         if external_id in (None, ""):
             raise ValueError("Webhook payload missing memo id")
 
         external_id = str(external_id)
-        links = self._get_links(webhook_config.id, external_id)
+        links = self._get_links(task_source.id, external_id)
 
         if event == "memo.deleted":
             return self._delete_tasks(links, event, external_id)
@@ -40,16 +67,16 @@ class MemosWebhookHandler(BaseWebhookHandler):
                 "tasks": [],
             }
 
-        return self._sync_tasks(webhook_config, links, event, payload,
+        return self._sync_tasks(task_source, links, event, payload,
                                 external_id, todo_items)
 
-    def _sync_tasks(self, webhook_config, links, event, payload, external_id,
+    def _sync_tasks(self, task_source, links, event, payload, external_id,
                     todo_items):
         # One memo can contain multiple checklist rows, so keep a stable
         # "memo_id:line_index" link for each row.
         """Upsert one internal task per parsed checklist row."""
-        tags = self._build_tags(webhook_config)
-        ensure_user_tags(webhook_config.user_id, tags)
+        tags = self._build_tags(task_source)
+        ensure_user_tags(task_source.user_id, tags)
 
         existing_links = {link.external_id: link for link in links}
         affected_tasks = []
@@ -63,10 +90,17 @@ class MemosWebhookHandler(BaseWebhookHandler):
                 task = Task(
                     title=item["title"],
                     description=item["title"],
-                    user_id=webhook_config.user_id,
-                    list_id=webhook_config.list_id,
-                    sort_order=next_sort_order(webhook_config.user_id,
-                                               webhook_config.list_id),
+                    user_id=task_source.user_id,
+                    list_id=task_source.list_id,
+                    sort_order=next_sort_order(task_source.user_id,
+                                               task_source.list_id),
+                    source_kind=task_source.source_type,
+                    source_provider=task_source.provider,
+                    source_label=task_source.name,
+                    source_external_id=item_external_id,
+                    source_sync_mode=task_source.sync_mode,
+                    source_task_source_id=task_source.id,
+                    created_via="task_source",
                 )
                 db.session.add(task)
                 db.session.flush()
@@ -76,19 +110,28 @@ class MemosWebhookHandler(BaseWebhookHandler):
             task.status = "completed" if item["completed"] else "pending"
             task.completed_at = utc_now() if item["completed"] else None
             task.set_tags(tags)
+            task.source_kind = task_source.source_type
+            task.source_provider = task_source.provider
+            task.source_label = task_source.name
+            task.source_external_id = item_external_id
+            task.source_sync_mode = task_source.sync_mode
+            task.source_task_source_id = task_source.id
+            task.created_via = "task_source"
 
             if link is None:
-                link = WebhookTaskLink(
-                    webhook_config_id=webhook_config.id,
-                    provider=self.provider,
+                link = TaskSourceLink(
+                    task_source_id=task_source.id,
                     resource_type="memo_todo",
                     external_id=item_external_id,
+                    external_parent_id=external_id,
                     task_id=task.id,
                 )
                 db.session.add(link)
 
             link.task_id = task.id
             link.last_event = event
+            link.last_sync_direction = "pull"
+            link.last_pulled_at = utc_now()
             link.set_payload(payload)
             affected_tasks.append(task.to_dict())
 
@@ -127,20 +170,20 @@ class MemosWebhookHandler(BaseWebhookHandler):
             "external_id": external_id,
         }
 
-    def _get_links(self, webhook_config_id, external_id):
+    def _get_links(self, task_source_id, external_id):
         """Load all row-level task links previously created from one memo."""
         prefix = "{0}:".format(external_id)
-        return (WebhookTaskLink.query.filter_by(
-            webhook_config_id=webhook_config_id,
-            provider=self.provider,
+        return (TaskSourceLink.query.filter_by(
+            task_source_id=task_source_id,
             resource_type="memo_todo",
-        ).filter(WebhookTaskLink.external_id.like(prefix + "%")).order_by(
-            WebhookTaskLink.external_id.asc()).all())
+        ).filter(TaskSourceLink.external_id.like(prefix + "%")).order_by(
+            TaskSourceLink.external_id.asc()).all())
 
     def _extract_todo_items(self, content):
         """Extract checklist rows from memo content.
 
-        Only `+ [ ] title` and `+ [x] title` rows are considered actionable.
+        Only `+ [ ] title`, `+ [x] title`, `- [ ] title` and `- [x] title`
+        rows are considered actionable.
         Plain memo text is ignored by design.
         """
         items = []
@@ -155,9 +198,9 @@ class MemosWebhookHandler(BaseWebhookHandler):
             })
         return items
 
-    def _build_tags(self, webhook_config):
+    def _build_tags(self, task_source):
         """Compose provider default tags plus configured integration tags."""
-        default_tags = webhook_config.config.get("default_tags") or []
+        default_tags = task_source.sync_config.get("default_tags") or []
         normalized_tags = ["memos"]
         seen = {"memos"}
         for tag in default_tags:

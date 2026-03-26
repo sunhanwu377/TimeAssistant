@@ -27,6 +27,9 @@ def test_create_task(client, auth_headers, default_list):
     assert data["auto_complete_on_overdue"] is False
     assert data["tags"] == ["work", "important"]
     assert data["reminder_at"].startswith("2026-03-29T20:00:00")
+    assert data["source"]["provider"] == "timeassistant"
+    assert data["source"]["label"] == "TimeAssistant"
+    assert data["created_via"] == "manual"
 
     tag_response = client.get("/api/tags", headers=auth_headers)
     assert tag_response.status_code == 200
@@ -83,6 +86,43 @@ def test_create_task_supports_recurrence_fields(
     assert data["recurrence_interval"] == 1
     assert data["recurrence_days"] == [0, 2, 4]
     assert data["recurrence_end_at"].startswith("2026-04-30T23:59:59")
+
+
+def test_create_external_task_requires_source(client, auth_headers, default_list):
+    response = client.post(
+        "/api/external/tasks",
+        json={
+            "title": "External task",
+            "list_id": default_list,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["message"] == "source is required"
+
+
+def test_create_external_task_persists_source(client, auth_headers, default_list):
+    response = client.post(
+        "/api/external/tasks",
+        json={
+            "title": "External task",
+            "list_id": default_list,
+            "source": {
+                "provider": "custom_api",
+                "label": "My Integration",
+                "external_id": "ext-123",
+            },
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["source"]["provider"] == "custom_api"
+    assert data["source"]["label"] == "My Integration"
+    assert data["source"]["external_id"] == "ext-123"
+    assert data["created_via"] == "api"
 
 
 def test_notify_offset_prefers_due_date_over_start_at(
@@ -177,7 +217,7 @@ def test_task_search_supports_status_priority_and_time_range(
     assert tasks[0]["title"] == "In range"
 
 
-def test_task_supports_quadrant_priority_strategy(
+def test_task_normalizes_legacy_quadrant_priority_strategy(
         client, auth_headers, default_list):
     create_response = client.post(
         "/api/tasks",
@@ -190,7 +230,7 @@ def test_task_supports_quadrant_priority_strategy(
     )
 
     assert create_response.status_code == 201
-    assert create_response.get_json()["priority"] == "q2"
+    assert create_response.get_json()["priority"] == "high"
 
     search_response = client.get(
         "/api/tasks?priority=q2",
@@ -691,6 +731,63 @@ def test_create_task_from_natural_language(client, auth_headers, default_list,
     assert data["task"]["start_at"].startswith("2026-03-22T15:00:00")
     assert data["task"]["due_date"].startswith("2026-03-22T15:00:00")
     assert data["task"]["notify_at"].startswith("2026-03-22T14:30:00")
+
+
+def test_create_task_from_natural_language_uses_llm_when_enabled(
+        client, auth_headers, default_list, app, monkeypatch):
+    from app.models import LLMConfig, TaskList
+    from app.extensions import db
+
+    with app.app_context():
+        task_list = TaskList(name="生活", description="", user_id=1)
+        db.session.add(task_list)
+        config = LLMConfig(
+            user_id=1,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        config.set_config({})
+        db.session.add(config)
+        db.session.commit()
+        llm_list_id = task_list.id
+
+    monkeypatch.setattr(
+        "app.api.tasks.parse_natural_language_task_with_llm",
+        lambda user, text, fallback_list_id=None: {
+            "task_payload": {
+                "title": "买菜",
+                "list_id": llm_list_id,
+                "priority": "medium",
+                "tags": ["life", "errand"],
+                "start_at": "2026-03-23T18:30:00",
+                "due_date": "2026-03-23T19:00:00",
+            },
+            "raw_response": {
+                "title": "买菜",
+                "target_list_name": "生活",
+                "priority": "medium",
+                "tags": ["life", "errand"],
+            },
+            "model_name": "gpt-test",
+        },
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language",
+        json={"text": "今晚下班后去买菜"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["task"]["title"] == "买菜"
+    assert data["task"]["priority"] == "medium"
+    assert data["task"]["list_id"] == llm_list_id
+    assert sorted(data["task"]["tags"]) == ["errand", "life"]
+    assert data["parsed"]["target_list_name"] == "生活"
 
 
 def test_create_task_from_natural_language_extracts_inline_tags(

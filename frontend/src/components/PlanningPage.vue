@@ -1,0 +1,732 @@
+<script setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import AppRail from './AppRail.vue'
+import AppMobileTopbar from './AppMobileTopbar.vue'
+import { renderMarkdown } from '../utils/markdown.js'
+
+const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
+const props = defineProps({
+  user: { type: Object, default: null },
+  token: { type: String, default: '' },
+  allTasks: { type: Array, default: () => [] },
+  lists: { type: Array, default: () => [] },
+  initialProposalId: { type: [String, Number, null], default: null },
+  initialView: { type: String, default: 'plans' },
+  initialWeeklyReportId: { type: [String, Number, null], default: null },
+})
+
+const emit = defineEmits(['back', 'open-settings', 'logout', 'view-change', 'proposal-change', 'weekly-report-change'])
+
+const loading = ref(false)
+const actionLoading = ref(false)
+const proposals = ref([])
+const weeklyReports = ref([])
+const selectedProposalId = ref(props.initialProposalId ? String(props.initialProposalId) : '')
+const selectedWeeklyReportId = ref(props.initialWeeklyReportId ? String(props.initialWeeklyReportId) : '')
+const activeView = ref(props.initialView === 'weekly' ? 'weekly' : 'plans')
+const planningHorizonDays = ref(3)
+const message = ref('')
+const error = ref('')
+const weeklySummaryMeta = ref(null)
+const planGenerationState = ref({
+  can_generate: true,
+  reason: '',
+  has_new_inbox_tasks: false,
+  latest_proposal: null,
+})
+const rejectModalOpen = ref(false)
+const rejectFeedback = ref('')
+
+function setMessage(text) {
+  message.value = text
+  error.value = ''
+}
+
+function setError(text) {
+  error.value = text
+  message.value = ''
+}
+
+async function request(path, options = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  }
+  if (props.token) {
+    headers.Authorization = `Bearer ${props.token}`
+  }
+  const response = await fetch(`${apiBase}${path}`, { ...options, headers })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(data.message || 'Request failed')
+  }
+  return data
+}
+
+function formatDateTimeShort(dateText) {
+  if (!dateText) {
+    return ''
+  }
+  const date = new Date(dateText)
+  if (Number.isNaN(date.getTime())) {
+    return dateText
+  }
+  return date.toLocaleString('zh-CN', {
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function formatTokenText(item) {
+  const total = Number(item?.total_tokens || 0)
+  const prompt = Number(item?.prompt_tokens || 0)
+  const completion = Number(item?.completion_tokens || 0)
+  if (!total && !prompt && !completion) {
+    return 'Token: -'
+  }
+  return `Token: ${total}（输入 ${prompt} / 输出 ${completion}）`
+}
+
+function getPlanningHorizonLabel(days) {
+  const normalized = Number(days || 3)
+  if (normalized === 1) return '一日'
+  if (normalized === 3) return '三日'
+  if (normalized === 5) return '五日'
+  return `${normalized}日`
+}
+
+function getProposalDayCount(proposal) {
+  const start = new Date(proposal?.window_start_at)
+  const end = new Date(proposal?.window_end_at)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return Number(planningHorizonDays.value || 3)
+  }
+  const diff = Math.round((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000))
+  return Math.max(1, diff + 1)
+}
+
+const currentPlanningLabel = computed(() => getPlanningHorizonLabel(planningHorizonDays.value))
+
+function toDateKey(dateText) {
+  if (!dateText) {
+    return ''
+  }
+  return String(dateText).slice(0, 10)
+}
+
+const weeklyReportRange = computed(() => {
+  const now = new Date()
+  const day = now.getDay()
+  const diff = day === 0 ? -6 : 1 - day
+  const start = new Date(now)
+  start.setDate(now.getDate() + diff)
+  start.setHours(0, 0, 0, 0)
+  const end = new Date(start)
+  end.setDate(start.getDate() + 6)
+  end.setHours(23, 59, 59, 0)
+  const format = (value) => {
+    return [
+      value.getFullYear(),
+      String(value.getMonth() + 1).padStart(2, '0'),
+      String(value.getDate()).padStart(2, '0'),
+    ].join('-') + `T${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}:${String(value.getSeconds()).padStart(2, '0')}`
+  }
+  return { start_at: format(start), end_at: format(end) }
+})
+
+const selectedProposal = computed(() => {
+  return proposals.value.find((item) => String(item.id) === String(selectedProposalId.value)) || proposals.value[0] || null
+})
+
+const deferredTasks = computed(() => {
+  const taskIds = selectedProposal.value?.raw_response?.deferred_task_ids || []
+  return taskIds
+    .map((taskId) => resolveTask(taskId))
+    .filter((task) => Boolean(task))
+})
+
+const selectedWeeklyReport = computed(() => {
+  return weeklyReports.value.find((item) => String(item.id) === String(selectedWeeklyReportId.value))
+    || weeklySummaryMeta.value
+    || weeklyReports.value[0]
+    || null
+})
+
+const planSummaryStats = computed(() => {
+  const totalTokens = proposals.value.reduce((sum, item) => sum + Number(item?.total_tokens || 0), 0)
+  const pendingCount = proposals.value.filter((item) => item.status === 'pending').length
+  const rejectedCount = proposals.value.filter((item) => item.status === 'rejected').length
+  const latestStatus = String(planGenerationState.value.latest_proposal?.status || '').toLowerCase()
+  let statusLabel = '可生成新预案'
+  let statusHint = planGenerationState.value.reason || '等待新的收集箱变化'
+  if (latestStatus === 'pending') {
+    statusLabel = '待接受'
+    statusHint = `当前有待确认的${currentPlanningLabel.value}规划预案`
+  } else if (latestStatus === 'accepted') {
+    statusLabel = '已接受'
+    statusHint = '最近一份预案已经确认并生效'
+  } else if (latestStatus === 'rejected') {
+    statusLabel = '已拒绝'
+    statusHint = '可以结合反馈重新生成下一份预案'
+  }
+  if (planGenerationState.value.can_generate && latestStatus !== 'accepted') {
+    statusLabel = latestStatus === 'rejected' ? '待重新生成' : '可生成新预案'
+  }
+  return [
+    { label: '历史预案', value: String(proposals.value.length), hint: pendingCount ? `${pendingCount} 份待确认` : '暂无待确认预案' },
+    { label: '累计 Token', value: String(totalTokens || 0), hint: rejectedCount ? `${rejectedCount} 份已拒绝` : '历史反馈已累计' },
+    { label: '当前状态', value: statusLabel, hint: statusHint },
+  ]
+})
+
+const weeklySummaryStats = computed(() => {
+  const totalTokens = weeklyReports.value.reduce((sum, item) => sum + Number(item?.total_tokens || 0), 0)
+  const currentWeekStatus = weeklySummaryMeta.value?.id ? '已生成' : '未生成'
+  return [
+    { label: '历史周报', value: String(weeklyReports.value.length), hint: weeklyReports.value.length ? '可直接切换预览' : '暂无历史记录' },
+    { label: '累计 Token', value: String(totalTokens || 0), hint: selectedWeeklyReport.value?.total_tokens ? `当前 ${selectedWeeklyReport.value.total_tokens}` : '等待首次生成' },
+    { label: '本周状态', value: currentWeekStatus, hint: weeklySummaryMeta.value?.id ? `生成于 ${formatDateTimeShort(weeklySummaryMeta.value.created_at)}` : '可手动生成一次' },
+  ]
+})
+
+const proposalDays = computed(() => {
+  if (!selectedProposal.value) {
+    return []
+  }
+  const start = new Date(selectedProposal.value.window_start_at)
+  if (Number.isNaN(start.getTime())) {
+    return []
+  }
+  return Array.from({ length: getProposalDayCount(selectedProposal.value) }, (_, offset) => {
+    const date = new Date(start)
+    date.setDate(start.getDate() + offset)
+    const key = [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-')
+    return {
+      key,
+      label: date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric', weekday: 'short' }),
+    }
+  })
+})
+
+function resolveTask(taskId) {
+  return props.allTasks.find((item) => String(item.id) === String(taskId)) || null
+}
+
+function resolveListName(listId) {
+  return props.lists.find((item) => String(item.id) === String(listId))?.name || '-'
+}
+
+const proposalAgenda = computed(() => {
+  if (!selectedProposal.value) {
+    return {}
+  }
+  const agenda = {}
+  const fixedIds = selectedProposal.value.raw_response?.fixed_task_ids || []
+  for (const taskId of fixedIds) {
+    const task = resolveTask(taskId)
+    if (!task || !task.start_at) continue
+    const key = toDateKey(task.start_at)
+    if (!agenda[key]) agenda[key] = []
+    agenda[key].push({
+      id: `fixed-${task.id}`,
+      title: task.title,
+      start_at: task.start_at,
+      due_date: task.due_date,
+      list_name: resolveListName(task.list_id),
+      priority: task.priority,
+      tone: 'fixed',
+      status: '固定任务',
+      source_kind: 'fixed',
+      needs_reminder: Boolean(task.notify_enabled),
+    })
+  }
+  for (const suggestion of selectedProposal.value.suggestions || []) {
+    const task = resolveTask(suggestion.task_id)
+    const key = toDateKey(suggestion.proposed_start_at)
+    if (!agenda[key]) agenda[key] = []
+    agenda[key].push({
+      id: `suggestion-${suggestion.id}`,
+      title: task?.title || `任务 #${suggestion.task_id}`,
+      start_at: suggestion.proposed_start_at,
+      due_date: suggestion.proposed_due_date,
+      list_name: resolveListName(suggestion.proposed_list_id || task?.list_id),
+      priority: suggestion.proposed_priority || task?.priority,
+      tone: 'proposal',
+      status: selectedProposal.value.status === 'pending' ? '待确认' : selectedProposal.value.status === 'accepted' ? '已接受' : '已拒绝',
+      source_kind: 'ai',
+      needs_reminder: Boolean(suggestion.proposed_notify_enabled),
+    })
+  }
+  for (const key of Object.keys(agenda)) {
+    agenda[key].sort((a, b) => String(a.start_at).localeCompare(String(b.start_at)))
+  }
+  return agenda
+})
+
+async function loadProposals() {
+  loading.value = true
+  try {
+    const data = await request('/api/llm/plan-proposals')
+    proposals.value = data.filter((item) => String(item.status || '').toLowerCase() !== 'failed')
+    if (!selectedProposalId.value && proposals.value.length) {
+      selectedProposalId.value = String(proposals.value[0].id)
+    }
+    if (selectedProposalId.value && !proposals.value.some((item) => String(item.id) === String(selectedProposalId.value))) {
+      selectedProposalId.value = proposals.value.length ? String(proposals.value[0].id) : ''
+    }
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadPlanGenerationState() {
+  try {
+    planGenerationState.value = await request('/api/llm/plan-proposals/state')
+  } catch (err) {
+    setError(err.message)
+  }
+}
+
+async function loadUserPreferences() {
+  try {
+    const data = await request('/api/user-preferences')
+    planningHorizonDays.value = Number(data?.preference?.planning_horizon_days || 3)
+  } catch (err) {
+    setError(err.message)
+  }
+}
+
+async function loadWeeklySummary() {
+  try {
+    const query = new URLSearchParams(weeklyReportRange.value).toString()
+    weeklySummaryMeta.value = await request(`/api/llm/weekly-summary?${query}`)
+    if (weeklySummaryMeta.value?.id) {
+      selectedWeeklyReportId.value = String(weeklySummaryMeta.value.id)
+    }
+  } catch (err) {
+    if (String(err.message) !== 'Weekly summary not found') {
+      setError(err.message)
+    }
+    weeklySummaryMeta.value = null
+  }
+}
+
+async function loadWeeklyReports() {
+  try {
+    weeklyReports.value = await request('/api/llm/weekly-summaries')
+    if (!selectedWeeklyReportId.value && weeklyReports.value.length) {
+      selectedWeeklyReportId.value = String(weeklyReports.value[0].id)
+    }
+  } catch (err) {
+    setError(err.message)
+  }
+}
+
+function applyWeeklySummary(data, defaultMessage = '') {
+  weeklySummaryMeta.value = data
+  selectedWeeklyReportId.value = data.id ? String(data.id) : selectedWeeklyReportId.value
+  if (defaultMessage) {
+    setMessage(defaultMessage)
+  }
+}
+
+async function generatePlanProposal() {
+  if (!planGenerationState.value.can_generate) {
+    setError(planGenerationState.value.reason || `当前不能重复生成${currentPlanningLabel.value}规划`)
+    return
+  }
+  actionLoading.value = true
+  try {
+    const data = await request('/api/llm/plan-proposals/generate', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    })
+    await loadProposals()
+    await loadPlanGenerationState()
+    selectedProposalId.value = String(data.id)
+    setMessage(`已生成预案 #${data.id}`)
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    actionLoading.value = false
+  }
+}
+
+function openRejectModal() {
+  rejectFeedback.value = selectedProposal.value?.raw_response?.rejection_feedback || ''
+  rejectModalOpen.value = true
+}
+
+async function respondProposal(action, extraPayload = {}) {
+  if (!selectedProposal.value) {
+    return
+  }
+  actionLoading.value = true
+  try {
+    const data = await request(`/api/llm/plan-proposals/${selectedProposal.value.id}/${action}`, {
+      method: 'POST',
+      body: JSON.stringify(extraPayload),
+    })
+    proposals.value = proposals.value.map((item) => item.id === data.id ? data : item)
+    await loadPlanGenerationState()
+    setMessage(action === 'accept' ? '预案已接受' : '预案已拒绝')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    actionLoading.value = false
+  }
+}
+
+async function submitRejectProposal() {
+  const beforeMessage = message.value
+  await respondProposal('reject', { feedback: rejectFeedback.value })
+  if (message.value && message.value !== beforeMessage && !error.value) {
+    rejectModalOpen.value = false
+  }
+}
+
+async function generateWeeklySummary() {
+  if (weeklySummaryMeta.value?.id) {
+    applyWeeklySummary(weeklySummaryMeta.value, '本周周报已生成，未重复调用模型。')
+    return
+  }
+  actionLoading.value = true
+  try {
+    const data = await request('/api/llm/weekly-summary', {
+      method: 'POST',
+      body: JSON.stringify({
+        start_at: weeklyReportRange.value.start_at,
+        end_at: weeklyReportRange.value.end_at,
+        push_notify: false,
+      }),
+    })
+    applyWeeklySummary(
+      data,
+      data.already_exists
+        ? '本周周报已生成，未重复调用模型。'
+        : '已生成本周周报',
+    )
+    await loadWeeklyReports()
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    actionLoading.value = false
+  }
+}
+
+watch(
+  () => props.initialProposalId,
+  (value) => {
+    selectedProposalId.value = value ? String(value) : ''
+  },
+)
+
+watch(
+  () => props.initialView,
+  (value) => {
+    activeView.value = value === 'weekly' ? 'weekly' : 'plans'
+  },
+)
+
+watch(
+  () => props.initialWeeklyReportId,
+  (value) => {
+    selectedWeeklyReportId.value = value ? String(value) : ''
+  },
+)
+
+watch(activeView, (value) => {
+  emit('view-change', value)
+})
+
+watch(selectedProposalId, (value) => {
+  emit('proposal-change', value || '')
+})
+
+watch(selectedWeeklyReportId, (value) => {
+  emit('weekly-report-change', value || '')
+})
+
+onMounted(() => {
+  loadProposals()
+  loadPlanGenerationState()
+  loadUserPreferences()
+  loadWeeklySummary()
+  loadWeeklyReports()
+})
+</script>
+
+<template>
+  <main class="settings-workspace planning-workspace">
+    <AppRail
+      rail-class="settings-rail"
+      current-page="planning"
+      @navigate-home="emit('back')"
+      @open-planning="loadProposals"
+      @open-settings="emit('open-settings')"
+      @logout="emit('logout')"
+    />
+
+    <AppMobileTopbar
+      current-page="planning"
+      :title="activeView === 'plans' ? `${currentPlanningLabel}规划` : '周报'"
+      subtitle="智能分析"
+      leading-label="任务"
+      leading-icon="home-color"
+      @leading-click="emit('back')"
+      @navigate-home="emit('back')"
+      @open-planning="loadProposals"
+      @open-settings="emit('open-settings')"
+      @logout="emit('logout')"
+    />
+
+    <section class="settings-content-pane planning-content-pane">
+      <section class="planning-hero">
+        <div class="planning-hero-copy">
+          <p class="settings-panel-label">智能分析</p>
+          <h1>{{ activeView === 'plans' ? `${currentPlanningLabel}规划` : '周报' }}</h1>
+        </div>
+        <div class="planning-hero-meta">
+          <span
+            v-for="item in (activeView === 'plans' ? planSummaryStats : weeklySummaryStats)"
+            :key="`${activeView}-${item.label}`"
+            class="planning-meta-pill"
+            :title="item.hint"
+          >
+            <strong>{{ item.label }}</strong>
+            <em>{{ item.value }}</em>
+          </span>
+        </div>
+        <div class="planning-tab-switch">
+          <button type="button" class="planning-tab-button" :class="{ active: activeView === 'plans' }" @click="activeView = 'plans'">{{ `${currentPlanningLabel}规划` }}</button>
+          <button type="button" class="planning-tab-button" :class="{ active: activeView === 'weekly' }" @click="activeView = 'weekly'">周报</button>
+        </div>
+      </section>
+
+      <p v-if="message" class="feedback success slim">{{ message }}</p>
+      <p v-if="error" class="feedback error slim">{{ error }}</p>
+
+      <section v-if="activeView === 'plans'" class="planning-layout">
+        <aside class="planning-sidebar">
+          <article class="settings-panel planning-panel">
+            <div class="settings-panel-head">
+              <div>
+                <p class="settings-panel-label">生成控制</p>
+                <h2>{{ `${currentPlanningLabel}规划入口` }}</h2>
+              </div>
+            </div>
+            <div class="planning-action-stack">
+              <p class="planning-action-note">{{ planGenerationState.reason || '系统将根据收集箱新增任务和上一份预案状态判断是否允许生成。' }}</p>
+              <button type="button" class="primary-button compact planning-generate-button" :disabled="actionLoading || !planGenerationState.can_generate" @click="generatePlanProposal">{{ `生成${currentPlanningLabel}规划` }}</button>
+              <p class="settings-inline-note">仅当收集箱有新增任务，或上一份预案被拒绝后，才允许重新生成。</p>
+            </div>
+          </article>
+
+          <article class="settings-panel planning-panel">
+            <div class="settings-panel-head">
+              <div>
+                <p class="settings-panel-label">预案列表</p>
+                <h2>{{ `最近${currentPlanningLabel}规划` }}</h2>
+              </div>
+              <p v-if="loading" class="settings-inline-note">加载中...</p>
+            </div>
+            <div class="planning-proposal-list">
+              <button
+                v-for="proposal in proposals"
+                :key="proposal.id"
+                type="button"
+                class="planning-proposal-card"
+                :class="{ active: String(proposal.id) === String(selectedProposalId) }"
+                @click="selectedProposalId = String(proposal.id)"
+              >
+                <strong>{{ proposal.title }}</strong>
+                <span>{{ proposal.status }}</span>
+                <small>{{ formatDateTimeShort(proposal.window_start_at) }} - {{ formatDateTimeShort(proposal.window_end_at) }}</small>
+                <small>{{ formatTokenText(proposal) }}</small>
+                <small
+                  v-if="proposal.raw_response?.rejection_feedback"
+                  class="planning-history-feedback"
+                >
+                  反馈：{{ proposal.raw_response.rejection_feedback }}
+                </small>
+              </button>
+              <p v-if="!proposals.length" class="settings-inline-note">暂无预案</p>
+            </div>
+          </article>
+        </aside>
+
+        <section class="planning-main">
+          <article class="settings-panel planning-panel planning-preview-panel">
+            <div class="planning-preview-head">
+              <div>
+                <p class="settings-panel-label">{{ `${getPlanningHorizonLabel(getProposalDayCount(selectedProposal))}视图` }}</p>
+                <h2>{{ selectedProposal?.title || '选择一个预案' }}</h2>
+                <p v-if="selectedProposal?.summary" class="planning-summary-note">{{ selectedProposal.summary }}</p>
+                <p
+                  v-if="selectedProposal?.raw_response?.rejection_feedback"
+                  class="planning-feedback-note"
+                >
+                  最近一次拒绝反馈：{{ selectedProposal.raw_response.rejection_feedback }}
+                </p>
+                <p
+                  v-if="selectedProposal?.raw_response?.deferred_task_count"
+                  class="planning-feedback-note"
+                >
+                  本周期暂缓安排 {{ selectedProposal.raw_response.deferred_task_count }} 项任务。
+                </p>
+              </div>
+              <div v-if="selectedProposal" class="planning-response-actions">
+                <button type="button" class="ghost-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('reject')">拒绝</button>
+                <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="openRejectModal">反馈调整</button>
+                <button type="button" class="primary-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('accept')">接受</button>
+              </div>
+            </div>
+
+            <div v-if="selectedProposal" class="planning-three-day-grid">
+              <section v-for="day in proposalDays" :key="day.key" class="planning-day-column">
+                <header class="planning-day-head">
+                  <strong>{{ day.label }}</strong>
+                </header>
+                <div class="planning-day-body">
+                  <article
+                    v-for="item in proposalAgenda[day.key] || []"
+                    :key="item.id"
+                    class="planning-task-card"
+                    :class="item.tone"
+                  >
+                    <div class="planning-task-topline">
+                      <strong>{{ item.title }}</strong>
+                      <div class="planning-task-chip-row">
+                        <span :class="['planning-task-badge', item.source_kind]">{{ item.source_kind === 'fixed' ? '固定任务' : 'AI 规划' }}</span>
+                        <span
+                          v-if="item.source_kind !== 'fixed'"
+                          :class="['planning-task-badge', 'status', item.status === '待确认' ? 'pending' : item.status === '已接受' ? 'accepted' : item.status === '已拒绝' ? 'rejected' : 'fixed']"
+                        >
+                          {{ item.status }}
+                        </span>
+                      </div>
+                    </div>
+                    <p>{{ formatDateTimeShort(item.start_at) }} - {{ formatDateTimeShort(item.due_date) }}</p>
+                    <div class="planning-task-meta-row">
+                      <span class="planning-meta-chip list">{{ item.list_name }}</span>
+                      <span :class="['planning-meta-chip', 'priority', String(item.priority || 'medium').toLowerCase()]">{{ item.priority || 'medium' }}</span>
+                      <span v-if="item.needs_reminder" class="planning-meta-chip reminder">需要提醒</span>
+                    </div>
+                  </article>
+                  <p v-if="!(proposalAgenda[day.key] || []).length" class="planning-day-empty">暂无安排</p>
+                </div>
+              </section>
+            </div>
+            <section v-if="selectedProposal && deferredTasks.length" class="planning-deferred-panel">
+              <div class="settings-panel-head">
+                <div>
+                  <p class="settings-panel-label">后续周期</p>
+                  <h3>暂缓安排任务</h3>
+                </div>
+              </div>
+              <div class="planning-proposal-list">
+                <article v-for="task in deferredTasks" :key="task.id" class="planning-proposal-card">
+                  <strong>{{ task.title }}</strong>
+                  <span>{{ task.description || '当前窗口未安排，留待后续周期处理' }}</span>
+                  <small>{{ task.priority || 'medium' }}</small>
+                </article>
+              </div>
+            </section>
+            <p v-else class="planning-empty-state">{{ `从左侧选择一个预案即可预览${currentPlanningLabel}安排。` }}</p>
+          </article>
+        </section>
+      </section>
+
+      <section v-else class="planning-layout planning-layout-weekly">
+        <aside class="planning-sidebar">
+          <article class="settings-panel planning-panel">
+            <div class="settings-panel-head">
+              <div>
+                <p class="settings-panel-label">生成控制</p>
+                <h2>本周周报入口</h2>
+              </div>
+            </div>
+            <div class="planning-action-stack">
+              <p class="planning-action-note">
+                {{ weeklySummaryMeta?.id ? '本周周报已经生成过，再次点击不会重复调用模型。' : '当前周报尚未生成，可以在这里触发一次总结。' }}
+              </p>
+              <button type="button" class="primary-button compact planning-generate-button" :disabled="actionLoading || Boolean(weeklySummaryMeta?.id)" @click="generateWeeklySummary">
+                {{ weeklySummaryMeta?.id ? '本周周报已生成' : '生成本周周报' }}
+              </button>
+              <button v-if="weeklySummaryMeta?.id" type="button" class="ghost-button compact" :disabled="actionLoading" @click="applyWeeklySummary(weeklySummaryMeta)">查看已生成周报</button>
+            </div>
+          </article>
+
+          <article class="settings-panel planning-panel">
+            <div class="settings-panel-head">
+              <div>
+                <p class="settings-panel-label">历史周报</p>
+                <h2>周报记录</h2>
+              </div>
+            </div>
+            <div class="planning-proposal-list">
+              <button
+                v-for="report in weeklyReports"
+                :key="report.id"
+                type="button"
+                class="planning-proposal-card"
+                :class="{ active: String(report.id) === String(selectedWeeklyReportId) }"
+                @click="applyWeeklySummary(report)"
+              >
+                <strong>{{ formatDateTimeShort(report.start_at) }} - {{ formatDateTimeShort(report.end_at) }}</strong>
+                <span>任务 {{ report.task_count }}</span>
+                <small>{{ formatTokenText(report) }}</small>
+              </button>
+              <p v-if="!weeklyReports.length" class="settings-inline-note">暂无周报历史</p>
+            </div>
+          </article>
+        </aside>
+
+        <section class="planning-main">
+          <article class="settings-panel planning-panel planning-preview-panel">
+            <div class="planning-preview-head">
+              <div>
+                <p class="settings-panel-label">周报预览</p>
+                <h2>{{ selectedWeeklyReport?.id ? '本周周报' : '尚未生成本周周报' }}</h2>
+                <p class="planning-summary-note">
+                  {{ selectedWeeklyReport?.id ? `生成于 ${formatDateTimeShort(selectedWeeklyReport.created_at)} · ${formatTokenText(selectedWeeklyReport)}` : '生成后会直接在当前页面展示 HTML 版周报。' }}
+                </p>
+              </div>
+            </div>
+            <div v-if="selectedWeeklyReport?.id" class="planning-summary-preview-card">
+              <div class="planning-summary-richtext" v-html="renderMarkdown(selectedWeeklyReport.summary)"></div>
+            </div>
+            <p v-else class="planning-empty-state">当前周没有已保存的周报，点击左侧按钮即可生成。</p>
+          </article>
+        </section>
+      </section>
+
+      <div v-if="rejectModalOpen" class="modal-mask" @click.self="rejectModalOpen = false">
+        <div class="modal-panel planning-reject-modal">
+          <div class="settings-panel-head">
+            <div>
+              <p class="settings-panel-label">拒绝预案</p>
+              <h2>反馈调整方向</h2>
+            </div>
+            <button type="button" class="ghost-button compact" @click="rejectModalOpen = false">关闭</button>
+          </div>
+          <p class="planning-action-note">{{ `这份反馈会保存下来，下一次重新生成${currentPlanningLabel}规划时会一并传给模型，帮助它调整节奏、时段和拆分方式。` }}</p>
+          <textarea v-model="rejectFeedback" class="planning-feedback-input" rows="5" placeholder="例如：上午不要排学习任务；任务块控制在 2 小时内；周二下午留给会议和沟通。"></textarea>
+          <div class="planning-response-actions">
+            <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="rejectModalOpen = false">取消</button>
+            <button type="button" class="primary-button compact" :disabled="actionLoading || selectedProposal?.status !== 'pending'" @click="submitRejectProposal">提交反馈并拒绝</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</template>

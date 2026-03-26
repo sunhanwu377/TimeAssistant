@@ -1,6 +1,7 @@
 import json
 from datetime import timedelta
 
+from app.common.priority import coerce_priority_for_display
 from app.common.time import serialize_datetime
 from app.extensions import db
 from app.models.mixins import TimestampMixin
@@ -48,6 +49,23 @@ class Task(TimestampMixin, db.Model):
     notify_offset_minutes = db.Column(db.Integer, nullable=False, default=30)
     notify_channels_raw = db.Column(db.Text, nullable=False, default="[]")
     notified_at = db.Column(db.DateTime, nullable=True, index=True)
+    source_kind = db.Column(db.String(30), nullable=True, index=True)
+    source_provider = db.Column(db.String(50), nullable=True, index=True)
+    source_label = db.Column(db.String(120), nullable=True)
+    source_external_id = db.Column(db.String(120), nullable=True, index=True)
+    source_sync_mode = db.Column(db.String(30), nullable=True)
+    source_task_source_id = db.Column(
+        db.Integer,
+        db.ForeignKey("task_sources.id"),
+        nullable=True,
+        index=True,
+    )
+    created_via = db.Column(
+        db.String(30),
+        nullable=False,
+        default="manual",
+        index=True,
+    )
     user_id = db.Column(db.Integer,
                         db.ForeignKey("users.id"),
                         nullable=False,
@@ -108,6 +126,21 @@ class Task(TimestampMixin, db.Model):
 
         return reference_time - timedelta(minutes=self.notify_offset_minutes)
 
+    def build_source_payload(self):
+        kind = self.source_kind or "manual"
+        provider = self.source_provider or "timeassistant"
+        label = self.source_label or "TimeAssistant"
+        payload = {
+            "kind": kind,
+            "provider": provider,
+            "label": label,
+            "external_id": self.source_external_id,
+            "sync_mode": self.source_sync_mode,
+            "task_source_id": self.source_task_source_id,
+            "created_via": self.created_via or "manual",
+        }
+        return payload
+
     def to_dict(self, include_subtasks=False):
         notify_at = self.get_notify_at()
         completed_subtask_count = len(
@@ -123,7 +156,7 @@ class Task(TimestampMixin, db.Model):
             "status":
             self.status,
             "priority":
-            self.priority,
+            coerce_priority_for_display(self.priority),
             "start_at":
             serialize_datetime(self.start_at),
             "due_date":
@@ -158,6 +191,10 @@ class Task(TimestampMixin, db.Model):
             serialize_datetime(notify_at),
             "notified_at":
             serialize_datetime(self.notified_at),
+            "source":
+            self.build_source_payload(),
+            "created_via":
+            self.created_via,
             "user_id":
             self.user_id,
             "list_id":

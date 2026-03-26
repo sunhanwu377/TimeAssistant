@@ -196,6 +196,51 @@ def test_send_gotify_uses_concise_task_content(monkeypatch):
     assert requests[0]["priority"] == 8
 
 
+def test_send_feishu_supports_app_credentials(monkeypatch):
+    requests = []
+
+    class FakeResponse:
+        def __init__(self, body):
+            self._body = body
+
+        def read(self):
+            return self._body
+
+    def fake_urlopen(req, timeout=10):
+        requests.append({
+            "url": req.full_url,
+            "method": req.get_method(),
+            "headers": dict(req.header_items()),
+            "body": req.data.decode("utf-8") if req.data else "",
+            "timeout": timeout,
+        })
+        if "tenant_access_token" in req.full_url:
+            return FakeResponse(
+                b'{"code":0,"tenant_access_token":"tenant-token"}'
+            )
+        return FakeResponse(b'{"code":0,"data":{"message_id":"om_xxx"}}')
+
+    monkeypatch.setattr(notifications_module, "urlopen", fake_urlopen)
+
+    notifications_module._send_feishu(
+        {
+            "app_id": "cli_xxx",
+            "app_secret": "sec_xxx",
+        },
+        "hello feishu",
+        default_receive_email="alice@example.com",
+    )
+
+    assert len(requests) == 2
+    assert requests[0]["url"].endswith("/open-apis/auth/v3/tenant_access_token/internal")
+    assert '"app_id": "cli_xxx"' in requests[0]["body"]
+    assert '"app_secret": "sec_xxx"' in requests[0]["body"]
+    assert requests[1]["url"].endswith("/open-apis/im/v1/messages?receive_id_type=email")
+    assert requests[1]["headers"]["Authorization"] == "Bearer tenant-token"
+    assert '"receive_id": "alice@example.com"' in requests[1]["body"]
+    assert '"msg_type": "text"' in requests[1]["body"]
+
+
 def test_upsert_and_get_notify_config(client, auth_headers):
     upsert_response = client.put(
         "/api/notify-configs/email",
@@ -224,6 +269,71 @@ def test_upsert_and_get_notify_config(client, auth_headers):
     assert get_response.get_json()["config"]["recipients"] == [
         "alice@example.com"
     ]
+
+
+def test_upsert_and_get_feishu_notify_config(client, auth_headers):
+    upsert_response = client.put(
+        "/api/notify-configs/feishu",
+        json={
+            "enabled": True,
+            "config": {
+                "app_id": "cli_xxx",
+                "app_secret": "sec_xxx",
+            },
+        },
+        headers=auth_headers,
+    )
+
+    assert upsert_response.status_code == 200
+    data = upsert_response.get_json()
+    assert data["provider"] == "feishu"
+    assert data["config"]["app_id"] == "cli_xxx"
+    assert data["config"]["app_secret"].startswith("***")
+
+    get_response = client.get("/api/notify-configs/feishu", headers=auth_headers)
+    assert get_response.status_code == 200
+    assert get_response.get_json()["provider"] == "feishu"
+
+
+def test_test_feishu_notify_config(client, auth_headers, monkeypatch):
+    sent = {}
+
+    def fake_send_user_message(provider, config, title, message, user=None):
+        sent["provider"] = provider
+        sent["config"] = config
+        sent["title"] = title
+        sent["message"] = message
+        sent["user_email"] = getattr(user, "email", None)
+
+    monkeypatch.setattr(
+        "app.api.notifications.send_user_message",
+        fake_send_user_message,
+    )
+
+    client.put(
+        "/api/notify-configs/feishu",
+        json={
+            "enabled": True,
+            "config": {"app_id": "cli_xxx", "app_secret": "sec_xxx"},
+        },
+        headers=auth_headers,
+    )
+
+    response = client.post(
+        "/api/notify-configs/feishu/test",
+        json={
+            "title": "飞书联调测试",
+            "message": "请确认这条测试消息已经收到。",
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["provider"] == "feishu"
+    assert sent["provider"] == "feishu"
+    assert sent["title"] == "飞书联调测试"
+    assert sent["message"] == "请确认这条测试消息已经收到。"
+    assert sent["user_email"] == "alice@example.com"
 
 
 def test_send_email_uses_html_template(monkeypatch):
@@ -364,7 +474,8 @@ def test_process_due_notifications_uses_selected_channels(
         json={
             "enabled": True,
             "config": {
-                "webhook_url": "https://example.com/feishu"
+                "app_id": "cli_xxx",
+                "app_secret": "sec_xxx",
             },
         },
         headers=auth_headers,

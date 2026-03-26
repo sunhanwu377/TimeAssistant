@@ -7,6 +7,53 @@ def ensure_compatible_schema():
     # Keep old SQLite files bootable by patching additive columns in place.
     inspector = inspect(db.engine)
     tables = inspector.get_table_names()
+    if "list_groups" not in tables:
+        db.session.execute(text(
+            "CREATE TABLE list_groups ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "name VARCHAR(120) NOT NULL, "
+            "description TEXT, "
+            "is_pinned BOOLEAN NOT NULL DEFAULT 0, "
+            "user_id INTEGER NOT NULL, "
+            "created_at DATETIME NOT NULL, "
+            "updated_at DATETIME NOT NULL, "
+            "FOREIGN KEY(user_id) REFERENCES users (id)"
+            ")"
+        ))
+        db.session.commit()
+        inspector = inspect(db.engine)
+        tables = inspector.get_table_names()
+    else:
+        list_group_columns = {
+            column["name"] for column in inspector.get_columns("list_groups")
+        }
+        list_group_ddl_statements = []
+        if "is_pinned" not in list_group_columns:
+            list_group_ddl_statements.append(
+                "ALTER TABLE list_groups ADD COLUMN is_pinned BOOLEAN NOT NULL DEFAULT 0"
+            )
+        for statement in list_group_ddl_statements:
+            db.session.execute(text(statement))
+        if list_group_ddl_statements:
+            db.session.commit()
+
+    if "task_lists" in tables:
+        task_list_columns = {
+            column["name"] for column in inspector.get_columns("task_lists")
+        }
+        task_list_ddl_statements = []
+
+        if "group_id" not in task_list_columns:
+            task_list_ddl_statements.append(
+                "ALTER TABLE task_lists ADD COLUMN group_id INTEGER"
+            )
+
+        for statement in task_list_ddl_statements:
+            db.session.execute(text(statement))
+
+        if task_list_ddl_statements:
+            db.session.commit()
+
     if "tasks" not in tables:
         return
 
@@ -71,6 +118,34 @@ def ensure_compatible_schema():
     if "notified_at" not in columns:
         ddl_statements.append(
             "ALTER TABLE tasks ADD COLUMN notified_at DATETIME")
+    if "source_kind" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_kind VARCHAR(30)"
+        )
+    if "source_provider" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_provider VARCHAR(50)"
+        )
+    if "source_label" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_label VARCHAR(120)"
+        )
+    if "source_external_id" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_external_id VARCHAR(120)"
+        )
+    if "source_sync_mode" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_sync_mode VARCHAR(30)"
+        )
+    if "source_task_source_id" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN source_task_source_id INTEGER"
+        )
+    if "created_via" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN created_via VARCHAR(30) NOT NULL DEFAULT 'manual'"
+        )
 
     for statement in ddl_statements:
         db.session.execute(text(statement))
@@ -93,4 +168,114 @@ def ensure_compatible_schema():
             db.session.execute(text(statement))
 
         if webhook_ddl_statements:
+            db.session.commit()
+
+    db.session.execute(text(
+        "UPDATE tasks "
+        "SET source_kind = COALESCE(source_kind, 'manual'), "
+        "source_provider = COALESCE(source_provider, 'timeassistant'), "
+        "source_label = COALESCE(source_label, 'TimeAssistant'), "
+        "created_via = COALESCE(created_via, 'manual')"
+    ))
+    db.session.commit()
+
+    if "task_schedule_suggestions" in tables:
+        suggestion_columns = {
+            column["name"]
+            for column in inspector.get_columns("task_schedule_suggestions")
+        }
+        suggestion_ddl_statements = []
+        if "proposal_id" not in suggestion_columns:
+            suggestion_ddl_statements.append(
+                "ALTER TABLE task_schedule_suggestions ADD COLUMN proposal_id INTEGER"
+            )
+        if "proposed_list_id" not in suggestion_columns:
+            suggestion_ddl_statements.append(
+                "ALTER TABLE task_schedule_suggestions ADD COLUMN proposed_list_id INTEGER"
+            )
+        if "proposed_priority" not in suggestion_columns:
+            suggestion_ddl_statements.append(
+                "ALTER TABLE task_schedule_suggestions ADD COLUMN proposed_priority VARCHAR(20)"
+            )
+        if "proposed_notify_enabled" not in suggestion_columns:
+            suggestion_ddl_statements.append(
+                "ALTER TABLE task_schedule_suggestions ADD COLUMN proposed_notify_enabled BOOLEAN NOT NULL DEFAULT 0"
+            )
+        for statement in suggestion_ddl_statements:
+            db.session.execute(text(statement))
+        if suggestion_ddl_statements:
+            db.session.commit()
+
+    inspector = inspect(db.engine)
+    tables = inspector.get_table_names()
+
+    if "plan_proposals" in tables:
+        proposal_columns = {
+            column["name"] for column in inspector.get_columns("plan_proposals")
+        }
+        proposal_ddl_statements = []
+        if "prompt_tokens" not in proposal_columns:
+            proposal_ddl_statements.append(
+                "ALTER TABLE plan_proposals ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        if "completion_tokens" not in proposal_columns:
+            proposal_ddl_statements.append(
+                "ALTER TABLE plan_proposals ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        if "total_tokens" not in proposal_columns:
+            proposal_ddl_statements.append(
+                "ALTER TABLE plan_proposals ADD COLUMN total_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        for statement in proposal_ddl_statements:
+            db.session.execute(text(statement))
+        if proposal_ddl_statements:
+            db.session.commit()
+
+    inspector = inspect(db.engine)
+    tables = inspector.get_table_names()
+
+    if "weekly_summary_reports" not in tables:
+        db.session.execute(text(
+            "CREATE TABLE weekly_summary_reports ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "start_at DATETIME NOT NULL, "
+            "end_at DATETIME NOT NULL, "
+            "summary TEXT NOT NULL, "
+            "html_summary TEXT NOT NULL DEFAULT '', "
+            "model_name VARCHAR(120) NOT NULL, "
+            "task_count INTEGER NOT NULL DEFAULT 0, "
+            "prompt_tokens INTEGER NOT NULL DEFAULT 0, "
+            "completion_tokens INTEGER NOT NULL DEFAULT 0, "
+            "total_tokens INTEGER NOT NULL DEFAULT 0, "
+            "user_id INTEGER NOT NULL, "
+            "created_at DATETIME NOT NULL, "
+            "updated_at DATETIME NOT NULL, "
+            "FOREIGN KEY(user_id) REFERENCES users (id)"
+            ")"
+        ))
+        db.session.commit()
+    else:
+        summary_columns = {
+            column["name"] for column in inspector.get_columns("weekly_summary_reports")
+        }
+        summary_ddl_statements = []
+        if "html_summary" not in summary_columns:
+            summary_ddl_statements.append(
+                "ALTER TABLE weekly_summary_reports ADD COLUMN html_summary TEXT NOT NULL DEFAULT ''"
+            )
+        if "prompt_tokens" not in summary_columns:
+            summary_ddl_statements.append(
+                "ALTER TABLE weekly_summary_reports ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        if "completion_tokens" not in summary_columns:
+            summary_ddl_statements.append(
+                "ALTER TABLE weekly_summary_reports ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        if "total_tokens" not in summary_columns:
+            summary_ddl_statements.append(
+                "ALTER TABLE weekly_summary_reports ADD COLUMN total_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        for statement in summary_ddl_statements:
+            db.session.execute(text(statement))
+        if summary_ddl_statements:
             db.session.commit()

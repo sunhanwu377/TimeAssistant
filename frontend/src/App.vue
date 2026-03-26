@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AuthPage from './components/AuthPage.vue'
+import PlanningPage from './components/PlanningPage.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import TasksPage from './components/TasksPage.vue'
 
@@ -32,6 +33,46 @@ const registerForm = reactive({
   password: '',
 })
 
+function readRouteStateFromLocation() {
+  const searchParams = new URLSearchParams(window.location.search)
+  const pathname = String(window.location.pathname || '/').replace(/\/+$/, '') || '/'
+  const segments = pathname.split('/').filter(Boolean)
+  if (!segments.length) {
+    return {
+      page: 'tasks',
+      proposalId: '',
+      planningView: 'plans',
+      weeklyReportId: '',
+      settingsSection: 'task-sources',
+    }
+  }
+  if (segments[0] === 'settings') {
+    return {
+      page: 'settings',
+      proposalId: '',
+      planningView: 'plans',
+      weeklyReportId: '',
+      settingsSection: searchParams.get('section') || 'task-sources',
+    }
+  }
+  if (segments[0] === 'planning') {
+    return {
+      page: 'planning',
+      proposalId: searchParams.get('proposal') || segments[1] || '',
+      planningView: searchParams.get('view') === 'weekly' ? 'weekly' : 'plans',
+      weeklyReportId: searchParams.get('report') || '',
+      settingsSection: 'task-sources',
+    }
+  }
+  return {
+    page: 'tasks',
+    proposalId: '',
+    planningView: 'plans',
+    weeklyReportId: '',
+    settingsSection: 'task-sources',
+  }
+}
+
 const taskForm = reactive({
   title: '',
   description: '',
@@ -54,13 +95,19 @@ const ui = reactive({
   authMode: 'login',
   message: '',
   error: '',
+  selectedGroupId: '',
   selectedListId: '',
   selectedTag: '',
   selectedTaskId: null,
-  page: 'tasks',
+  page: readRouteStateFromLocation().page,
+  planningProposalId: readRouteStateFromLocation().proposalId,
+  planningView: readRouteStateFromLocation().planningView,
+  weeklyReportId: readRouteStateFromLocation().weeklyReportId,
+  settingsSection: readRouteStateFromLocation().settingsSection,
   showCompleted: false,
 })
 
+const listGroups = ref([])
 const lists = ref([])
 const tasks = ref([])
 const allTasks = ref([])
@@ -103,6 +150,65 @@ function syncAuthUrl() {
   window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
+function syncPageUrl() {
+  const url = new URL(window.location.href)
+  if (!auth.token) {
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+    return
+  }
+
+  url.searchParams.delete('view')
+  url.searchParams.delete('proposal')
+  url.searchParams.delete('report')
+  url.searchParams.delete('section')
+
+  if (ui.page === 'planning') {
+    url.pathname = '/planning'
+    if (ui.planningView === 'weekly') {
+      url.searchParams.set('view', 'weekly')
+      if (ui.weeklyReportId) {
+        url.searchParams.set('report', ui.weeklyReportId)
+      }
+    } else if (ui.planningProposalId) {
+      url.searchParams.set('proposal', ui.planningProposalId)
+    }
+  } else if (ui.page === 'settings') {
+    url.pathname = '/settings'
+    if (ui.settingsSection && ui.settingsSection !== 'task-sources') {
+      url.searchParams.set('section', ui.settingsSection)
+    }
+  } else {
+    url.pathname = '/'
+  }
+
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+function applyPageStateFromUrl() {
+  const routeState = readRouteStateFromLocation()
+  if (routeState.page === 'planning') {
+    ui.page = 'planning'
+    ui.planningProposalId = routeState.proposalId
+    ui.planningView = routeState.planningView
+    ui.weeklyReportId = routeState.weeklyReportId
+    ui.settingsSection = 'task-sources'
+    return
+  }
+  if (routeState.page === 'settings') {
+    ui.page = 'settings'
+    ui.planningProposalId = ''
+    ui.planningView = 'plans'
+    ui.weeklyReportId = ''
+    ui.settingsSection = routeState.settingsSection
+    return
+  }
+  ui.page = 'tasks'
+  ui.planningProposalId = ''
+  ui.planningView = 'plans'
+  ui.weeklyReportId = ''
+  ui.settingsSection = 'task-sources'
+}
+
 function setAuthMode(mode) {
   ui.authMode = mode
   ui.message = ''
@@ -130,16 +236,22 @@ function saveAuth(token, user) {
 function clearAuth() {
   auth.token = ''
   auth.user = null
+  listGroups.value = []
   lists.value = []
   tasks.value = []
   allTasks.value = []
   notifyConfigs.value = []
   tagCatalog.value = []
+  ui.selectedGroupId = ''
   ui.selectedListId = ''
   ui.selectedTag = ''
   ui.selectedTaskId = null
   ui.showCompleted = false
   ui.page = 'tasks'
+  ui.planningProposalId = ''
+  ui.planningView = 'plans'
+  ui.weeklyReportId = ''
+  ui.settingsSection = 'task-sources'
   localStorage.removeItem('time_assistant_token')
   localStorage.removeItem('time_assistant_user')
 }
@@ -167,10 +279,14 @@ async function request(path, options = {}) {
 async function loadLists() {
   const data = await request('/api/lists')
   lists.value = data
-  if (!ui.selectedListId && !ui.selectedTag && !ui.showCompleted && data.length) {
+  if (!ui.selectedGroupId && !ui.selectedListId && !ui.selectedTag && !ui.showCompleted && data.length) {
     const inbox = data.find((item) => String(item.name || '').trim().toLowerCase() === 'inbox')
     ui.selectedListId = String((inbox || data[0]).id)
   }
+}
+
+async function loadListGroups() {
+  listGroups.value = await request('/api/list-groups')
 }
 
 async function loadAllTasks() {
@@ -186,16 +302,28 @@ async function loadNotifyConfigs() {
 }
 
 async function loadTasks() {
-  const params = new URLSearchParams()
+  let data = [...allTasks.value]
   if (ui.showCompleted) {
-    params.set('status', 'completed')
-  } else if (ui.selectedTag) {
-    params.set('tag', ui.selectedTag)
-  } else if (ui.selectedListId) {
-    params.set('list_id', ui.selectedListId)
+    data = data.filter((item) => item.status === 'completed')
+  } else {
+    if (ui.selectedTag) {
+      data = data.filter((item) => Array.isArray(item.tags) && item.tags.includes(ui.selectedTag))
+    } else if (ui.selectedGroupId) {
+      const groupListIds = new Set(
+        lists.value
+          .filter((item) => String(item.group_id) === String(ui.selectedGroupId))
+          .map((item) => String(item.id)),
+      )
+      if (!groupListIds.size) {
+        tasks.value = []
+        ui.selectedTaskId = null
+        return
+      }
+      data = data.filter((item) => groupListIds.has(String(item.list_id)))
+    } else if (ui.selectedListId) {
+      data = data.filter((item) => String(item.list_id) === String(ui.selectedListId))
+    }
   }
-  const query = params.toString() ? `?${params.toString()}` : ''
-  const data = await request(`/api/tasks${query}`)
   tasks.value = data
   if (!data.find((item) => String(item.id) === String(ui.selectedTaskId))) {
     ui.selectedTaskId = null
@@ -217,9 +345,38 @@ async function ensureStarterList() {
 }
 
 async function hydrateApp() {
-  await Promise.all([loadLists(), loadNotifyConfigs(), loadTagCatalog()])
+  await Promise.all([loadListGroups(), loadLists(), loadNotifyConfigs(), loadTagCatalog()])
   await loadAllTasks()
   await loadTasks()
+}
+
+async function handleSettingsBack() {
+  ui.page = 'tasks'
+  try {
+    await hydrateApp()
+  } catch (error) {
+    setError(error.message)
+  }
+}
+
+async function handleSettingsChanged() {
+  try {
+    await hydrateApp()
+  } catch (error) {
+    setError(error.message)
+  }
+}
+
+async function handlePlanningBack() {
+  ui.page = 'tasks'
+  ui.planningProposalId = ''
+  ui.planningView = 'plans'
+  ui.weeklyReportId = ''
+  try {
+    await hydrateApp()
+  } catch (error) {
+    setError(error.message)
+  }
 }
 
 function getEnabledNotifyChannels() {
@@ -269,8 +426,8 @@ async function handleLogin() {
       body: JSON.stringify(loginForm),
     })
     saveAuth(data.token, data.user)
+    applyPageStateFromUrl()
     await hydrateApp()
-    ui.page = 'tasks'
     setMessage(`已登录：${data.user.username}`)
   } catch (error) {
     setError(error.message)
@@ -459,14 +616,24 @@ async function createAdvancedTask(payload) {
   }
 }
 
-async function createList() {
+async function createList(options = {}) {
+  const payload = typeof options === 'object' && options !== null
+    ? options
+    : { groupId: options }
+  const name = String(payload.name || '').trim()
+  if (!name) {
+    return
+  }
   ui.loading = true
   try {
     const data = await request('/api/lists', {
       method: 'POST',
       body: JSON.stringify({
-        name: `清单 ${lists.value.length + 1}`,
-        description: '由前端页面快速创建',
+        name,
+        description: payload.description || '由前端页面快速创建',
+        group_id: payload.groupId !== null && payload.groupId !== undefined
+          ? Number(payload.groupId)
+          : (ui.selectedGroupId ? Number(ui.selectedGroupId) : null),
       }),
     })
     ui.selectedListId = String(data.id)
@@ -475,6 +642,73 @@ async function createList() {
     await loadAllTasks()
     await loadTasks()
     setMessage('清单已创建')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function createListGroup(name) {
+  if (!name || !String(name).trim()) {
+    return
+  }
+  ui.loading = true
+  try {
+    const data = await request('/api/list-groups', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: String(name).trim(),
+      }),
+    })
+    ui.selectedGroupId = String(data.id)
+    ui.selectedListId = ''
+    ui.selectedTag = ''
+    await loadListGroups()
+    await loadLists()
+    await loadTasks()
+    setMessage('清单分组已创建')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function updateListGroup(groupId, payload) {
+  ui.loading = true
+  try {
+    await request(`/api/list-groups/${groupId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    await loadListGroups()
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('清单分组已更新')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    ui.loading = false
+  }
+}
+
+async function deleteListGroup(groupId) {
+  ui.loading = true
+  try {
+    await request(`/api/list-groups/${groupId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({}),
+    })
+    if (String(ui.selectedGroupId) === String(groupId)) {
+      ui.selectedGroupId = ''
+    }
+    await loadListGroups()
+    await loadLists()
+    await loadAllTasks()
+    await loadTasks()
+    setMessage('清单分组已删除')
   } catch (error) {
     setError(error.message)
   } finally {
@@ -695,7 +929,16 @@ async function togglePinTask(task) {
 }
 
 function selectList(listId) {
+  ui.selectedGroupId = ''
   ui.selectedListId = listId
+  ui.selectedTag = ''
+  ui.showCompleted = false
+  loadTasks().catch((error) => setError(error.message))
+}
+
+function selectListGroup(groupId) {
+  ui.selectedGroupId = groupId
+  ui.selectedListId = ''
   ui.selectedTag = ''
   ui.showCompleted = false
   loadTasks().catch((error) => setError(error.message))
@@ -703,6 +946,7 @@ function selectList(listId) {
 
 function selectTag(tag) {
   ui.selectedTag = tag
+  ui.selectedGroupId = ''
   ui.selectedListId = ''
   ui.showCompleted = false
   loadTasks().catch((error) => setError(error.message))
@@ -710,6 +954,7 @@ function selectTag(tag) {
 
 function selectCompleted() {
   ui.selectedTag = ''
+  ui.selectedGroupId = ''
   ui.selectedListId = ''
   ui.showCompleted = true
   loadTasks().catch((error) => setError(error.message))
@@ -724,6 +969,13 @@ function logout() {
   setMessage('已退出登录')
 }
 
+function handlePopState() {
+  if (!auth.token) {
+    return
+  }
+  applyPageStateFromUrl()
+}
+
 onMounted(async () => {
   const searchParams = new URLSearchParams(window.location.search)
   const authMode = searchParams.get('auth_mode')
@@ -736,13 +988,34 @@ onMounted(async () => {
 
   if (auth.token) {
     try {
+      applyPageStateFromUrl()
       await hydrateApp()
     } catch (error) {
       clearAuth()
       setError('登录态失效，请重新登录')
     }
   }
+
+  window.addEventListener('popstate', handlePopState)
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', handlePopState)
+})
+
+watch(
+  [
+    () => auth.token,
+    () => ui.page,
+    () => ui.planningProposalId,
+    () => ui.planningView,
+    () => ui.weeklyReportId,
+    () => ui.settingsSection,
+  ],
+  () => {
+    syncPageUrl()
+  },
+)
 </script>
 
 <template>
@@ -768,19 +1041,42 @@ onMounted(async () => {
     :user="auth.user"
     :token="auth.token"
     :lists="lists"
-    @back="ui.page = 'tasks'"
-    @configs-updated="loadNotifyConfigs().catch((error) => setError(error.message))"
+    :initial-section="ui.settingsSection"
+    @back="handleSettingsBack"
+    @open-planning="ui.page = 'planning'"
+    @section-change="(section) => { ui.settingsSection = section || 'task-sources' }"
+    @configs-updated="handleSettingsChanged"
+    @logout="logout"
+  />
+
+  <PlanningPage
+    v-else-if="ui.page === 'planning'"
+    :user="auth.user"
+    :token="auth.token"
+    :lists="lists"
+    :all-tasks="allTasks"
+    :initial-proposal-id="ui.planningProposalId"
+    :initial-view="ui.planningView"
+    :initial-weekly-report-id="ui.weeklyReportId"
+    @back="handlePlanningBack"
+    @open-settings="ui.page = 'settings'"
+    @view-change="(view) => { ui.planningView = view || 'plans' }"
+    @proposal-change="(proposalId) => { ui.planningProposalId = proposalId || '' }"
+    @weekly-report-change="(reportId) => { ui.weeklyReportId = reportId || '' }"
     @logout="logout"
   />
 
   <TasksPage
     v-else
     :user="auth.user"
+    :token="auth.token"
+    :list-groups="listGroups"
     :lists="lists"
     :tasks="tasks"
     :all-tasks="allTasks"
     :notify-configs="notifyConfigs"
     :tags="tagCatalog"
+    :selected-group-id="ui.selectedGroupId"
     :selected-list-id="ui.selectedListId"
     :selected-task-id="ui.selectedTaskId"
     :selected-tag="ui.selectedTag"
@@ -789,10 +1085,14 @@ onMounted(async () => {
     :loading="ui.loading"
     :message="ui.message"
     :error="ui.error"
+    @select-list-group="selectListGroup"
     @select-list="selectList"
     @select-tag="selectTag"
     @select-completed="selectCompleted"
     @select-task="selectTask"
+    @create-list-group="createListGroup"
+    @update-list-group="updateListGroup"
+    @delete-list-group="deleteListGroup"
     @create-list="createList"
     @update-list="updateList"
     @delete-list="deleteList"
@@ -805,6 +1105,7 @@ onMounted(async () => {
     @postpone-task="postponeTask"
     @move-task="moveTask"
     @close-task-detail="ui.selectedTaskId = null"
+    @open-planning="(proposalId) => { ui.page = 'planning'; ui.planningView = 'plans'; ui.planningProposalId = proposalId || ''; ui.weeklyReportId = '' }"
     @open-settings="ui.page = 'settings'"
     @logout="logout"
   />

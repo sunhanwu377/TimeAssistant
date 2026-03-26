@@ -24,6 +24,19 @@ require_cmd() {
   fi
 }
 
+ensure_backend_dependencies() {
+  if python3 -c "import flask" >/dev/null 2>&1; then
+    return
+  fi
+
+  echo "installing backend dependencies..."
+  if ! python3 -m pip --version >/dev/null 2>&1; then
+    echo "python3 -m pip is required to install backend dependencies"
+    exit 1
+  fi
+  python3 -m pip install -r requirements.txt
+}
+
 cleanup() {
   if [ -n "${BACKEND_PID:-}" ] && kill -0 "${BACKEND_PID}" >/dev/null 2>&1; then
     kill "${BACKEND_PID}" >/dev/null 2>&1 || true
@@ -58,6 +71,8 @@ done
 trap cleanup EXIT INT TERM
 
 cd "${ROOT_DIR}"
+
+ensure_backend_dependencies
 
 if [ ! -d "${ROOT_DIR}/frontend/node_modules" ]; then
   echo "installing frontend dependencies..."

@@ -4,7 +4,11 @@ from app.common.auth import jwt_required
 from app.common.nlp import parse_natural_language_task
 from app.common.time import parse_iso_datetime, utc_now
 from app.extensions import db
-from app.models import Task
+from app.models import Task, TaskSource
+from app.services.llm import (
+    get_llm_config_for_user,
+    parse_natural_language_task_with_llm,
+)
 from app.services.tasks import (
     build_task_calendar_view,
     build_task_search_query,
@@ -20,8 +24,61 @@ from app.services.tasks import (
     refresh_user_task_statuses,
     resequence_list,
 )
+from app.services.task_sources.sync import sync_task_to_remote
 
 tasks_bp = Blueprint("tasks", __name__)
+
+
+def apply_task_source_payload(task, payload, fallback_user_id=None):
+    source = payload.get("source")
+    if source is None:
+        if task.source_kind is None:
+            task.source_kind = "manual"
+            task.source_provider = "timeassistant"
+            task.source_label = "TimeAssistant"
+            task.created_via = "manual"
+        return None
+
+    if not isinstance(source, dict):
+        return "source must be an object"
+
+    provider = str(source.get("provider") or "").strip()
+    label = str(source.get("label") or "").strip()
+    if not provider:
+        return "source.provider is required"
+    if not label:
+        return "source.label is required"
+
+    task.source_kind = str(source.get("kind") or "api").strip() or "api"
+    task.source_provider = provider
+    task.source_label = label
+    task.source_external_id = (
+        str(source.get("external_id")).strip()
+        if source.get("external_id") not in (None, "")
+        else None
+    )
+    task.source_sync_mode = (
+        str(source.get("sync_mode")).strip()
+        if source.get("sync_mode") not in (None, "")
+        else "import_only"
+    )
+    task.created_via = str(source.get("created_via") or "api").strip() or "api"
+
+    task_source_id = source.get("task_source_id")
+    if task_source_id not in (None, ""):
+        task_source = TaskSource.query.filter_by(
+            id=task_source_id,
+            user_id=fallback_user_id or task.user_id,
+        ).first()
+        if task_source is None:
+            return "Task source not found"
+        task.source_task_source_id = task_source.id
+        task.source_kind = task_source.source_type
+        task.source_provider = task_source.provider
+        task.source_label = task_source.name
+        task.source_sync_mode = task_source.sync_mode
+
+    return None
 
 
 def get_task_or_404(task_id):
@@ -112,8 +169,17 @@ def create_task():
     if error:
         status_code = 404 if error == "List not found" else 400
         return jsonify({"message": error}), status_code
+    error = apply_task_source_payload(task, payload, fallback_user_id=g.current_user.id)
+    if error:
+        status_code = 404 if error == "Task source not found" else 400
+        return jsonify({"message": error}), status_code
 
     db.session.add(task)
+    try:
+        sync_task_to_remote(task, "create")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
     db.session.commit()
     return jsonify(task.to_dict()), 201
 
@@ -127,20 +193,36 @@ def create_task_from_natural_language():
     list_id = payload.get("list_id")
     if not text:
         return jsonify({"message": "text is required"}), 400
-    if not list_id:
+    llm_config = get_llm_config_for_user(g.current_user.id)
+    use_llm_parser = llm_config is not None and llm_config.enabled
+
+    if not list_id and not use_llm_parser:
         return jsonify({"message": "list_id is required"}), 400
 
-    try:
-        parsed = parse_natural_language_task(text)
-    except ValueError as exc:
-        return jsonify({"message": str(exc)}), 400
+    parsed = None
+    if use_llm_parser:
+        try:
+            llm_result = parse_natural_language_task_with_llm(
+                g.current_user,
+                text,
+                fallback_list_id=list_id,
+            )
+        except ValueError as exc:
+            return jsonify({"message": str(exc)}), 400
+        task_payload = llm_result["task_payload"]
+        parsed = llm_result["raw_response"]
+    else:
+        try:
+            parsed = parse_natural_language_task(text)
+        except ValueError as exc:
+            return jsonify({"message": str(exc)}), 400
 
-    task_payload = {
-        "title": parsed["title"],
-        "list_id": list_id,
-        "start_at": parsed["scheduled_at"].isoformat(),
-        "due_date": parsed["scheduled_at"].isoformat(),
-    }
+        task_payload = {
+            "title": parsed["title"],
+            "list_id": list_id,
+            "start_at": parsed["scheduled_at"].isoformat(),
+            "due_date": parsed["scheduled_at"].isoformat(),
+        }
 
     optional_fields = (
         "description",
@@ -163,7 +245,7 @@ def create_task_from_natural_language():
         if field in payload:
             task_payload[field] = payload[field]
 
-    parsed_tags = parsed.get("tags", [])
+    parsed_tags = parsed.get("tags", []) if isinstance(parsed, dict) else []
     task_payload["title"], inline_tags = extract_inline_tags(task_payload["title"])
     merged_tags = merge_tag_lists(parsed_tags, inline_tags, task_payload.get("tags"))
     if merged_tags:
@@ -179,8 +261,17 @@ def create_task_from_natural_language():
     if error:
         status_code = 404 if error == "List not found" else 400
         return jsonify({"message": error}), status_code
+    error = apply_task_source_payload(task, payload, fallback_user_id=g.current_user.id)
+    if error:
+        status_code = 404 if error == "Task source not found" else 400
+        return jsonify({"message": error}), status_code
 
     db.session.add(task)
+    try:
+        sync_task_to_remote(task, "create")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
     db.session.commit()
     return jsonify({"task": task.to_dict(), "parsed": parsed}), 201
 
@@ -208,6 +299,11 @@ def update_task(task_id):
     if error:
         status_code = 404 if error == "List not found" else 400
         return jsonify({"message": error}), status_code
+    if "source" in payload:
+        error = apply_task_source_payload(task, payload, fallback_user_id=g.current_user.id)
+        if error:
+            status_code = 404 if error == "Task source not found" else 400
+            return jsonify({"message": error}), status_code
 
     if (
         "list_id" in payload
@@ -220,6 +316,11 @@ def update_task(task_id):
     if "sort_order" in payload or "is_pinned" in payload:
         resequence_list(g.current_user.id, task.list_id)
 
+    try:
+        sync_task_to_remote(task, "update")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
     db.session.commit()
     return jsonify(task.to_dict())
 
@@ -231,6 +332,11 @@ def delete_task(task_id):
     if error:
         return error
 
+    try:
+        sync_task_to_remote(task, "delete")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
     db.session.delete(task)
     db.session.commit()
     return jsonify({"message": "Task deleted successfully"})
@@ -244,11 +350,43 @@ def complete_task(task_id):
         return error
 
     next_task = complete_task_instance(task, completed_at=utc_now())
+    try:
+        sync_task_to_remote(task, "complete")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
     db.session.commit()
     payload = {"task": task.to_dict()}
     if next_task is not None:
         payload["next_task"] = next_task.to_dict()
     return jsonify(payload)
+
+
+@tasks_bp.route("/external/tasks", methods=["POST"])
+@jwt_required
+def create_external_task():
+    payload = request.get_json(silent=True) or {}
+    if "source" not in payload:
+        return jsonify({"message": "source is required"}), 400
+
+    task = Task(user_id=g.current_user.id)
+    error = apply_task_payload(g.current_user.id, task, payload, partial=False)
+    if error:
+        status_code = 404 if error == "List not found" else 400
+        return jsonify({"message": error}), status_code
+    error = apply_task_source_payload(task, payload, fallback_user_id=g.current_user.id)
+    if error:
+        status_code = 404 if error == "Task source not found" else 400
+        return jsonify({"message": error}), status_code
+
+    db.session.add(task)
+    try:
+        sync_task_to_remote(task, "create")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
+    db.session.commit()
+    return jsonify(task.to_dict()), 201
 
 
 @tasks_bp.route("/tasks/<int:task_id>/reopen", methods=["POST"])
@@ -275,6 +413,11 @@ def reopen_task(task_id):
     task.status = "pending"
     task.status = derive_task_status(task)
     task.notified_at = None
+    try:
+        sync_task_to_remote(task, "reopen")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
     db.session.commit()
     return jsonify(task.to_dict())
 
@@ -301,6 +444,11 @@ def postpone_task(task_id):
         task.status = derive_task_status(task)
         task.completed_at = None
     task.notified_at = None
+    try:
+        sync_task_to_remote(task, "update")
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({"message": str(exc)}), 400
     db.session.commit()
     return jsonify(task.to_dict())
 

@@ -10,11 +10,14 @@ from flask_cors import CORS
 from werkzeug.exceptions import HTTPException
 
 from app.api.auth import auth_bp
+from app.api.list_groups import list_groups_bp
 from app.api.task_lists import task_lists_bp
 from app.api.notifications import notifications_bp
 from app.api.subtasks import subtasks_bp
 from app.api.tags import tags_bp
 from app.api.tasks import tasks_bp
+from app.api.task_sources import task_sources_bp
+from app.api.user_preferences import user_preferences_bp
 from app.api.llm import llm_bp
 from app.api.webhooks import webhooks_bp
 from app.core.logging import configure_logging
@@ -74,8 +77,11 @@ def create_app(config_object=None):
     app.register_blueprint(auth_bp, url_prefix="/api/auth")
     app.register_blueprint(notifications_bp, url_prefix="/api")
     app.register_blueprint(tags_bp, url_prefix="/api")
+    app.register_blueprint(list_groups_bp, url_prefix="/api")
     app.register_blueprint(task_lists_bp, url_prefix="/api")
     app.register_blueprint(tasks_bp, url_prefix="/api")
+    app.register_blueprint(task_sources_bp, url_prefix="/api")
+    app.register_blueprint(user_preferences_bp, url_prefix="/api")
     app.register_blueprint(subtasks_bp, url_prefix="/api")
     app.register_blueprint(llm_bp, url_prefix="/api")
     app.register_blueprint(webhooks_bp)

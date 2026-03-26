@@ -33,6 +33,10 @@ class User(TimestampMixin, db.Model):
                                  lazy=True,
                                  uselist=False,
                                  cascade="all, delete-orphan")
+    task_sources = db.relationship("TaskSource",
+                                   backref="user",
+                                   lazy=True,
+                                   cascade="all, delete-orphan")
     webhook_configs = db.relationship("WebhookConfig",
                                       backref="user",
                                       lazy=True,
@@ -41,6 +45,10 @@ class User(TimestampMixin, db.Model):
                            backref="user",
                            lazy=True,
                            cascade="all, delete-orphan")
+    list_groups = db.relationship("ListGroup",
+                                  backref="user",
+                                  lazy=True,
+                                  cascade="all, delete-orphan")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)

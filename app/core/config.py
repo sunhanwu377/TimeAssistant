@@ -32,6 +32,12 @@ class Config(object):
     PASSWORD_RESET_TOKEN_EXPIRES_IN = int(
         os.getenv("PASSWORD_RESET_TOKEN_EXPIRES_IN", "1800")
     )
+    PLAN_PROPOSAL_TOKEN_EXPIRES_IN = int(
+        os.getenv("PLAN_PROPOSAL_TOKEN_EXPIRES_IN", str(7 * 24 * 3600))
+    )
+    LLM_REQUEST_TIMEOUT_SECONDS = int(
+        os.getenv("LLM_REQUEST_TIMEOUT_SECONDS", "180")
+    )
     AUTH_EMAIL_HOST = os.getenv("AUTH_EMAIL_HOST", "")
     AUTH_EMAIL_PORT = int(os.getenv("AUTH_EMAIL_PORT", "587"))
     AUTH_EMAIL_USERNAME = os.getenv("AUTH_EMAIL_USERNAME", "")
@@ -51,6 +57,23 @@ class Config(object):
     SCHEDULER_TASK_STATUS_JOB_ID = "task_status_refresh"
     SCHEDULER_TASK_STATUS_INTERVAL_SECONDS = int(
         os.getenv("SCHEDULER_TASK_STATUS_INTERVAL_SECONDS", "60"))
+    SCHEDULER_TASK_SOURCE_SYNC_JOB_ID = "task_source_auto_sync"
+    SCHEDULER_TASK_SOURCE_SYNC_INTERVAL_SECONDS = int(
+        os.getenv("SCHEDULER_TASK_SOURCE_SYNC_INTERVAL_SECONDS", "60"))
+    SCHEDULER_PLAN_JOB_ID = "plan_delivery"
+    SCHEDULER_WEEKLY_SUMMARY_JOB_ID = "weekly_summary_sunday_delivery"
+    SCHEDULER_PLAN_DELIVERY_HOUR = int(
+        os.getenv("SCHEDULER_PLAN_DELIVERY_HOUR", "21")
+    )
+    SCHEDULER_PLAN_DELIVERY_MINUTE = int(
+        os.getenv("SCHEDULER_PLAN_DELIVERY_MINUTE", "0")
+    )
+    SCHEDULER_WEEKLY_SUMMARY_DELIVERY_HOUR = int(
+        os.getenv("SCHEDULER_WEEKLY_SUMMARY_DELIVERY_HOUR", "20")
+    )
+    SCHEDULER_WEEKLY_SUMMARY_DELIVERY_MINUTE = int(
+        os.getenv("SCHEDULER_WEEKLY_SUMMARY_DELIVERY_MINUTE", "55")
+    )
     SCHEDULER_MISFIRE_GRACE_TIME = int(
         os.getenv("SCHEDULER_MISFIRE_GRACE_TIME", "300"))
     SCHEDULER_JOBSTORES = {

@@ -35,7 +35,7 @@ class NotificationConfig(TimestampMixin, db.Model):
         def _mask_value(key, value):
             if value is None:
                 return value
-            if key in {"password", "token", "webhook_url", "device_key", "api_key"}:
+            if key in {"password", "token", "webhook_url", "device_key", "api_key", "app_secret", "client_secret"}:
                 return "***" + str(value)[-4:]
             return value
 
