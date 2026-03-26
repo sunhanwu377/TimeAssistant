@@ -1,4 +1,5 @@
 ARG FRONTEND_BASE_IMAGE=docker.1ms.run/node:20-alpine
+ARG PYTHON_BASE_IMAGE=docker.1ms.run/python:3.10-slim
 FROM ${FRONTEND_BASE_IMAGE} AS frontend-build
 
 WORKDIR /web
@@ -18,7 +19,6 @@ ARG VITE_API_BASE_URL=
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build
 
-ARG PYTHON_BASE_IMAGE=docker.1ms.run/python:3.10-slim
 FROM ${PYTHON_BASE_IMAGE}
 
 WORKDIR /app
