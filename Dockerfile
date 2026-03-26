@@ -1,5 +1,5 @@
-ARG FRONTEND_BASE_IMAGE=docker.1ms.run/node:20-alpine
-ARG PYTHON_BASE_IMAGE=docker.1ms.run/python:3.10-slim
+ARG FRONTEND_BASE_IMAGE=docker.m.daocloud.io/library/node:20-alpine
+ARG PYTHON_BASE_IMAGE=docker.m.daocloud.io/library/python:3.10-slim
 FROM ${FRONTEND_BASE_IMAGE} AS frontend-build
 
 WORKDIR /web
