@@ -784,6 +784,93 @@ def test_plan_proposal_marks_capacity_overload(
         assert payload["raw_response"]["capacity_overview"]["overloaded_days"][0]["over_capacity_minutes"] == 60
 
 
+def test_plan_proposal_includes_reasoning_for_suggestions_and_deferred_tasks(
+    app,
+    user,
+    default_list,
+    monkeypatch,
+):
+    from app.models import LLMConfig, User
+    from app.services.llm import create_three_day_plan_proposal
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+
+        first_task = Task(
+            title="Write proposal",
+            list_id=default_list,
+            user_id=user,
+            priority="high",
+            estimated_duration_minutes=90,
+            due_date=parse_iso_datetime("2026-03-27T18:00:00+08:00"),
+        )
+        second_task = Task(
+            title="Review notes",
+            list_id=default_list,
+            user_id=user,
+            priority="medium",
+            estimated_duration_minutes=60,
+        )
+        db.session.add(first_task)
+        db.session.add(second_task)
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm._call_llm",
+            lambda *args, **kwargs: {
+                "content": json.dumps(
+                    {
+                        "suggestions": [
+                            {
+                                "task_id": first_task.id,
+                                "proposed_start_at": "2026-03-27T09:00:00+08:00",
+                                "proposed_due_date": "2026-03-27T10:30:00+08:00",
+                                "target_list_name": "工作",
+                                "proposed_priority": "high",
+                                "needs_reminder": True,
+                                "reasoning": "因为截止时间在今天晚些时候，且优先级高，所以优先放在上午专注时段处理。",
+                            }
+                        ],
+                        "deferred_tasks": [
+                            {
+                                "task_id": second_task.id,
+                                "reasoning": "当前容量优先留给更紧急任务，且这项任务优先级更低，所以延后到后续周期。",
+                            }
+                        ],
+                    },
+                    ensure_ascii=True,
+                ),
+                "usage": {"prompt_tokens": 9, "completion_tokens": 11, "total_tokens": 20},
+            },
+        )
+        monkeypatch.setattr(
+            "app.services.llm._resolve_proposed_list_id",
+            lambda user_id, task, target_list_name: task.list_id,
+        )
+
+        payload = create_three_day_plan_proposal(
+            db.session.get(User, user),
+            window_start_at=parse_iso_datetime("2026-03-27T00:00:00+08:00"),
+            window_end_at=parse_iso_datetime("2026-03-29T23:59:59+08:00"),
+            delivery_kind="manual",
+        )
+
+        assert payload["suggestions"][0]["reasoning"]
+        deferred_tasks = payload["raw_response"]["deferred_tasks"]
+        assert len(deferred_tasks) == 1
+        assert deferred_tasks[0]["id"] == second_task.id
+        assert "容量" in deferred_tasks[0]["reasoning"]
+
+
 def test_generate_schedule_does_not_move_task_to_inbox(app, user, default_list, monkeypatch):
     from app.models import LLMConfig, TaskList, User
     from app.services.llm import generate_three_day_schedule
