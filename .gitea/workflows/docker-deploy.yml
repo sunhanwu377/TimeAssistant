@@ -2,8 +2,8 @@ name: Build And Deploy Docker
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - "v*.*.*"
 
 defaults:
   run:
@@ -31,6 +31,21 @@ jobs:
 
       - name: Verify Docker
         run: docker version
+
+      - name: Verify release tag matches app version
+        run: |
+          set -eu
+          RELEASE_TAG="$(git describe --tags --exact-match)"
+          APP_VERSION="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' app/core/version.py)"
+          if [ -z "${APP_VERSION}" ]; then
+            echo "failed to read app version from app/core/version.py"
+            exit 1
+          fi
+          if [ "${RELEASE_TAG}" != "v${APP_VERSION}" ]; then
+            echo "release tag ${RELEASE_TAG} does not match app version v${APP_VERSION}"
+            exit 1
+          fi
+          echo "release tag ${RELEASE_TAG} matches app version ${APP_VERSION}"
 
       - name: Build and deploy with Docker Compose
         env:

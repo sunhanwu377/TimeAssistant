@@ -94,6 +94,7 @@ SQLite 数据默认保存在本地 `instance/` 目录。
 ## 文档入口
 
 - 开发与部署说明：[docs/development.md](docs/development.md)
+- 发布流程说明：[docs/release-process.md](docs/release-process.md)
 - API 描述：[docs/openapi.yaml](docs/openapi.yaml)
 - Postman 集合：[docs/postman/TimeAssistant.postman_collection.json](docs/postman/TimeAssistant.postman_collection.json)
 - 本地 Postman 环境：[docs/postman/TimeAssistant.local.postman_environment.json](docs/postman/TimeAssistant.local.postman_environment.json)
@@ -104,5 +105,4 @@ SQLite 数据默认保存在本地 `instance/` 目录。
 - 生产环境必须配置强随机 `SECRET_KEY`
 - 默认时区是 `Asia/Shanghai`
 - 定时任务默认开启，周报和规划会按配置自动生成
-
 
