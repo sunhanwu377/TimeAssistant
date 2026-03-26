@@ -4,6 +4,7 @@ from app.common.time import utc_now
 from app.extensions import db
 from app.models import Task, TaskSource, TaskSourceLink
 from app.services.tasks import ensure_user_tags, next_sort_order
+from app.services.tasks.schedule_fields import sync_task_schedule_fields
 from app.services.tasks.service import normalize_priority
 from app.services.task_sources import get_task_source_adapter
 
@@ -143,6 +144,7 @@ def apply_remote_task_to_local(task_source, task, remote_task):
     task.source_sync_mode = task_source.sync_mode
     task.source_task_source_id = task_source.id
     task.created_via = "task_source"
+    sync_task_schedule_fields(task)
 
 
 def filter_remote_tasks(task_source, remote_tasks, now=None):

@@ -2,6 +2,7 @@ from app.common.time import utc_now
 from app.extensions import db
 from app.models import Task, User
 from app.services.tasks.recurrence import build_next_recurring_task
+from app.services.tasks.schedule_fields import sync_task_schedule_fields
 
 ACTIVE_TASK_STATUSES = ("pending", "not_started", "in_progress", "overdue")
 TASK_STATUSES = ACTIVE_TASK_STATUSES + ("completed", )
@@ -40,8 +41,9 @@ def derive_task_status(task, now=None):
 def refresh_task_status(task, now=None):
     """Refresh one task in-place and return whether the status changed."""
     now = now or utc_now()
+    schedule_changed = sync_task_schedule_fields(task)
     if task.status == "completed":
-        return False
+        return schedule_changed
 
     if (
         task.auto_complete_on_overdue
@@ -53,7 +55,7 @@ def refresh_task_status(task, now=None):
 
     next_status = derive_task_status(task, now=now)
     if task.status == next_status:
-        return False
+        return schedule_changed
 
     task.status = next_status
     return True
