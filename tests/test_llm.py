@@ -151,6 +151,46 @@ def test_generate_weekly_summary_does_not_regenerate_existing_report(
         assert WeeklySummaryReport.query.count() == 1
 
 
+def test_weekly_summary_stats_distinguish_on_time_and_late_completion(
+    app, user, default_list
+):
+    from app.services.llm import _build_task_snapshot, _build_weekly_summary_stats
+
+    with app.app_context():
+        on_time_task = Task(
+            title="On time task",
+            list_id=default_list,
+            user_id=user,
+            status="completed",
+            due_date=parse_iso_datetime("2099-03-27T18:00:00+08:00"),
+            completed_at=parse_iso_datetime("2099-03-27T17:00:00+08:00"),
+        )
+        late_task = Task(
+            title="Late task",
+            list_id=default_list,
+            user_id=user,
+            status="completed",
+            due_date=parse_iso_datetime("2026-03-23T18:00:00+08:00"),
+            completed_at=parse_iso_datetime("2026-03-24T10:00:00+08:00"),
+        )
+        db.session.add(on_time_task)
+        db.session.add(late_task)
+        db.session.commit()
+
+        task_snapshots = [
+            _build_task_snapshot(on_time_task),
+            _build_task_snapshot(late_task),
+        ]
+        stats = _build_weekly_summary_stats(
+            task_snapshots,
+            parse_iso_datetime("2026-03-29T23:59:59+08:00"),
+        )
+
+        assert stats["completed_task_count"] == 2
+        assert stats["completed_on_time_count"] == 1
+        assert stats["completed_late_count"] == 1
+
+
 def test_generate_and_accept_schedule_suggestion(
     client, auth_headers, default_list, app, monkeypatch
 ):

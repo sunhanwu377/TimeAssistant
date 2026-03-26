@@ -141,11 +141,29 @@ class Task(TimestampMixin, db.Model):
         }
         return payload
 
+    def get_completion_timing(self):
+        if self.completed_at is None:
+            return "not_completed"
+        if self.due_date is None:
+            return "completed_unscheduled"
+        if self.completed_at > self.due_date:
+            return "completed_late"
+        if self.start_at is not None and self.completed_at < self.start_at:
+            return "completed_early"
+        return "completed_on_time"
+
+    def get_completion_delay_seconds(self):
+        if self.completed_at is None or self.due_date is None:
+            return None
+        return int((self.completed_at - self.due_date).total_seconds())
+
     def to_dict(self, include_subtasks=False):
         notify_at = self.get_notify_at()
         completed_subtask_count = len(
             [item for item in self.subtasks if item.status == "completed"]
         )
+        completion_timing = self.get_completion_timing()
+        completion_delay_seconds = self.get_completion_delay_seconds()
         payload = {
             "id":
             self.id,
@@ -173,6 +191,14 @@ class Task(TimestampMixin, db.Model):
             serialize_datetime(self.recurrence_end_at),
             "completed_at":
             serialize_datetime(self.completed_at),
+            "completion_timing":
+            completion_timing,
+            "completed_on_time":
+            completion_timing in ("completed_on_time", "completed_early"),
+            "completed_late":
+            completion_timing == "completed_late",
+            "completion_delay_seconds":
+            completion_delay_seconds,
             "auto_complete_on_overdue":
             self.auto_complete_on_overdue,
             "is_pinned":
