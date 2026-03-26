@@ -187,7 +187,7 @@ def test_update_task_recomputes_estimated_duration_from_start_and_due_date(
     assert data["estimated_duration_minutes"] == 135
 
 
-def test_get_daily_capacity_only_counts_capacity_windows_in_total_usage(
+def test_get_daily_capacity_display_uses_full_day_total(
         client, auth_headers, default_list):
     client.post(
         "/api/tasks",
@@ -207,8 +207,12 @@ def test_get_daily_capacity_only_counts_capacity_windows_in_total_usage(
 
     assert response.status_code == 200
     data = response.get_json()
-    assert data["occupied_minutes"] == 0
+    assert data["total_capacity_minutes"] == 1440
+    assert data["occupied_minutes"] == 60
     assert data["timeline_occupied_minutes"] == 60
+    assert len(data["time_windows"]) == 7
+    assert data["time_windows"][0]["kind"] == "rest"
+    assert data["time_windows"][0]["label"] == "休息时间"
     assert data["time_windows"][0]["occupied_minutes"] == 60
 
 
@@ -398,15 +402,21 @@ def test_get_daily_capacity_excludes_completed_tasks(
     assert response.status_code == 200
     data = response.get_json()
     assert data["date"] == "2026-03-27"
-    assert data["total_capacity_minutes"] == 540
+    assert data["total_capacity_minutes"] == 1440
     assert data["occupied_minutes"] == 90
-    assert data["remaining_minutes"] == 450
+    assert data["remaining_minutes"] == 1350
     assert data["scheduled_task_count"] == 1
     assert data["has_overload"] is False
-    assert data["time_windows"][0]["kind"] == "other"
-    assert data["time_windows"][1]["kind"] == "core_work"
+    assert [item["kind"] for item in data["time_windows"]] == [
+        "rest",
+        "core_work",
+        "rest",
+        "core_work",
+        "rest",
+        "study",
+        "rest",
+    ]
     assert data["time_windows"][1]["occupied_minutes"] == 90
-    assert data["time_windows"][-1]["kind"] == "other"
 
 
 def test_get_daily_capacity_allocates_early_task_to_other_window(
@@ -430,9 +440,9 @@ def test_get_daily_capacity_allocates_early_task_to_other_window(
 
     assert response.status_code == 200
     data = response.get_json()
-    assert data["occupied_minutes"] == 0
+    assert data["occupied_minutes"] == 60
     assert data["timeline_occupied_minutes"] == 60
-    assert data["time_windows"][0]["kind"] == "other"
+    assert data["time_windows"][0]["kind"] == "rest"
     assert data["time_windows"][0]["occupied_minutes"] == 60
 
 
@@ -457,8 +467,84 @@ def test_get_daily_capacity_includes_due_only_task_crossing_midnight(
     assert response.status_code == 200
     data = response.get_json()
     assert data["scheduled_task_count"] == 1
+    assert data["occupied_minutes"] == 60
     assert data["timeline_occupied_minutes"] == 60
     assert data["time_windows"][0]["occupied_minutes"] == 60
+
+
+def test_get_daily_capacity_excludes_tasks_from_other_dates(
+        client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "March 27 task",
+            "list_id": default_list,
+            "estimated_duration_minutes": 120,
+            "start_at": "2026-03-27T14:00:00",
+            "due_date": "2026-03-27T16:00:00",
+        },
+        headers=auth_headers,
+    )
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "March 28 task",
+            "list_id": default_list,
+            "estimated_duration_minutes": 120,
+            "start_at": "2026-03-28T14:00:00",
+            "due_date": "2026-03-28T16:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/daily-capacity?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["scheduled_task_count"] == 1
+    assert data["occupied_minutes"] == 120
+    assert data["time_windows"][3]["occupied_minutes"] == 120
+
+
+def test_get_daily_capacity_display_caps_overlap_within_full_day(
+        client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Long task",
+            "list_id": default_list,
+            "estimated_duration_minutes": 1200,
+            "start_at": "2026-03-26T15:56:00",
+            "due_date": "2026-03-27T11:56:00",
+        },
+        headers=auth_headers,
+    )
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Nested task",
+            "list_id": default_list,
+            "estimated_duration_minutes": 30,
+            "start_at": "2026-03-27T10:41:00",
+            "due_date": "2026-03-27T11:11:00",
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/daily-capacity?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["occupied_minutes"] == (11 * 60) + 56
+    assert data["occupied_minutes"] <= 1440
+    assert data["time_windows"][0]["occupied_minutes"] == 9 * 60
+    assert data["time_windows"][1]["occupied_minutes"] == (2 * 60) + 56
 
 
 def test_task_normalizes_legacy_quadrant_priority_strategy(
@@ -1158,6 +1244,52 @@ def test_create_task_from_natural_language_uses_llm_estimated_duration_fallback(
 
     assert response.status_code == 201
     data = response.get_json()
+    assert data["task"]["estimated_duration_minutes"] == 60
+
+
+def test_create_task_from_natural_language_skips_llm_when_manual_schedule_is_set(
+        client, auth_headers, default_list, app, monkeypatch):
+    from app.models import LLMConfig
+    from app.extensions import db
+
+    with app.app_context():
+        config = LLMConfig(
+            user_id=1,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        config.set_config({})
+        db.session.add(config)
+        db.session.commit()
+
+    def fail_if_called(*args, **kwargs):
+        raise AssertionError("LLM parser should not be called")
+
+    monkeypatch.setattr(
+        "app.api.tasks.parse_natural_language_task_with_llm",
+        fail_if_called,
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language",
+        json={
+            "text": "准备明天的汇报",
+            "list_id": default_list,
+            "start_at": "2026-03-28T09:00:00",
+            "due_date": "2026-03-28T10:00:00",
+            "estimated_duration_minutes": 60,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["task"]["title"] == "准备明天的汇报"
+    assert data["task"]["start_at"].startswith("2026-03-28T09:00:00")
+    assert data["task"]["due_date"].startswith("2026-03-28T10:00:00")
     assert data["task"]["estimated_duration_minutes"] == 60
 
 

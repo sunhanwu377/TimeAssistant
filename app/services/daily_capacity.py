@@ -152,6 +152,8 @@ def _build_task_interval_minutes(task, target_date):
     local_due = to_local_datetime(due_date) if due_date is not None else None
 
     if local_start is not None and local_due is not None:
+        if target_date < local_start.date() or target_date > local_due.date():
+            return None
         start_minutes = (local_start.hour * 60) + local_start.minute
         end_minutes = (local_due.hour * 60) + local_due.minute
         if local_start.date() < target_date:
@@ -224,6 +226,75 @@ def _allocate_minutes_to_windows(task_entries, windows, target_date):
             if best_index is not None and overlaps[best_index] > 0:
                 allocations[best_index] += diff
     return allocations
+
+
+def _merge_ranges(ranges):
+    if not ranges:
+        return []
+    ordered = sorted(ranges, key=lambda item: (item[0], item[1]))
+    merged = [ordered[0]]
+    for start_value, end_value in ordered[1:]:
+        last_start, last_end = merged[-1]
+        if start_value <= last_end:
+            merged[-1] = (last_start, max(last_end, end_value))
+        else:
+            merged.append((start_value, end_value))
+    return merged
+
+
+def _calculate_union_occupancy_by_windows(task_entries, windows, target_date):
+    window_ranges = [[] for _ in windows]
+    for task in task_entries:
+        interval = _build_task_interval_minutes(task, target_date)
+        if interval is None:
+            continue
+        for index, window in enumerate(windows):
+            window_start = _parse_clock_text(window["start"])
+            window_end = _parse_clock_text(window["end"])
+            overlap_start = max(interval["start_minutes"], window_start)
+            overlap_end = min(interval["end_minutes"], window_end)
+            if overlap_end > overlap_start:
+                window_ranges[index].append((overlap_start, overlap_end))
+
+    occupancies = []
+    for ranges in window_ranges:
+        merged = _merge_ranges(ranges)
+        occupancies.append(sum(end_value - start_value for start_value, end_value in merged))
+    return occupancies
+
+
+def _build_display_capacity_windows(base_windows, occupancies):
+    payload = []
+    for index, window in enumerate(base_windows):
+        display_kind = window["kind"] if window["kind"] in ("core_work", "study") else "rest"
+        if display_kind == "core_work":
+            display_label = "核心工作时间"
+        elif display_kind == "study":
+            display_label = "学习时间"
+        else:
+            display_label = "休息时间"
+        occupied_minutes = occupancies[index]
+        duration_minutes = window["duration_minutes"]
+        usage_ratio = 0
+        if duration_minutes > 0:
+            usage_ratio = round(
+                float(occupied_minutes) / float(duration_minutes),
+                4,
+            )
+        payload.append(
+            {
+                "label": display_label,
+                "kind": display_kind,
+                "start": window["start"],
+                "end": window["end"],
+                "duration_minutes": duration_minutes,
+                "occupied_minutes": occupied_minutes,
+                "remaining_minutes": max(0, duration_minutes - occupied_minutes),
+                "usage_ratio": usage_ratio,
+                "has_overload": False,
+            }
+        )
+    return payload
 
 
 def _task_has_interval_on_date(task, target_date):
@@ -332,9 +403,9 @@ def build_daily_capacity_payload(user_id, target_date=None, tasks=None, extra_ta
                 "has_overload": occupied_window_minutes > item["duration_minutes"],
             }
         )
-    occupied_minutes = _sum_capacity_minutes(windows, combined_allocations)
     timeline_occupied_minutes = sum(max(0, item) for item in combined_allocations)
-    proposed_minutes = _sum_capacity_minutes(windows, proposed_allocations)
+    occupied_minutes = timeline_occupied_minutes
+    proposed_minutes = sum(max(0, item) for item in proposed_allocations)
     remaining_minutes = max(0, total_capacity_minutes - occupied_minutes)
     over_capacity_minutes = max(0, occupied_minutes - total_capacity_minutes)
     usage_ratio = 0
@@ -352,6 +423,44 @@ def build_daily_capacity_payload(user_id, target_date=None, tasks=None, extra_ta
         "scheduled_task_count": len(scheduled_tasks),
         "timeline_occupied_minutes": timeline_occupied_minutes,
         "proposed_minutes": proposed_minutes,
+        "usage_ratio": usage_ratio,
+    }
+
+
+def build_daily_capacity_display_payload(user_id, target_date=None, tasks=None):
+    target_date = target_date or local_date(utc_now())
+    preference = _merge_capacity_preference(user_id)
+    windows = _build_capacity_windows(target_date, preference)
+
+    scheduled_tasks = tasks
+    if scheduled_tasks is None:
+        scheduled_tasks = _load_scheduled_tasks_for_range(
+            user_id,
+            target_date,
+            target_date,
+        )
+
+    occupancies = _calculate_union_occupancy_by_windows(
+        scheduled_tasks,
+        windows,
+        target_date,
+    )
+    display_windows = _build_display_capacity_windows(windows, occupancies)
+    occupied_minutes = sum(item["occupied_minutes"] for item in display_windows)
+    total_minutes = 24 * 60
+    usage_ratio = round(float(occupied_minutes) / float(total_minutes), 4) if total_minutes else 0
+
+    return {
+        "date": _serialize_date(target_date),
+        "time_windows": display_windows,
+        "total_capacity_minutes": total_minutes,
+        "occupied_minutes": occupied_minutes,
+        "remaining_minutes": max(0, total_minutes - occupied_minutes),
+        "over_capacity_minutes": 0,
+        "has_overload": False,
+        "scheduled_task_count": len(scheduled_tasks),
+        "timeline_occupied_minutes": occupied_minutes,
+        "proposed_minutes": 0,
         "usage_ratio": usage_ratio,
     }
 
