@@ -10,7 +10,7 @@ TimeAssistant 使用单仓库结构：
 - 鉴权：JWT
 - 容器部署：单个 Flask 容器同时提供前端静态资源和 `/api/*`
 
-当前版本：`1.6.8`
+当前版本：`1.6.9`
 
 ## Repository Layout
 
