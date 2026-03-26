@@ -615,6 +615,55 @@ def test_generate_schedule_ignores_fully_scheduled_tasks_and_keeps_partial_time(
         assert suggestion.proposed_notify_enabled is True
 
 
+def test_generate_schedule_payload_contains_estimated_duration_minutes(
+    app,
+    user,
+    default_list,
+    monkeypatch,
+):
+    from app.models import LLMConfig, User
+    from app.services.llm import generate_three_day_schedule
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+
+        task = Task(
+            title="Write proposal",
+            list_id=default_list,
+            user_id=user,
+            estimated_duration_minutes=90,
+        )
+        db.session.add(task)
+        db.session.commit()
+
+        captured = {}
+
+        def fake_call_llm(config, messages, expect_json=False):
+            captured["payload"] = json.loads(messages[-1]["content"])
+            return {
+                "content": '{"suggestions":[]}',
+                "usage": {"prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10},
+            }
+
+        monkeypatch.setattr("app.services.llm._call_llm", fake_call_llm)
+
+        generate_three_day_schedule(db.session.get(User, user))
+
+        assert (
+            captured["payload"]["tasks_needing_schedule"][0]["estimated_duration_minutes"]
+            == 90
+        )
+
+
 def test_generate_schedule_does_not_move_task_to_inbox(app, user, default_list, monkeypatch):
     from app.models import LLMConfig, TaskList, User
     from app.services.llm import generate_three_day_schedule

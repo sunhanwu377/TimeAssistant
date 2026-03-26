@@ -11,6 +11,7 @@ def test_create_task(client, auth_headers, default_list):
             "description": "Before Monday",
             "list_id": default_list,
             "priority": "high",
+            "estimated_duration_minutes": 90,
             "due_date": "2026-03-30T09:00:00",
             "reminder_at": "2026-03-29T20:00:00",
             "is_pinned": True,
@@ -25,6 +26,7 @@ def test_create_task(client, auth_headers, default_list):
     assert data["status"] == "in_progress"
     assert data["is_pinned"] is True
     assert data["auto_complete_on_overdue"] is False
+    assert data["estimated_duration_minutes"] == 90
     assert data["tags"] == ["work", "important"]
     assert data["reminder_at"].startswith("2026-03-29T20:00:00")
     assert data["source"]["provider"] == "timeassistant"
@@ -35,6 +37,21 @@ def test_create_task(client, auth_headers, default_list):
     assert tag_response.status_code == 200
     tag_names = [item["name"] for item in tag_response.get_json()]
     assert sorted(tag_names) == ["important", "work"]
+
+
+def test_create_task_uses_default_estimated_duration_when_missing(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Finish report",
+            "list_id": default_list,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    assert response.get_json()["estimated_duration_minutes"] == 30
 
 
 def test_create_task_extracts_inline_tags_from_title(
@@ -86,6 +103,40 @@ def test_create_task_supports_recurrence_fields(
     assert data["recurrence_interval"] == 1
     assert data["recurrence_days"] == [0, 2, 4]
     assert data["recurrence_end_at"].startswith("2026-04-30T23:59:59")
+
+
+def test_create_task_validates_estimated_duration_minutes(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Weekly review",
+            "list_id": default_list,
+            "estimated_duration_minutes": 0,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 400
+    assert response.get_json()["message"] == (
+        "estimated_duration_minutes must be greater than 0"
+    )
+
+
+def test_create_task_treats_empty_estimated_duration_as_default(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Weekly review",
+            "list_id": default_list,
+            "estimated_duration_minutes": "",
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    assert response.get_json()["estimated_duration_minutes"] == 30
 
 
 def test_create_external_task_requires_source(client, auth_headers, default_list):
@@ -759,6 +810,7 @@ def test_create_task_from_natural_language(client, auth_headers, default_list,
         lambda text: {
             "title": "代码开发",
             "scheduled_at": datetime(2026, 3, 22, 15, 0, 0),
+            "estimated_duration_minutes": 45,
             "source_text": text,
         },
     )
@@ -781,6 +833,7 @@ def test_create_task_from_natural_language(client, auth_headers, default_list,
     assert data["task"]["title"] == "代码开发"
     assert data["task"]["start_at"].startswith("2026-03-22T15:00:00")
     assert data["task"]["due_date"].startswith("2026-03-22T15:00:00")
+    assert data["task"]["estimated_duration_minutes"] == 45
     assert data["task"]["notify_at"].startswith("2026-03-22T14:30:00")
 
 
@@ -812,6 +865,7 @@ def test_create_task_from_natural_language_uses_llm_when_enabled(
                 "title": "买菜",
                 "list_id": llm_list_id,
                 "priority": "medium",
+                "estimated_duration_minutes": 30,
                 "tags": ["life", "errand"],
                 "start_at": "2026-03-23T18:30:00",
                 "due_date": "2026-03-23T19:00:00",
@@ -820,6 +874,7 @@ def test_create_task_from_natural_language_uses_llm_when_enabled(
                 "title": "买菜",
                 "target_list_name": "生活",
                 "priority": "medium",
+                "estimated_duration_minutes": 30,
                 "tags": ["life", "errand"],
             },
             "model_name": "gpt-test",
@@ -836,9 +891,57 @@ def test_create_task_from_natural_language_uses_llm_when_enabled(
     data = response.get_json()
     assert data["task"]["title"] == "买菜"
     assert data["task"]["priority"] == "medium"
+    assert data["task"]["estimated_duration_minutes"] == 30
     assert data["task"]["list_id"] == llm_list_id
     assert sorted(data["task"]["tags"]) == ["errand", "life"]
     assert data["parsed"]["target_list_name"] == "生活"
+
+
+def test_create_task_from_natural_language_uses_llm_estimated_duration_fallback(
+        client, auth_headers, default_list, app, monkeypatch):
+    from app.models import LLMConfig
+    from app.extensions import db
+
+    with app.app_context():
+        config = LLMConfig(
+            user_id=1,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        config.set_config({})
+        db.session.add(config)
+        db.session.commit()
+
+    monkeypatch.setattr(
+        "app.api.tasks.parse_natural_language_task_with_llm",
+        lambda user, text, fallback_list_id=None: {
+            "task_payload": {
+                "title": "准备汇报",
+                "list_id": fallback_list_id,
+                "priority": "medium",
+                "estimated_duration_minutes": 60,
+            },
+            "raw_response": {
+                "title": "准备汇报",
+                "priority": "medium",
+                "estimated_duration_minutes": 60,
+            },
+            "model_name": "gpt-test",
+        },
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language",
+        json={"text": "准备明天的汇报", "list_id": default_list},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["task"]["estimated_duration_minutes"] == 60
 
 
 def test_create_task_from_natural_language_extracts_inline_tags(
@@ -883,6 +986,22 @@ def test_natural_language_requires_parseable_time(client, auth_headers,
     )
 
     assert response.status_code == 400
+
+
+def test_natural_language_parser_extracts_estimated_duration_from_text(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks/natural-language",
+        json={
+            "text": "明天下午三点花2小时完成代码开发",
+            "list_id": default_list,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["task"]["estimated_duration_minutes"] == 120
 
 
 def test_list_summary_contains_completion_progress(client, auth_headers,

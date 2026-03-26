@@ -203,6 +203,19 @@ def apply_task_payload(user_id, task, payload, partial=True):
     else:
         sort_order = None
 
+    if "estimated_duration_minutes" in payload:
+        if payload["estimated_duration_minutes"] in (None, ""):
+            estimated_duration_minutes = 30
+        else:
+            try:
+                estimated_duration_minutes = int(payload["estimated_duration_minutes"])
+            except (TypeError, ValueError):
+                return "estimated_duration_minutes must be an integer"
+            if estimated_duration_minutes <= 0:
+                return "estimated_duration_minutes must be greater than 0"
+    else:
+        estimated_duration_minutes = 30
+
     if "is_pinned" in payload and not isinstance(payload["is_pinned"], bool):
         return "is_pinned must be a boolean"
 
@@ -283,6 +296,10 @@ def apply_task_payload(user_id, task, payload, partial=True):
         task.description = payload["description"]
     if "priority" in payload:
         task.priority = normalized_priority
+    if "estimated_duration_minutes" in payload:
+        task.estimated_duration_minutes = estimated_duration_minutes
+    elif not partial and not task.estimated_duration_minutes:
+        task.estimated_duration_minutes = 30
     if "start_at" in payload:
         if payload["start_at"] in (None, ""):
             task.start_at = None

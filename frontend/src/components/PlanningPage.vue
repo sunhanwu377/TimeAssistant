@@ -74,6 +74,22 @@ function formatDateTimeShort(dateText) {
   return formatWallClockDateShort(dateText)
 }
 
+function formatEstimatedDuration(value) {
+  const minutes = Number(value || 0)
+  if (!minutes || Number.isNaN(minutes) || minutes <= 0) {
+    return ''
+  }
+  if (minutes < 60) {
+    return `${minutes} 分钟`
+  }
+  const hours = Math.floor(minutes / 60)
+  const remainingMinutes = minutes % 60
+  if (!remainingMinutes) {
+    return `${hours} 小时`
+  }
+  return `${hours} 小时 ${remainingMinutes} 分钟`
+}
+
 function formatTokenText(item) {
   const total = Number(item?.total_tokens || 0)
   const prompt = Number(item?.prompt_tokens || 0)
@@ -235,6 +251,7 @@ const proposalAgenda = computed(() => {
       due_date: task.due_date,
       list_name: resolveListName(task.list_id),
       priority: task.priority,
+      estimated_duration_minutes: task.estimated_duration_minutes,
       tone: 'fixed',
       status: '固定任务',
       source_kind: 'fixed',
@@ -252,6 +269,7 @@ const proposalAgenda = computed(() => {
       due_date: suggestion.proposed_due_date,
       list_name: resolveListName(suggestion.proposed_list_id || task?.list_id),
       priority: suggestion.proposed_priority || task?.priority,
+      estimated_duration_minutes: task?.estimated_duration_minutes,
       tone: 'proposal',
       status: selectedProposal.value.status === 'pending' ? '待确认' : selectedProposal.value.status === 'accepted' ? '已接受' : '已拒绝',
       source_kind: 'ai',
@@ -613,6 +631,7 @@ onMounted(() => {
                     <div class="planning-task-meta-row">
                       <span class="planning-meta-chip list">{{ item.list_name }}</span>
                       <span :class="['planning-meta-chip', 'priority', String(item.priority || 'medium').toLowerCase()]">{{ item.priority || 'medium' }}</span>
+                      <span v-if="formatEstimatedDuration(item.estimated_duration_minutes)" class="planning-meta-chip duration">{{ formatEstimatedDuration(item.estimated_duration_minutes) }}</span>
                       <span v-if="item.needs_reminder" class="planning-meta-chip reminder">需要提醒</span>
                     </div>
                   </article>
@@ -631,6 +650,7 @@ onMounted(() => {
                 <article v-for="task in deferredTasks" :key="task.id" class="planning-proposal-card">
                   <strong>{{ task.title }}</strong>
                   <span>{{ task.description || '当前窗口未安排，留待后续周期处理' }}</span>
+                  <small v-if="formatEstimatedDuration(task.estimated_duration_minutes)">{{ formatEstimatedDuration(task.estimated_duration_minutes) }}</small>
                   <small>{{ task.priority || 'medium' }}</small>
                 </article>
               </div>

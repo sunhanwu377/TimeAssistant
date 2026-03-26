@@ -84,6 +84,34 @@ class NLPUtil(object):
         title = title.strip("，,。.!！?？ ")
         return title
 
+    @classmethod
+    def _extract_duration_minutes(cls, text):
+        normalized = str(text or "")
+        pattern = re.search(
+            r"(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>小时|分钟|分)"
+            r"|(?P<half>半)\s*(?P<half_unit>小时)",
+            normalized,
+        )
+        if pattern is None:
+            chinese_pattern = re.search(
+                r"(?P<value>[零一二两三四五六七八九十百]+)\s*(?P<unit>小时|分钟|分)",
+                normalized,
+            )
+            if chinese_pattern is None:
+                return None
+            value = cls._parse_chinese_number(chinese_pattern.group("value"))
+            unit = chinese_pattern.group("unit")
+        elif pattern.group("half"):
+            value = 0.5
+            unit = pattern.group("half_unit")
+        else:
+            value = float(pattern.group("value"))
+            unit = pattern.group("unit")
+
+        if unit == "小时":
+            return int(round(value * 60))
+        return int(round(value))
+
     @staticmethod
     def _extract_time_text(text):
         """Find the time phrase inside the original sentence."""
@@ -216,6 +244,10 @@ class NLPUtil(object):
         tags = cls._extract_inline_tags(normalized)
         if tags:
             result["tags"] = tags
+
+        estimated_duration_minutes = cls._extract_duration_minutes(normalized)
+        if estimated_duration_minutes:
+            result["estimated_duration_minutes"] = estimated_duration_minutes
 
         if "每周" in normalized:
             result["recurrence_rule"] = "weekly"

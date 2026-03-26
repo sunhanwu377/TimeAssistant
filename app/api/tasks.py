@@ -223,10 +223,15 @@ def create_task_from_natural_language():
             "start_at": parsed["scheduled_at"].isoformat(),
             "due_date": parsed["scheduled_at"].isoformat(),
         }
+        if parsed.get("estimated_duration_minutes"):
+            task_payload["estimated_duration_minutes"] = parsed[
+                "estimated_duration_minutes"
+            ]
 
     optional_fields = (
         "description",
         "priority",
+        "estimated_duration_minutes",
         "status",
         "reminder_at",
         "is_pinned",

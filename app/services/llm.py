@@ -87,6 +87,7 @@ def _build_task_snapshot(task):
         "description": task.description,
         "status": task.status,
         "priority": coerce_priority_for_display(task.priority),
+        "estimated_duration_minutes": task.estimated_duration_minutes,
         "start_at": serialize_datetime(task.start_at),
         "due_date": serialize_datetime(task.due_date),
         "completed_at": serialize_datetime(task.completed_at),
@@ -777,10 +778,14 @@ def parse_natural_language_task_with_llm(user, text, fallback_list_id=None):
             "content": (
                 "You are a Chinese task parsing assistant. Return strict JSON. "
                 "Extract a task title, optional description, target_list_name, "
-                "priority, tags, start_at, due_date, and reminder_at. "
+                "priority, tags, estimated_duration_minutes, start_at, due_date, and reminder_at. "
                 "Prefer concise titles. If the user mentions work/life/study context, "
                 "map it to the most suitable list name from available_lists. "
-                "Priority must be one of high,medium,low."
+                "Priority must be one of high,medium,low. "
+                "If the user mentions a duration such as 30 minutes, 1 hour, or 2.5 hours, "
+                "convert it into estimated_duration_minutes. "
+                "If the user does not mention a duration, infer a practical estimate for one focused session. "
+                "Return a positive integer minute value, usually between 30 and 180."
             ),
         },
         {
@@ -828,6 +833,17 @@ def parse_natural_language_task_with_llm(user, text, fallback_list_id=None):
     tags = parsed.get("tags")
     if isinstance(tags, list):
         task_payload["tags"] = [str(item).strip() for item in tags if str(item).strip()]
+
+    estimated_duration_minutes = parsed.get("estimated_duration_minutes")
+    if estimated_duration_minutes not in (None, ""):
+        try:
+            estimated_duration_minutes = int(estimated_duration_minutes)
+        except (TypeError, ValueError):
+            estimated_duration_minutes = None
+        if estimated_duration_minutes and estimated_duration_minutes > 0:
+            task_payload["estimated_duration_minutes"] = estimated_duration_minutes
+    if "estimated_duration_minutes" not in task_payload:
+        task_payload["estimated_duration_minutes"] = 30
 
     for field in ("start_at", "due_date", "reminder_at"):
         value = parsed.get(field)
