@@ -664,6 +664,126 @@ def test_generate_schedule_payload_contains_estimated_duration_minutes(
         )
 
 
+def test_generate_schedule_payload_contains_window_capacity(
+    app,
+    user,
+    default_list,
+    monkeypatch,
+):
+    from app.models import LLMConfig, User
+    from app.services.llm import generate_three_day_schedule
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+
+        task = Task(
+            title="Write proposal",
+            list_id=default_list,
+            user_id=user,
+            estimated_duration_minutes=90,
+        )
+        db.session.add(task)
+        db.session.commit()
+
+        captured = {}
+
+        def fake_call_llm(config, messages, expect_json=False):
+            captured["payload"] = json.loads(messages[-1]["content"])
+            return {
+                "content": '{"suggestions":[]}',
+                "usage": {"prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10},
+            }
+
+        monkeypatch.setattr("app.services.llm._call_llm", fake_call_llm)
+
+        generate_three_day_schedule(db.session.get(User, user))
+
+        assert "today_capacity" in captured["payload"]
+        assert "window_capacity" in captured["payload"]
+        assert captured["payload"]["window_capacity"]["days"]
+
+
+def test_plan_proposal_marks_capacity_overload(
+    app,
+    user,
+    default_list,
+    monkeypatch,
+):
+    from app.models import LLMConfig, User
+    from app.services.llm import create_three_day_plan_proposal
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+
+        tasks = []
+        for index in range(10):
+            task = Task(
+                title="Task {0}".format(index + 1),
+                list_id=default_list,
+                user_id=user,
+                estimated_duration_minutes=60,
+            )
+            tasks.append(task)
+            db.session.add(task)
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm._call_llm",
+            lambda *args, **kwargs: {
+                "content": json.dumps(
+                    {
+                        "suggestions": [
+                            {
+                                "task_id": task.id,
+                                "proposed_start_at": "2026-03-27T09:00:00+08:00",
+                                "proposed_due_date": "2026-03-27T10:00:00+08:00",
+                                "target_list_name": "工作",
+                                "proposed_priority": "medium",
+                                "needs_reminder": False,
+                                "reasoning": "集中处理",
+                            }
+                            for task in tasks
+                        ]
+                    },
+                    ensure_ascii=True,
+                ),
+                "usage": {"prompt_tokens": 10, "completion_tokens": 12, "total_tokens": 22},
+            },
+        )
+        monkeypatch.setattr(
+            "app.services.llm._resolve_proposed_list_id",
+            lambda user_id, task, target_list_name: task.list_id,
+        )
+
+        payload = create_three_day_plan_proposal(
+            db.session.get(User, user),
+            window_start_at=parse_iso_datetime("2026-03-27T00:00:00+08:00"),
+            window_end_at=parse_iso_datetime("2026-03-27T23:59:59+08:00"),
+            delivery_kind="manual",
+        )
+
+        assert payload["raw_response"]["capacity_overview"]["has_overload"] is True
+        assert payload["raw_response"]["capacity_overview"]["overloaded_days"][0]["over_capacity_minutes"] == 60
+
+
 def test_generate_schedule_does_not_move_task_to_inbox(app, user, default_list, monkeypatch):
     from app.models import LLMConfig, TaskList, User
     from app.services.llm import generate_three_day_schedule
@@ -802,6 +922,7 @@ def test_accept_schedule_suggestion_preserves_existing_start_at(app, user, defau
 
         assert task.start_at == parse_iso_datetime("2026-03-25T13:00:00+08:00")
         assert task.due_date == parse_iso_datetime("2026-03-25T15:00:00+08:00")
+        assert task.estimated_duration_minutes == 120
         assert task.list_id == life_list.id
         assert task.priority == "high"
 
@@ -878,6 +999,7 @@ def test_public_plan_proposal_accept_link(client, app, user, default_list, monke
         assert proposal.status == "accepted"
         assert task.start_at == parse_iso_datetime("2026-03-27T09:00:00+08:00")
         assert task.due_date == parse_iso_datetime("2026-03-27T10:00:00+08:00")
+        assert task.estimated_duration_minutes == 60
 
 
 def test_plan_email_content_uses_metadata_instead_of_raw_reasoning(app, user, default_list):

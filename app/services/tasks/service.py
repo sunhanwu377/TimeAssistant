@@ -16,6 +16,7 @@ from app.services.tasks.recurrence import (
     normalize_recurrence_rule,
     parse_recurrence_days,
 )
+from app.services.tasks.schedule_fields import sync_task_schedule_fields
 from app.services.tasks.statuses import TASK_STATUSES, derive_task_status
 
 
@@ -353,6 +354,10 @@ def apply_task_payload(user_id, task, payload, partial=True):
             task.completed_at = utc_now()
         else:
             task.completed_at = None
+            try:
+                sync_task_schedule_fields(task)
+            except ValueError as exc:
+                return str(exc)
             task.status = derive_task_status(task)
     if "is_pinned" in payload:
         task.is_pinned = payload["is_pinned"]
@@ -371,6 +376,11 @@ def apply_task_payload(user_id, task, payload, partial=True):
         ensure_user_tags(user_id, tags)
     if notify_channels is not None:
         task.set_notify_channels(notify_channels)
+
+    try:
+        sync_task_schedule_fields(task)
+    except ValueError as exc:
+        return str(exc)
 
     effective_recurrence_rule = task.recurrence_rule
     if effective_recurrence_rule:

@@ -5,6 +5,11 @@ from app.services.tasks.recurrence import (
     VALID_RECURRENCE_RULES,
     build_next_recurring_task,
 )
+from app.services.tasks.schedule_fields import (
+    DEFAULT_ESTIMATED_DURATION_MINUTES,
+    resolve_schedule_triplet,
+    sync_task_schedule_fields,
+)
 from app.services.tasks.subtasks import (
     VALID_SUBTASK_STATUSES,
     apply_subtask_payload,
@@ -54,6 +59,7 @@ __all__ = [
     "build_task_calendar_view",
     "build_task_search_query",
     "complete_task",
+    "DEFAULT_ESTIMATED_DURATION_MINUTES",
     "derive_task_status",
     "ensure_user_tags",
     "extract_inline_tags",
@@ -70,6 +76,8 @@ __all__ = [
     "refresh_all_task_statuses",
     "refresh_task_status",
     "refresh_user_task_statuses",
+    "resolve_schedule_triplet",
     "resequence_subtasks",
     "resequence_list",
+    "sync_task_schedule_fields",
 ]

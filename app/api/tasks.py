@@ -5,13 +5,17 @@ from app.common.nlp import parse_natural_language_task
 from app.common.time import parse_iso_datetime, utc_now
 from app.extensions import db
 from app.models import Task, TaskSource
+from app.services.daily_capacity import (
+    build_daily_capacity_payload,
+    parse_capacity_date,
+)
 from app.services.llm import (
     get_llm_config_for_user,
     parse_natural_language_task_with_llm,
 )
 from app.services.tasks import (
-    build_task_calendar_view,
     build_task_search_query,
+    build_task_calendar_view,
     apply_task_payload,
     complete_task as complete_task_instance,
     derive_task_status,
@@ -23,6 +27,7 @@ from app.services.tasks import (
     next_sort_order,
     refresh_user_task_statuses,
     resequence_list,
+    sync_task_schedule_fields,
 )
 from app.services.task_sources.sync import sync_task_to_remote
 
@@ -152,6 +157,16 @@ def get_calendar_view():
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
     return jsonify(payload)
+
+
+@tasks_bp.route("/tasks/daily-capacity", methods=["GET"])
+@jwt_required
+def get_daily_capacity():
+    try:
+        target_date = parse_capacity_date(request.args.get("date"))
+    except ValueError:
+        return jsonify({"message": "Invalid date format"}), 400
+    return jsonify(build_daily_capacity_payload(g.current_user.id, target_date))
 
 
 @tasks_bp.route("/tasks", methods=["POST"])
@@ -413,6 +428,10 @@ def reopen_task(task_id):
             return jsonify({
                 "message": "due_date must be greater than or equal to now"
             }), 400
+        try:
+            sync_task_schedule_fields(task)
+        except ValueError as exc:
+            return jsonify({"message": str(exc)}), 400
 
     task.completed_at = None
     task.status = "pending"
@@ -444,6 +463,10 @@ def postpone_task(task_id):
     except ValueError:
         return jsonify({"message":
                         "Invalid due_date format, use ISO 8601"}), 400
+    try:
+        sync_task_schedule_fields(task)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
 
     if task.status != "completed":
         task.status = derive_task_status(task)

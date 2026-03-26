@@ -166,6 +166,7 @@ const listMoveTargetId = ref('')
 const listMoveSourceId = ref(null)
 const calendarLoading = ref(false)
 const calendarData = ref(null)
+const dailyCapacity = ref(null)
 const draggedCalendarTask = ref(null)
 const suppressTaskOpenUntil = ref(0)
 const timeAxisDrag = reactive({
@@ -591,6 +592,59 @@ function formatEstimatedDuration(value) {
     return `${hours} 小时`
   }
   return `${hours} 小时 ${remainingMinutes} 分钟`
+}
+
+function formatCapacityValue(value) {
+  return formatEstimatedDuration(value) || '0 分钟'
+}
+
+function formatCapacityDateLabel(value) {
+  if (!value) {
+    return ''
+  }
+  return formatDate(`${value}T00:00:00`)
+}
+
+function shiftDateKey(value, offsetDays) {
+  const parts = parseDateParts(value)
+  if (!parts) {
+    return ''
+  }
+  const date = new Date(parts.year, parts.month - 1, parts.day)
+  date.setDate(date.getDate() + offsetDays)
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+function getCapacitySegments(capacity) {
+  const windows = Array.isArray(capacity?.time_windows) ? capacity.time_windows : []
+  const segments = []
+  for (const window of windows) {
+    segments.push({
+      kind: window.kind || 'core_work',
+      label: window.label || '时段',
+      start: String(window?.start || ''),
+      end: String(window?.end || ''),
+      duration_minutes: Number(window?.duration_minutes || 0),
+      occupied_minutes: Number(window?.occupied_minutes || 0),
+      remaining_minutes: Number(window?.remaining_minutes || 0),
+      usage_ratio: Number(window?.usage_ratio || 0),
+      has_overload: Boolean(window?.has_overload),
+    })
+  }
+  return segments
+}
+
+function getCapacityBarStyle(minutes, ratio, minimumPercent = 10) {
+  const occupied = Number(minutes || 0)
+  const percentage = Number.isFinite(Number(ratio)) ? Math.round(Number(ratio) * 100) : 0
+  return {
+    width: `${Math.min(100, Math.max(occupied > 0 ? minimumPercent : 0, percentage))}%`,
+    minWidth: occupied > 0 ? '12px' : '0',
+  }
 }
 
 function toDateTimeLocal(dateText) {
@@ -1352,6 +1406,59 @@ async function requestCalendarView() {
   }
 }
 
+async function requestDailyCapacity() {
+  if (!props.token) {
+    return
+  }
+  try {
+    const params = new URLSearchParams()
+    if (dailyCapacity.value?.date) {
+      params.set('date', dailyCapacity.value.date)
+    }
+    const response = await fetch(`${apiBase}/api/tasks/daily-capacity${params.toString() ? `?${params.toString()}` : ''}`, {
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+      },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || 'Daily capacity request failed')
+    }
+    dailyCapacity.value = data
+  } catch (error) {
+    dailyCapacity.value = null
+  }
+}
+
+async function shiftDailyCapacityDate(offsetDays) {
+  if (!props.token) {
+    return
+  }
+  const currentDate = dailyCapacity.value?.date
+  if (!currentDate) {
+    await requestDailyCapacity()
+    return
+  }
+  const targetDate = shiftDateKey(currentDate, offsetDays)
+  if (!targetDate) {
+    return
+  }
+  try {
+    const response = await fetch(`${apiBase}/api/tasks/daily-capacity?date=${targetDate}`, {
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+      },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || 'Daily capacity request failed')
+    }
+    dailyCapacity.value = data
+  } catch (error) {
+    // Keep the current view if the date switch request fails.
+  }
+}
+
 function openCalendarTaskModal(dayKey) {
   if (!props.selectedListId || isTaskOpenSuppressed()) {
     return
@@ -2084,6 +2191,20 @@ watch(
   },
 )
 
+watch(
+  () => props.allTasks,
+  () => {
+    requestDailyCapacity()
+  },
+)
+
+watch(
+  () => props.token,
+  () => {
+    requestDailyCapacity()
+  },
+)
+
 function startResize(target, event) {
   activeResize.value = {
     target,
@@ -2612,6 +2733,7 @@ function resetSearchFilters() {
 
 onMounted(() => {
   document.addEventListener('pointerdown', closeMenusOnOutsideClick)
+  requestDailyCapacity()
 })
 
 onBeforeUnmount(() => {
@@ -2906,6 +3028,53 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </header>
+
+      <section v-if="dailyCapacity && !showCompleted" class="capacity-card" :class="{ overload: dailyCapacity.has_overload }">
+        <div class="capacity-card-head">
+          <div class="capacity-title-row">
+            <p class="board-caption">今日容量</p>
+            <div v-if="dailyCapacity.date" class="capacity-date-nav">
+              <button type="button" class="capacity-nav-button" @click="shiftDailyCapacityDate(-1)">‹</button>
+              <span class="capacity-date-label">{{ formatCapacityDateLabel(dailyCapacity.date) }}</span>
+              <button type="button" class="capacity-nav-button" @click="shiftDailyCapacityDate(1)">›</button>
+            </div>
+          </div>
+          <div class="capacity-metric-row">
+            <span>总 {{ formatCapacityValue(dailyCapacity.total_capacity_minutes) }}</span>
+            <span>占用 {{ formatCapacityValue(dailyCapacity.occupied_minutes) }}</span>
+            <span>剩余 {{ formatCapacityValue(dailyCapacity.remaining_minutes) }}</span>
+          </div>
+        </div>
+        <div class="planning-bar-track compact">
+          <div
+            class="planning-bar-fill"
+            :class="{ overload: dailyCapacity.has_overload }"
+            :style="getCapacityBarStyle(dailyCapacity.occupied_minutes, dailyCapacity.usage_ratio)"
+          ></div>
+        </div>
+        <div class="capacity-window-list">
+          <span
+            v-for="segment in getCapacitySegments(dailyCapacity)"
+            :key="`${segment.kind}-${segment.start}-${segment.end}`"
+            class="capacity-window"
+            :class="segment.kind"
+            :style="{ flexGrow: Math.max(1, segment.duration_minutes || 1) }"
+          >
+            <span class="capacity-window-head">
+              <strong>{{ segment.label }}</strong>
+              <em>{{ segment.start }}-{{ segment.end }}</em>
+              <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
+            </span>
+            <span class="capacity-window-track">
+              <span
+                class="capacity-window-fill"
+                :class="{ overload: segment.has_overload }"
+                :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
+              ></span>
+            </span>
+          </span>
+        </div>
+      </section>
 
       <div v-if="canCreateTaskInCurrentContext" class="quick-entry composer-card desktop-quick-entry">
         <form class="quick-form" @submit.prevent="emit('create-task')">

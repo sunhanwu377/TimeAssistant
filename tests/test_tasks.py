@@ -1,4 +1,5 @@
 from app.common.time import parse_iso_datetime
+from app.extensions import db
 from app.models import Task
 from app.services.tasks import refresh_all_task_statuses
 
@@ -23,10 +24,11 @@ def test_create_task(client, auth_headers, default_list):
     assert response.status_code == 201
     data = response.get_json()
     assert data["title"] == "Finish report"
-    assert data["status"] == "in_progress"
+    assert data["status"] == "not_started"
     assert data["is_pinned"] is True
     assert data["auto_complete_on_overdue"] is False
     assert data["estimated_duration_minutes"] == 90
+    assert data["start_at"].startswith("2026-03-30T07:30:00")
     assert data["tags"] == ["work", "important"]
     assert data["reminder_at"].startswith("2026-03-29T20:00:00")
     assert data["source"]["provider"] == "timeassistant"
@@ -137,6 +139,77 @@ def test_create_task_treats_empty_estimated_duration_as_default(
 
     assert response.status_code == 201
     assert response.get_json()["estimated_duration_minutes"] == 30
+
+
+def test_create_task_infers_due_date_from_start_and_duration(
+        client, auth_headers, default_list):
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Focus block",
+            "list_id": default_list,
+            "start_at": "2026-03-27T09:00:00",
+            "estimated_duration_minutes": 90,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201
+    data = response.get_json()
+    assert data["start_at"].startswith("2026-03-27T09:00:00")
+    assert data["due_date"].startswith("2026-03-27T10:30:00")
+    assert data["estimated_duration_minutes"] == 90
+
+
+def test_update_task_recomputes_estimated_duration_from_start_and_due_date(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Deep work",
+            "list_id": default_list,
+            "start_at": "2026-03-27T09:00:00",
+            "due_date": "2026-03-27T10:00:00",
+            "estimated_duration_minutes": 30,
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    response = client.patch(
+        f"/api/tasks/{task_id}",
+        json={"due_date": "2026-03-27T11:15:00"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["estimated_duration_minutes"] == 135
+
+
+def test_get_daily_capacity_only_counts_capacity_windows_in_total_usage(
+        client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Early task",
+            "list_id": default_list,
+            "start_at": "2026-03-27T07:00:00",
+            "due_date": "2026-03-27T08:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/daily-capacity?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["occupied_minutes"] == 0
+    assert data["timeline_occupied_minutes"] == 60
+    assert data["time_windows"][0]["occupied_minutes"] == 60
 
 
 def test_create_external_task_requires_source(client, auth_headers, default_list):
@@ -266,6 +339,104 @@ def test_task_search_supports_status_priority_and_time_range(
     tasks = response.get_json()
     assert len(tasks) == 1
     assert tasks[0]["title"] == "In range"
+
+
+def test_get_daily_capacity_excludes_completed_tasks(
+        client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Focus block",
+            "list_id": default_list,
+            "estimated_duration_minutes": 90,
+            "start_at": "2026-03-27T09:00:00",
+            "due_date": "2026-03-27T10:30:00",
+        },
+        headers=auth_headers,
+    )
+    completed_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Done already",
+            "list_id": default_list,
+            "estimated_duration_minutes": 120,
+            "start_at": "2026-03-27T14:00:00",
+            "due_date": "2026-03-27T16:00:00",
+            "status": "completed",
+        },
+        headers=auth_headers,
+    )
+    assert completed_response.status_code == 201
+
+    response = client.get(
+        "/api/tasks/daily-capacity?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["date"] == "2026-03-27"
+    assert data["total_capacity_minutes"] == 540
+    assert data["occupied_minutes"] == 90
+    assert data["remaining_minutes"] == 450
+    assert data["scheduled_task_count"] == 1
+    assert data["has_overload"] is False
+    assert data["time_windows"][0]["kind"] == "other"
+    assert data["time_windows"][1]["kind"] == "core_work"
+    assert data["time_windows"][1]["occupied_minutes"] == 90
+    assert data["time_windows"][-1]["kind"] == "other"
+
+
+def test_get_daily_capacity_allocates_early_task_to_other_window(
+        client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Night shift",
+            "list_id": default_list,
+            "estimated_duration_minutes": 60,
+            "start_at": "2026-03-27T02:00:00",
+            "due_date": "2026-03-27T03:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/daily-capacity?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["occupied_minutes"] == 0
+    assert data["timeline_occupied_minutes"] == 60
+    assert data["time_windows"][0]["kind"] == "other"
+    assert data["time_windows"][0]["occupied_minutes"] == 60
+
+
+def test_get_daily_capacity_includes_due_only_task_crossing_midnight(
+        client, auth_headers, default_list):
+    client.post(
+        "/api/tasks",
+        json={
+            "title": "Late finish",
+            "list_id": default_list,
+            "estimated_duration_minutes": 180,
+            "due_date": "2026-03-27T01:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/daily-capacity?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["scheduled_task_count"] == 1
+    assert data["timeline_occupied_minutes"] == 60
+    assert data["time_windows"][0]["occupied_minutes"] == 60
 
 
 def test_task_normalizes_legacy_quadrant_priority_strategy(
@@ -411,8 +582,8 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
     )
     assert postpone_response.status_code == 200
     assert postpone_response.get_json()["due_date"].startswith(
-        "2026-04-01T18:00:00")
-    assert postpone_response.get_json()["status"] == "in_progress"
+            "2026-04-01T18:00:00")
+    assert postpone_response.get_json()["status"] == "not_started"
 
     task_list_response = client.get("/api/tasks", headers=auth_headers)
     task_titles = [item["title"] for item in task_list_response.get_json()]
@@ -592,6 +763,30 @@ def test_overdue_task_can_auto_complete_via_status_refresh(
         assert task.id in changed_task_ids
         assert task.status == "completed"
         assert task.completed_at is not None
+
+
+def test_status_refresh_recomputes_missing_estimated_duration_from_schedule(
+        app, user, default_list):
+    with app.app_context():
+        task = Task(
+            title="Recompute me",
+            list_id=default_list,
+            user_id=user,
+            start_at=parse_iso_datetime("2026-03-23T09:00:00"),
+            due_date=parse_iso_datetime("2026-03-23T11:30:00"),
+            estimated_duration_minutes=30,
+            status="pending",
+        )
+        db.session.add(task)
+        db.session.commit()
+
+        changed_task_ids = refresh_all_task_statuses(
+            now=parse_iso_datetime("2026-03-23T10:00:00")
+        )
+        db.session.refresh(task)
+
+        assert task.id in changed_task_ids
+        assert task.estimated_duration_minutes == 150
 
 
 def test_overdue_recurring_task_auto_complete_creates_next_instance(

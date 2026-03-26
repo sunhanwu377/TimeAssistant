@@ -40,7 +40,16 @@ from app.services.notifications import (
     push_message_for_user,
     send_email_message_to_user,
 )
-from app.services.tasks import build_priority_ordering, normalize_priority
+from app.services.daily_capacity import (
+    build_capacity_overview_for_range,
+    build_daily_capacity_payload,
+    build_suggestion_task_minutes,
+)
+from app.services.tasks import (
+    build_priority_ordering,
+    normalize_priority,
+    sync_task_schedule_fields,
+)
 
 
 SUPPORTED_LLM_PROVIDERS = ("openai_compatible", "deepseek")
@@ -933,14 +942,24 @@ def _generate_schedule_suggestions(
         .all()
         if not _is_inbox_list_name(item.name)
     ]
+    window_capacity = build_capacity_overview_for_range(
+        user.id,
+        local_date(window_start_at),
+        local_date(window_end_at),
+    )
+    today_capacity = build_daily_capacity_payload(user.id)
 
     if not schedulable_tasks:
         return {
             "config": config,
             "fixed_tasks": fixed_tasks,
+            "fixed_inbox_tasks": fixed_inbox_tasks,
             "suggestions": [],
             "raw_content": json.dumps({"suggestions": []}, ensure_ascii=True),
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+            "deferred_tasks": [],
+            "window_capacity": window_capacity,
+            "today_capacity": today_capacity,
         }
 
     messages = [
@@ -1019,6 +1038,8 @@ def _generate_schedule_suggestions(
                     ],
                     "available_lists": available_lists,
                     "available_priorities": ["high", "medium", "low"],
+                    "today_capacity": today_capacity,
+                    "window_capacity": window_capacity,
                     "user_preference": _build_user_preference_payload(user.id),
                     "learning_context": learning_context,
                     "rejection_feedback": rejection_feedback,
@@ -1093,10 +1114,13 @@ def _generate_schedule_suggestions(
     return {
         "config": config,
         "fixed_tasks": fixed_tasks,
+        "fixed_inbox_tasks": fixed_inbox_tasks,
         "suggestions": suggestions,
         "deferred_tasks": deferred_tasks,
         "raw_content": raw_content,
         "usage": usage,
+        "window_capacity": window_capacity,
+        "today_capacity": today_capacity,
     }
 
 
@@ -1152,6 +1176,7 @@ def accept_schedule_suggestion(suggestion):
         suggestion.task.start_at = suggestion.proposed_start_at
     if suggestion.task.due_date is None:
         suggestion.task.due_date = suggestion.proposed_due_date
+    sync_task_schedule_fields(suggestion.task)
     if suggestion.proposed_list_id:
         suggestion.task.list_id = suggestion.proposed_list_id
     if suggestion.proposed_priority:
@@ -1226,6 +1251,19 @@ def _build_plan_summary(window_start_at, window_end_at, fixed_tasks, suggestions
         len(suggestions),
         len(deferred_tasks),
     )
+
+
+def _append_capacity_summary(summary, capacity_overview):
+    if not capacity_overview or not capacity_overview.get("has_overload"):
+        return summary
+    overloaded_days = capacity_overview.get("overloaded_days") or []
+    if not overloaded_days:
+        return summary
+    labels = [
+        "{0} 超出 {1} 分钟".format(item["date"], item["over_capacity_minutes"])
+        for item in overloaded_days[:3]
+    ]
+    return "{0} 容量风险：{1}。".format(summary, "；".join(labels))
 
 
 def _build_plan_response_url(proposal, action):
@@ -1613,12 +1651,21 @@ def create_three_day_plan_proposal(
             extra={"request_id": "-"},
         )
         raise
-    proposal.summary = _build_plan_summary(
-        window_start_at,
-        window_end_at,
-        result["fixed_tasks"],
-        result["suggestions"],
-        result["deferred_tasks"],
+    capacity_overview = build_capacity_overview_for_range(
+        user.id,
+        local_date(window_start_at),
+        local_date(window_end_at),
+        suggestion_task_minutes=build_suggestion_task_minutes(proposal.suggestions),
+    )
+    proposal.summary = _append_capacity_summary(
+        _build_plan_summary(
+            window_start_at,
+            window_end_at,
+            result["fixed_tasks"],
+            result["suggestions"],
+            result["deferred_tasks"],
+        ),
+        capacity_overview,
     )
     proposal.prompt_tokens = result["usage"]["prompt_tokens"]
     proposal.completion_tokens = result["usage"]["completion_tokens"]
@@ -1633,6 +1680,9 @@ def create_three_day_plan_proposal(
             "generation_reason": generation_state["reason"],
             "has_new_inbox_tasks": generation_state["has_new_inbox_tasks"],
             "rejection_feedback_used": _get_latest_rejected_proposal_feedback(user.id),
+            "today_capacity": result["today_capacity"],
+            "window_capacity": result["window_capacity"],
+            "capacity_overview": capacity_overview,
         }
     )
     db.session.commit()
@@ -1731,6 +1781,7 @@ def respond_to_plan_proposal(token, action):
                 suggestion.task.start_at = suggestion.proposed_start_at
             if suggestion.task.due_date is None:
                 suggestion.task.due_date = suggestion.proposed_due_date
+            sync_task_schedule_fields(suggestion.task)
             if suggestion.proposed_list_id:
                 suggestion.task.list_id = suggestion.proposed_list_id
             if suggestion.proposed_priority:
@@ -1764,6 +1815,7 @@ def respond_to_plan_proposal_by_id(proposal, action, feedback=None):
                 suggestion.task.start_at = suggestion.proposed_start_at
             if suggestion.task.due_date is None:
                 suggestion.task.due_date = suggestion.proposed_due_date
+            sync_task_schedule_fields(suggestion.task)
             if suggestion.proposed_list_id:
                 suggestion.task.list_id = suggestion.proposed_list_id
             if suggestion.proposed_priority:
