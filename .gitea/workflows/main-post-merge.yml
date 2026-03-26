@@ -14,6 +14,14 @@ jobs:
     name: Run post-merge checks on main
     runs-on:
       - docker-deploy
+    env:
+      FRONTEND_BASE_IMAGE: ${{ vars.FRONTEND_BASE_IMAGE }}
+      PYTHON_BASE_IMAGE: ${{ vars.PYTHON_BASE_IMAGE }}
+      APK_MIRROR: ${{ vars.APK_MIRROR }}
+      APT_MIRROR: ${{ vars.APT_MIRROR }}
+      PIP_INDEX_URL: ${{ vars.PIP_INDEX_URL }}
+      PIP_TRUSTED_HOST: ${{ vars.PIP_TRUSTED_HOST }}
+      NPM_REGISTRY: ${{ vars.NPM_REGISTRY }}
     steps:
       - name: Checkout code
         env:
@@ -37,8 +45,36 @@ jobs:
       - name: Verify Docker
         run: docker version
 
-      - name: Placeholder post-merge task
+      - name: Run backend tests
         run: |
           set -eu
-          echo "main post-merge workflow triggered"
-          echo "add tests, lint, image build, sync, or notification steps here"
+          export PYTHON_BASE_IMAGE="${PYTHON_BASE_IMAGE:-docker.m.daocloud.io/library/python:3.10-slim}"
+          export PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+          export PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-pypi.tuna.tsinghua.edu.cn}"
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            "${PYTHON_BASE_IMAGE}" \
+            sh -lc "pip install --no-cache-dir -i \"${PIP_INDEX_URL}\" --trusted-host \"${PIP_TRUSTED_HOST}\" -r requirements.txt && PYTHONPATH=. pytest -q"
+
+      - name: Run frontend tests
+        run: |
+          set -eu
+          export FRONTEND_BASE_IMAGE="${FRONTEND_BASE_IMAGE:-docker.m.daocloud.io/library/node:20-alpine}"
+          export NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace/frontend \
+            "${FRONTEND_BASE_IMAGE}" \
+            sh -lc "npm config set registry \"${NPM_REGISTRY}\" && npm ci && npm run test"
+
+      - name: Run frontend build
+        run: |
+          set -eu
+          export FRONTEND_BASE_IMAGE="${FRONTEND_BASE_IMAGE:-docker.m.daocloud.io/library/node:20-alpine}"
+          export NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace/frontend \
+            "${FRONTEND_BASE_IMAGE}" \
+            sh -lc "npm config set registry \"${NPM_REGISTRY}\" && npm ci && npm run build"

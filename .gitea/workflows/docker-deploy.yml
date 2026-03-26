@@ -81,3 +81,35 @@ jobs:
 
       - name: Show running containers
         run: docker ps
+
+      - name: Send Bark notification
+        if: always()
+        env:
+          BARK_URL: https://bark.sunhanwu.cn/27SoTSdJwkS9h6GCsn7CFZ/
+        run: |
+          set -eu
+          STATUS="${{ job.status }}"
+          RELEASE_TAG="$(git describe --tags --exact-match 2>/dev/null || echo unknown)"
+          if [ "${STATUS}" = "success" ]; then
+            TITLE="TimeAssistant 发布成功"
+            BODY="版本 ${RELEASE_TAG} 已完成构建与部署"
+          else
+            TITLE="TimeAssistant 发布失败"
+            BODY="版本 ${RELEASE_TAG} 构建或部署失败，请尽快处理"
+          fi
+          ENCODED_TITLE="$(python3 - "${TITLE}" <<'PY'
+import sys
+from urllib.parse import quote
+print(quote(sys.argv[1]))
+PY
+)"
+          ENCODED_BODY="$(python3 - "${BODY}" <<'PY'
+import sys
+from urllib.parse import quote
+print(quote(sys.argv[1]))
+PY
+)"
+          if ! curl --fail --silent --show-error \
+            "${BARK_URL}?title=${ENCODED_TITLE}&body=${ENCODED_BODY}&group=TimeAssistant&level=critical&volume=10&isArchive=1"; then
+            echo "warning: bark notification failed"
+          fi
