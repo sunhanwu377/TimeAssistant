@@ -77,6 +77,7 @@ const taskForm = reactive({
   title: '',
   description: '',
   priority: 'medium',
+  estimated_duration_minutes: '',
   tags: [],
   start_at: '',
   due_date: '',
@@ -388,6 +389,13 @@ function getEnabledNotifyChannels() {
 
 function prepareTaskPayload(payload, currentTask = null) {
   const nextPayload = { ...payload }
+  if (Object.prototype.hasOwnProperty.call(nextPayload, 'estimated_duration_minutes')) {
+    if (nextPayload.estimated_duration_minutes === '' || nextPayload.estimated_duration_minutes === undefined) {
+      nextPayload.estimated_duration_minutes = null
+    } else if (nextPayload.estimated_duration_minutes !== null) {
+      nextPayload.estimated_duration_minutes = Number(nextPayload.estimated_duration_minutes)
+    }
+  }
   const finalNotifyEnabled = typeof nextPayload.notify_enabled === 'boolean'
     ? nextPayload.notify_enabled
     : Boolean(currentTask?.notify_enabled)
@@ -517,6 +525,7 @@ async function createTask() {
       title: taskForm.title,
       description: taskForm.description,
       priority: taskForm.priority,
+      estimated_duration_minutes: taskForm.estimated_duration_minutes || null,
       tags: taskForm.tags,
       start_at: taskForm.start_at || null,
       due_date: taskForm.due_date || null,
@@ -542,6 +551,7 @@ async function createTask() {
           list_id: Number(ui.selectedListId),
           description: payload.description,
           priority: payload.priority,
+          estimated_duration_minutes: payload.estimated_duration_minutes,
           tags: payload.tags,
           reminder_at: payload.reminder_at,
           auto_complete_on_overdue: payload.auto_complete_on_overdue,
@@ -567,6 +577,7 @@ async function createTask() {
     taskForm.title = ''
     taskForm.description = ''
     taskForm.priority = 'medium'
+    taskForm.estimated_duration_minutes = ''
     taskForm.tags = []
     taskForm.start_at = ''
     taskForm.due_date = ''

@@ -83,6 +83,10 @@ def ensure_compatible_schema():
         )
     if "start_at" not in columns:
         ddl_statements.append("ALTER TABLE tasks ADD COLUMN start_at DATETIME")
+    if "estimated_duration_minutes" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN estimated_duration_minutes INTEGER NOT NULL DEFAULT 30"
+        )
     if "auto_complete_on_overdue" not in columns:
         ddl_statements.append(
             "ALTER TABLE tasks "
@@ -176,6 +180,10 @@ def ensure_compatible_schema():
         "source_provider = COALESCE(source_provider, 'timeassistant'), "
         "source_label = COALESCE(source_label, 'TimeAssistant'), "
         "created_via = COALESCE(created_via, 'manual')"
+    ))
+    db.session.execute(text(
+        "UPDATE tasks "
+        "SET estimated_duration_minutes = COALESCE(estimated_duration_minutes, 30)"
     ))
     db.session.commit()
 

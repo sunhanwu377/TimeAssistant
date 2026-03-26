@@ -224,6 +224,7 @@ const advancedForm = reactive({
   title: '',
   description: '',
   priority: 'medium',
+  estimated_duration_minutes: '',
   start_at: '',
   due_date: '',
   reminder_at: '',
@@ -241,6 +242,7 @@ const detailForm = reactive({
   title: '',
   description: '',
   priority: 'medium',
+  estimated_duration_minutes: '',
   tags: [],
   start_at: '',
   due_date: '',
@@ -575,6 +577,22 @@ function getTaskTimeRangeLabel(task) {
   return formatWallClockRange(task.start_at, task.due_date)
 }
 
+function formatEstimatedDuration(value) {
+  const minutes = Number(value || 0)
+  if (!minutes || Number.isNaN(minutes) || minutes <= 0) {
+    return ''
+  }
+  if (minutes < 60) {
+    return `${minutes} 分钟`
+  }
+  const hours = Math.floor(minutes / 60)
+  const remainingMinutes = minutes % 60
+  if (!remainingMinutes) {
+    return `${hours} 小时`
+  }
+  return `${hours} 小时 ${remainingMinutes} 分钟`
+}
+
 function toDateTimeLocal(dateText) {
   if (!dateText || dateText === '-') {
     return ''
@@ -638,6 +656,7 @@ function resetAdvancedForm() {
   advancedForm.title = ''
   advancedForm.description = ''
   advancedForm.priority = 'medium'
+  advancedForm.estimated_duration_minutes = ''
   advancedForm.start_at = ''
   advancedForm.due_date = ''
   advancedForm.reminder_at = ''
@@ -656,6 +675,7 @@ function openAdvancedModal() {
   advancedForm.title = props.taskForm.title || ''
   advancedForm.description = props.taskForm.description || ''
   advancedForm.priority = props.taskForm.priority || 'medium'
+  advancedForm.estimated_duration_minutes = props.taskForm.estimated_duration_minutes || ''
   advancedForm.start_at = props.taskForm.start_at || ''
   advancedForm.due_date = props.taskForm.due_date || ''
   advancedForm.reminder_at = props.taskForm.reminder_at || ''
@@ -750,6 +770,7 @@ function submitAdvancedTask() {
     title: advancedForm.title,
     description: advancedForm.description || null,
     priority: advancedForm.priority,
+    estimated_duration_minutes: advancedForm.estimated_duration_minutes || null,
     start_at: advancedForm.start_at || null,
     due_date: advancedForm.due_date || null,
     reminder_at: advancedForm.reminder_at || null,
@@ -793,6 +814,7 @@ function syncDetailForm(task) {
   detailForm.title = task?.title || ''
   detailForm.description = task?.description || ''
   detailForm.priority = toDisplayPriority(task?.priority || 'medium')
+  detailForm.estimated_duration_minutes = task?.estimated_duration_minutes || ''
   detailForm.tags = Array.isArray(task?.tags) ? [...task.tags] : []
   detailForm.start_at = toDateTimeLocal(task?.start_at)
   detailForm.due_date = toDateTimeLocal(task?.due_date)
@@ -2036,6 +2058,7 @@ watch(
     detailForm.title,
     detailForm.description,
     detailForm.priority,
+    detailForm.estimated_duration_minutes,
     detailForm.start_at,
     detailForm.due_date,
     detailForm.auto_complete_on_overdue,
@@ -2490,6 +2513,7 @@ function buildDetailPayload() {
     title: detailForm.title,
     description: detailForm.description || null,
     priority: detailForm.priority,
+    estimated_duration_minutes: detailForm.estimated_duration_minutes || null,
     start_at: detailForm.start_at || null,
     due_date: detailForm.due_date || null,
     reminder_at: null,
@@ -2910,6 +2934,14 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="tool-chip"
+            :class="{ active: openQuickPanel === 'duration' || taskForm.estimated_duration_minutes }"
+            @click="toggleQuickPanel('duration')"
+          >
+            <span>⏳</span> 时长
+          </button>
+          <button
+            type="button"
+            class="tool-chip"
             :class="{ active: openQuickPanel === 'repeat' || taskForm.recurrence_rule }"
             @click="toggleQuickPanel('repeat')"
           >
@@ -2954,6 +2986,15 @@ onBeforeUnmount(() => {
               <label class="mini-field schedule-mini-field">
                 <span>截止</span>
                 <input v-model="taskForm.due_date" type="datetime-local" />
+              </label>
+            </div>
+          </template>
+
+          <template v-else-if="openQuickPanel === 'duration'">
+            <div class="schedule-row">
+              <label class="mini-field schedule-mini-field">
+                <span>预计时长</span>
+                <input v-model="taskForm.estimated_duration_minutes" type="number" min="1" step="5" placeholder="分钟" />
               </label>
             </div>
           </template>
@@ -3220,6 +3261,9 @@ onBeforeUnmount(() => {
                         <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
                           🕒 {{ getTaskTimeRangeLabel(task) }}
                         </span>
+                        <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">
+                          ⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}
+                        </span>
                         <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                         <div
                           v-if="openTaskMenuId === task.id"
@@ -3329,6 +3373,9 @@ onBeforeUnmount(() => {
                     </span>
                     <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
                       🕒 {{ getTaskTimeRangeLabel(task) }}
+                    </span>
+                    <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">
+                      ⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}
                     </span>
                     <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                     <div
@@ -3764,6 +3811,11 @@ onBeforeUnmount(() => {
                 </option>
               </select>
             </div>
+
+            <div class="detail-block">
+              <span class="detail-label">预计时长</span>
+              <input v-model="detailForm.estimated_duration_minutes" type="number" min="1" step="5" placeholder="分钟" />
+            </div>
           </div>
         </section>
 
@@ -4067,6 +4119,10 @@ onBeforeUnmount(() => {
           <div class="field-block">
             <span>截止时间</span>
             <input v-model="advancedForm.due_date" type="datetime-local" />
+          </div>
+          <div class="field-block">
+            <span>预计时长</span>
+            <input v-model="advancedForm.estimated_duration_minutes" type="number" min="1" step="5" placeholder="分钟" />
           </div>
           <div class="field-block full">
             <label class="inline-check">

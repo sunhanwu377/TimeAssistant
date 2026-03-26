@@ -18,6 +18,11 @@ class Task(TimestampMixin, db.Model):
                        default="pending",
                        index=True)
     priority = db.Column(db.String(20), nullable=False, default="medium")
+    estimated_duration_minutes = db.Column(
+        db.Integer,
+        nullable=False,
+        default=30,
+    )
     start_at = db.Column(db.DateTime, nullable=True, index=True)
     due_date = db.Column(db.DateTime, nullable=True, index=True)
     reminder_at = db.Column(db.DateTime, nullable=True, index=True)
@@ -175,6 +180,8 @@ class Task(TimestampMixin, db.Model):
             self.status,
             "priority":
             coerce_priority_for_display(self.priority),
+            "estimated_duration_minutes":
+            self.estimated_duration_minutes,
             "start_at":
             serialize_datetime(self.start_at),
             "due_date":
