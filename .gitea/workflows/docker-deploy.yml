@@ -40,6 +40,13 @@ jobs:
           SCHEDULER_TIMEZONE: ${{ vars.SCHEDULER_TIMEZONE }}
           TZ: ${{ vars.TZ }}
           LOG_LEVEL: ${{ vars.LOG_LEVEL }}
+          FRONTEND_BASE_IMAGE: ${{ vars.FRONTEND_BASE_IMAGE }}
+          PYTHON_BASE_IMAGE: ${{ vars.PYTHON_BASE_IMAGE }}
+          APK_MIRROR: ${{ vars.APK_MIRROR }}
+          APT_MIRROR: ${{ vars.APT_MIRROR }}
+          PIP_INDEX_URL: ${{ vars.PIP_INDEX_URL }}
+          PIP_TRUSTED_HOST: ${{ vars.PIP_TRUSTED_HOST }}
+          NPM_REGISTRY: ${{ vars.NPM_REGISTRY }}
         run: |
           export SECRET_KEY="${SECRET_KEY:-change-me-in-production}"
           export JWT_EXPIRES_IN="${JWT_EXPIRES_IN:-86400}"
@@ -47,6 +54,13 @@ jobs:
           export SCHEDULER_TIMEZONE="${SCHEDULER_TIMEZONE:-${APP_TIMEZONE}}"
           export TZ="${TZ:-Asia/Shanghai}"
           export LOG_LEVEL="${LOG_LEVEL:-INFO}"
+          export FRONTEND_BASE_IMAGE="${FRONTEND_BASE_IMAGE:-docker.1ms.run/node:20-alpine}"
+          export PYTHON_BASE_IMAGE="${PYTHON_BASE_IMAGE:-docker.1ms.run/python:3.10-slim}"
+          export APK_MIRROR="${APK_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn}"
+          export APT_MIRROR="${APT_MIRROR:-https://mirrors.tuna.tsinghua.edu.cn}"
+          export PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+          export PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-pypi.tuna.tsinghua.edu.cn}"
+          export NPM_REGISTRY="${NPM_REGISTRY:-https://registry.npmmirror.com}"
           docker compose down
           docker compose up -d --build
 
