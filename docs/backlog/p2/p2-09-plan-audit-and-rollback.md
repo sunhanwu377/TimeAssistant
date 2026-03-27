@@ -2,7 +2,7 @@
 
 优先级：P2
 状态：未完成
-关联 Issue：[#95](https://gitea.sunhanwu.cn/sunhanwu/TimeAssistant/issues/95)
+关联 Issue：[#95](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/95)
 任务类型：竞争力特性
 
 ## 目标

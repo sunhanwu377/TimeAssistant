@@ -2,7 +2,7 @@
 
 优先级：P2
 状态：未完成
-关联 Issue：[#94](https://gitea.sunhanwu.cn/sunhanwu/TimeAssistant/issues/94)
+关联 Issue：[#94](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/94)
 任务类型：架构演进
 
 ## 目标

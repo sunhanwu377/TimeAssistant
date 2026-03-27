@@ -2,7 +2,7 @@
 
 优先级：P0
 状态：未完成
-关联 Issue：[#72](https://gitea.sunhanwu.cn/sunhanwu/TimeAssistant/issues/72)
+关联 Issue：[#72](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/72)
 任务类型：安全性
 
 ## 目标
