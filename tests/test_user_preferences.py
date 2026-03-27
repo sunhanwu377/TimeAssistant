@@ -9,12 +9,14 @@ def test_get_and_update_user_preferences(client, auth_headers):
     get_response = client.get("/api/user-preferences", headers=auth_headers)
     assert get_response.status_code == 200
     assert get_response.get_json()["preference"]["weekday_work_morning_start"] == "09:00"
+    assert get_response.get_json()["preference"]["week_start_day"] == "monday"
 
     update_response = client.put(
         "/api/user-preferences",
         json={
                 "learning_enabled": True,
                 "preference": {
+                "week_start_day": "sunday",
                 "weekday_work_morning_start": "08:30",
                 "weekday_work_morning_end": "11:30",
                 "weekday_work_afternoon_start": "14:00",
@@ -34,6 +36,7 @@ def test_get_and_update_user_preferences(client, auth_headers):
     data = update_response.get_json()
     assert data["learning_enabled"] is True
     assert data["preference"]["planning_horizon_days"] == 3
+    assert data["preference"]["week_start_day"] == "sunday"
     assert data["preference"]["weekday_work_morning_start"] == "08:30"
     assert data["preference"]["planning_notes"] == "周三晚上适合学习，午休尽量保留。"
 

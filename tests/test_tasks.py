@@ -613,6 +613,31 @@ def test_calendar_view_groups_tasks_by_week_and_unscheduled(
     assert data["unscheduled_tasks"][0]["title"] == "Unscheduled task"
 
 
+def test_calendar_view_uses_sunday_as_week_start_when_configured(
+        client, auth_headers, default_list):
+    client.put(
+        "/api/user-preferences",
+        json={
+            "learning_enabled": False,
+            "preference": {"week_start_day": "sunday"},
+        },
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/calendar?view=week&date=2026-03-25",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["week_start_day"] == "sunday"
+    assert data["range_start"].startswith("2026-03-22T00:00:00")
+    assert data["range_end"].startswith("2026-03-28T23:59:59")
+    assert data["days"][0]["date"] == "2026-03-22"
+    assert data["days"][-1]["date"] == "2026-03-28"
+
+
 def test_calendar_view_expands_multi_day_tasks_in_month_view(
         client, auth_headers, default_list):
     client.post(

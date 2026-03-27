@@ -61,7 +61,7 @@ class Config(object):
     SCHEDULER_TASK_SOURCE_SYNC_INTERVAL_SECONDS = int(
         os.getenv("SCHEDULER_TASK_SOURCE_SYNC_INTERVAL_SECONDS", "60"))
     SCHEDULER_PLAN_JOB_ID = "plan_delivery"
-    SCHEDULER_WEEKLY_SUMMARY_JOB_ID = "weekly_summary_sunday_delivery"
+    SCHEDULER_WEEKLY_SUMMARY_JOB_ID = "weekly_summary_delivery"
     SCHEDULER_PLAN_DELIVERY_HOUR = int(
         os.getenv("SCHEDULER_PLAN_DELIVERY_HOUR", "21")
     )

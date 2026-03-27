@@ -3,24 +3,13 @@ from flask import Blueprint, g, jsonify, request
 from app.common.auth import jwt_required
 from app.extensions import db
 from app.models import UserPreference
+from app.services.user_preferences import (
+    DEFAULT_USER_PREFERENCE,
+    VALID_WEEK_START_DAYS,
+    merge_user_preference,
+)
 
 user_preferences_bp = Blueprint("user_preferences", __name__)
-
-DEFAULT_PREFERENCE = {
-    "planning_horizon_days": 3,
-    "weekday_work_morning_start": "09:00",
-    "weekday_work_morning_end": "12:00",
-    "weekday_work_afternoon_start": "14:00",
-    "weekday_work_afternoon_end": "18:00",
-    "weekday_study_start": "19:00",
-    "weekday_study_end": "21:00",
-    "weekend_leisure_start": "14:00",
-    "weekend_leisure_end": "22:00",
-    "holiday_leisure_start": "10:00",
-    "holiday_leisure_end": "22:00",
-    "planning_notes": "",
-}
-
 
 def _is_valid_time_text(value):
     if not isinstance(value, str) or len(value) != 5 or value[2] != ":":
@@ -31,28 +20,12 @@ def _is_valid_time_text(value):
     hour = int(hour_text)
     minute = int(minute_text)
     return 0 <= hour <= 23 and 0 <= minute <= 59
-
-
-def _merge_preference(existing, payload):
-    merged = dict(DEFAULT_PREFERENCE)
-    merged.update(existing or {})
-    if "weekday_work_start" in merged and "weekday_work_morning_start" not in merged:
-        merged["weekday_work_morning_start"] = merged.get("weekday_work_start")
-    if "weekday_work_end" in merged and "weekday_work_morning_end" not in merged:
-        merged["weekday_work_morning_end"] = merged.get("weekday_work_end")
-    for key, value in (payload or {}).items():
-        if value in (None, ""):
-            if key == "planning_notes":
-                merged[key] = ""
-            continue
-        merged[key] = value
-    return merged
-
-
 def _validate_preference(payload):
     planning_horizon_days = payload.get("planning_horizon_days")
     if planning_horizon_days not in (1, 3, 5):
         raise ValueError("planning_horizon_days must be one of 1, 3, 5")
+    if payload.get("week_start_day") not in VALID_WEEK_START_DAYS:
+        raise ValueError("week_start_day must be one of monday, sunday")
     for key in (
         "weekday_work_morning_start",
         "weekday_work_morning_end",
@@ -75,7 +48,7 @@ def _get_or_create_user_preference():
     preference = UserPreference.query.filter_by(user_id=g.current_user.id).first()
     if preference is None:
         preference = UserPreference(user_id=g.current_user.id)
-        preference.set_preference(DEFAULT_PREFERENCE)
+        preference.set_preference(DEFAULT_USER_PREFERENCE)
         db.session.add(preference)
         db.session.commit()
     return preference
@@ -101,7 +74,7 @@ def upsert_user_preference():
         return jsonify({"message": "learning_enabled must be a boolean"}), 400
 
     preference = _get_or_create_user_preference()
-    merged = _merge_preference(preference.preference, preference_payload)
+    merged = merge_user_preference(preference.preference, preference_payload)
     try:
         _validate_preference(merged)
     except ValueError as exc:

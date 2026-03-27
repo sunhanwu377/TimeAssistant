@@ -45,6 +45,12 @@ from app.services.daily_capacity import (
     build_daily_capacity_payload,
     build_suggestion_task_minutes,
 )
+from app.services.user_preferences import (
+    get_user_preference_payload,
+    get_user_week_start_day,
+    get_week_end_date,
+    get_week_start_date,
+)
 from app.services.tasks import (
     build_priority_ordering,
     normalize_priority,
@@ -128,13 +134,13 @@ def get_user_preference_for_user(user_id):
 
 def _build_user_preference_payload(user_id):
     preference = get_user_preference_for_user(user_id)
+    normalized_preference = get_user_preference_payload(user_id)
     if preference is None:
         return {
             "learning_enabled": False,
-            "preference": {},
+            "preference": normalized_preference,
             "learned_summary": None,
         }
-    normalized_preference = dict(preference.preference)
     planning_horizon_days = normalized_preference.get("planning_horizon_days")
     if planning_horizon_days not in SUPPORTED_PLANNING_HORIZON_DAYS:
         normalized_preference["planning_horizon_days"] = 3
@@ -508,8 +514,16 @@ def _get_weekly_summary_report(user_id, start_at, end_at):
 
 def _resolve_current_week_window():
     today = local_date(utc_now())
-    start_date = today - timedelta(days=max(0, today.weekday()))
-    end_date = start_date + timedelta(days=6)
+    start_date = get_week_start_date(today)
+    end_date = get_week_end_date(today)
+    return _build_window_bounds(start_date, end_date)
+
+
+def _resolve_current_week_window_for_user(user_id):
+    today = local_date(utc_now())
+    week_start_day = get_user_week_start_day(user_id)
+    start_date = get_week_start_date(today, week_start_day)
+    end_date = get_week_end_date(today, week_start_day)
     return _build_window_bounds(start_date, end_date)
 
 
@@ -1819,11 +1833,19 @@ def send_scheduled_plan_proposals():
 
 
 def send_scheduled_weekly_summaries():
-    start_at, end_at = _resolve_current_week_window()
+    today = local_date(utc_now())
+    window_start_at, window_end_at = _build_window_bounds(
+        get_week_start_date(today),
+        get_week_end_date(today),
+    )
     results = []
     for config in LLMConfig.query.filter_by(enabled=True).all():
         if not config.user:
             continue
+        week_start_day = get_user_week_start_day(config.user_id)
+        if get_week_end_date(today, week_start_day) != today:
+            continue
+        start_at, end_at = _resolve_current_week_window_for_user(config.user_id)
         try:
             payload = generate_weekly_summary(
                 config.user,
@@ -1848,8 +1870,8 @@ def send_scheduled_weekly_summaries():
                 extra={"request_id": "-"},
             )
     return {
-        "start_at": serialize_datetime(start_at),
-        "end_at": serialize_datetime(end_at),
+        "start_at": serialize_datetime(window_start_at),
+        "end_at": serialize_datetime(window_end_at),
         "processed": results,
     }
 

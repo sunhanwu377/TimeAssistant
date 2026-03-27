@@ -13,6 +13,7 @@ import {
   getTaskRangeForDay,
   parseDateParts,
 } from '../utils/calendarDateTime.js'
+import { getStartOfWeek, normalizeWeekStartDay } from '../utils/weekStart.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
@@ -166,6 +167,7 @@ const listMoveTargetId = ref('')
 const listMoveSourceId = ref(null)
 const calendarLoading = ref(false)
 const calendarData = ref(null)
+const weekStartDay = ref('monday')
 const dailyCapacity = ref(null)
 const openCapacityMarkerKey = ref('')
 const draggedCalendarTask = ref(null)
@@ -777,10 +779,7 @@ function addDays(base, offset) {
 }
 
 function startOfWeek(base) {
-  const date = new Date(base)
-  const day = date.getDay()
-  const diff = day === 0 ? -6 : 1 - day
-  return addDays(date, diff)
+  return getStartOfWeek(base, weekStartDay.value)
 }
 
 function startOfMonthGrid(base) {
@@ -1485,10 +1484,31 @@ async function requestCalendarView() {
       throw new Error(data.message || 'Calendar request failed')
     }
     calendarData.value = data
+    weekStartDay.value = normalizeWeekStartDay(data?.week_start_day || weekStartDay.value)
   } catch (error) {
     calendarData.value = null
   } finally {
     calendarLoading.value = false
+  }
+}
+
+async function requestUserPreferences() {
+  if (!props.token) {
+    return
+  }
+  try {
+    const response = await fetch(`${apiBase}/api/user-preferences`, {
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+      },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || 'User preferences request failed')
+    }
+    weekStartDay.value = normalizeWeekStartDay(data?.preference?.week_start_day)
+  } catch (error) {
+    weekStartDay.value = 'monday'
   }
 }
 
@@ -2822,6 +2842,7 @@ function resetSearchFilters() {
 
 onMounted(() => {
   document.addEventListener('pointerdown', closeMenusOnOutsideClick)
+  requestUserPreferences()
   requestDailyCapacity()
 })
 

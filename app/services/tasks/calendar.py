@@ -4,6 +4,7 @@ from app.common.time import local_date, local_now, serialize_local_datetime
 from app.models import Task
 from app.services.tasks.query import build_task_search_query
 from app.services.tasks.service import normalize_priority
+from app.services.user_preferences import get_user_week_start_day, get_week_start_date
 
 
 VALID_CALENDAR_VIEWS = ("week", "month")
@@ -23,10 +24,10 @@ def parse_calendar_date(value, parse_iso_datetime):
         raise ValueError("Invalid date format, use YYYY-MM-DD or ISO 8601")
 
 
-def get_calendar_range(view, anchor_date):
+def get_calendar_range(view, anchor_date, week_start_day="monday"):
     """Return the inclusive date range covered by a week or month view."""
     if view == "week":
-        range_start = anchor_date - timedelta(days=anchor_date.weekday())
+        range_start = get_week_start_date(anchor_date, week_start_day)
         range_end = range_start + timedelta(days=6)
         return range_start, range_end
 
@@ -41,8 +42,8 @@ def get_calendar_range(view, anchor_date):
         next_month = anchor_date.replace(month=anchor_date.month + 1, day=1)
     month_end = next_month - timedelta(days=1)
 
-    range_start = month_start - timedelta(days=month_start.weekday())
-    range_end = month_end + timedelta(days=(6 - month_end.weekday()))
+    range_start = get_week_start_date(month_start, week_start_day)
+    range_end = get_week_start_date(month_end, week_start_day) + timedelta(days=6)
     return range_start, range_end
 
 
@@ -108,7 +109,8 @@ def build_task_calendar_view(user_id, filters, parse_iso_datetime):
     if include_unscheduled not in ("true", "false"):
         raise ValueError("include_unscheduled must be true or false")
 
-    range_start, range_end = get_calendar_range(view, anchor_date)
+    week_start_day = get_user_week_start_day(user_id)
+    range_start, range_end = get_calendar_range(view, anchor_date, week_start_day)
     search_filters = {
         "list_id": filters.get("list_id"),
         "status": filters.get("status"),
@@ -168,6 +170,7 @@ def build_task_calendar_view(user_id, filters, parse_iso_datetime):
     return {
         "view": view,
         "anchor_date": anchor_date.isoformat(),
+        "week_start_day": week_start_day,
         "range_start": serialize_local_datetime(datetime.combine(range_start, time.min)),
         "range_end": serialize_local_datetime(
             datetime.combine(range_end, time.max.replace(microsecond=0))
