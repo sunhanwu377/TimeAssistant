@@ -547,6 +547,26 @@ def test_get_daily_capacity_display_caps_overlap_within_full_day(
     assert data["time_windows"][1]["occupied_minutes"] == (2 * 60) + 56
 
 
+def test_get_daily_capacity_uses_sunday_week_start_for_weekend_rules(
+        client, auth_headers, default_list):
+    client.put(
+        "/api/user-preferences",
+        json={"preference": {"week_start_day": "sunday"}},
+        headers=auth_headers,
+    )
+
+    response = client.get(
+        "/api/tasks/daily-capacity?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["date"] == "2026-03-27"
+    assert data["time_windows"][1]["kind"] == "rest"
+    assert data["time_windows"][1]["label"] == "休息时间"
+
+
 def test_task_normalizes_legacy_quadrant_priority_strategy(
         client, auth_headers, default_list):
     create_response = client.post(
@@ -1003,6 +1023,35 @@ def test_complete_weekdays_task_skips_weekend(
     assert complete_response.status_code == 200
     next_task = complete_response.get_json()["next_task"]
     assert next_task["start_at"].startswith("2026-03-30T09:00:00")
+
+
+def test_complete_weekdays_task_respects_sunday_week_start(
+        client, auth_headers, default_list):
+    client.put(
+        "/api/user-preferences",
+        json={"preference": {"week_start_day": "sunday"}},
+        headers=auth_headers,
+    )
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Weekday sync",
+            "list_id": default_list,
+            "start_at": "2026-03-26T09:00:00",
+            "recurrence_rule": "weekdays",
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    complete_response = client.post(
+        "/api/tasks/{0}/complete".format(task_id),
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    next_task = complete_response.get_json()["next_task"]
+    assert next_task["start_at"].startswith("2026-03-29T09:00:00")
 
 
 def test_complete_monthly_task_clamps_end_of_month(

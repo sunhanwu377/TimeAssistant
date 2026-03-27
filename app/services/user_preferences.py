@@ -55,6 +55,26 @@ def get_user_week_start_day(user_id):
     return get_user_preference_payload(user_id)["week_start_day"]
 
 
+def get_weekend_weekdays(week_start_day="monday"):
+    normalized = normalize_week_start_day(week_start_day)
+    if normalized == "sunday":
+        return (4, 5)
+    return (5, 6)
+
+
+def get_workday_weekdays(week_start_day="monday"):
+    weekend_days = set(get_weekend_weekdays(week_start_day))
+    return tuple(day for day in range(7) if day not in weekend_days)
+
+
+def is_weekend_for_week_start(anchor_date, week_start_day="monday"):
+    return anchor_date.weekday() in get_weekend_weekdays(week_start_day)
+
+
+def is_weekend_for_user(user_id, anchor_date):
+    return is_weekend_for_week_start(anchor_date, get_user_week_start_day(user_id))
+
+
 def get_week_start_date(anchor_date, week_start_day="monday"):
     normalized = normalize_week_start_day(week_start_day)
     weekday = anchor_date.weekday()

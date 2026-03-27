@@ -47,6 +47,7 @@ from app.services.daily_capacity import (
 )
 from app.services.user_preferences import (
     get_user_preference_payload,
+    get_weekend_weekdays,
     get_user_week_start_day,
     get_week_end_date,
     get_week_start_date,
@@ -158,6 +159,25 @@ def _build_user_preference_payload(user_id):
         "learning_enabled": preference.learning_enabled,
         "preference": normalized_preference,
         "learned_summary": preference.last_learning_summary,
+    }
+
+
+def _build_week_context_payload(user_id):
+    week_start_day = get_user_week_start_day(user_id)
+    weekend_weekdays = get_weekend_weekdays(week_start_day)
+    weekday_labels = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+    weekend_labels = [weekday_labels[index] for index in weekend_weekdays]
+    workday_labels = [
+        weekday_labels[index]
+        for index in range(7)
+        if index not in weekend_weekdays
+    ]
+    return {
+        "week_start_day": week_start_day,
+        "week_start_day_label": "周日" if week_start_day == "sunday" else "周一",
+        "workdays": workday_labels,
+        "weekend_days": weekend_labels,
+        "notes": "工作日与休息日判断必须遵循用户的每周开始时间偏好。",
     }
 
 
@@ -512,13 +532,6 @@ def _get_weekly_summary_report(user_id, start_at, end_at):
     ).first()
 
 
-def _resolve_current_week_window():
-    today = local_date(utc_now())
-    start_date = get_week_start_date(today)
-    end_date = get_week_end_date(today)
-    return _build_window_bounds(start_date, end_date)
-
-
 def _resolve_current_week_window_for_user(user_id):
     today = local_date(utc_now())
     week_start_day = get_user_week_start_day(user_id)
@@ -666,8 +679,10 @@ def generate_weekly_summary(
     send_email=False,
 ):
     config = _require_enabled_config(user.id)
-    end_at = end_at or utc_now()
-    start_at = start_at or (end_at - timedelta(days=7))
+    if start_at is None or end_at is None:
+        resolved_start_at, resolved_end_at = _resolve_current_week_window_for_user(user.id)
+        start_at = start_at or resolved_start_at
+        end_at = end_at or resolved_end_at
     existing_report = _get_weekly_summary_report(user.id, start_at, end_at)
     if existing_report is not None:
         payload = existing_report.to_dict()
@@ -695,6 +710,7 @@ def generate_weekly_summary(
 
     task_snapshots = [_build_task_snapshot(task) for task in tasks]
     summary_stats = _build_weekly_summary_stats(task_snapshots, end_at)
+    week_context = _build_week_context_payload(user.id)
     messages = [
         {
             "role": "system",
@@ -704,7 +720,10 @@ def generate_weekly_summary(
                 "2) unfinished or blocked work, 3) an evaluation of execution "
                 "quality and planning quality, 4) specific improvement "
                 "suggestions for next week. Output in Markdown. Include at "
-                "least one compact Markdown table with concrete weekly metrics."
+                "least one compact Markdown table with concrete weekly metrics. "
+                "When reasoning about this week, next week, workdays, and rest days, "
+                "strictly follow the user's configured week_start_day and derived "
+                "workday/weekend definitions instead of assuming Monday-start weeks."
             ),
         },
         {
@@ -715,6 +734,7 @@ def generate_weekly_summary(
                     "end_at": serialize_datetime(end_at),
                     "tasks": task_snapshots,
                     "weekly_stats": summary_stats,
+                    "week_context": week_context,
                     "user_preference": _build_user_preference_payload(user.id),
                     "learning_context": learning_context,
                 },
@@ -1003,6 +1023,7 @@ def _generate_schedule_suggestions(
         if rejected_proposal_context is not None
         else None
     )
+    week_context = _build_week_context_payload(user.id)
     available_lists = [
         {"id": item.id, "name": item.name}
         for item in TaskList.query.filter_by(user_id=user.id)
@@ -1058,6 +1079,9 @@ def _generate_schedule_suggestions(
                 "Prefer focused blocks of 60-180 minutes. "
                 "Do not assign a task to the entire day unless absolutely necessary. "
                 "Respect lunch break and the user's work/study preference windows. "
+                "Strictly respect the user's configured week_start_day and the "
+                "derived workday/weekend definitions when reasoning about which "
+                "days are workdays or rest days. "
                 "Write reasoning in concise Chinese. "
                 "Each reasoning must cite at least 2 concrete factors chosen from "
                 "deadline pressure, task priority, user work/study preference, "
@@ -1118,6 +1142,7 @@ def _generate_schedule_suggestions(
                     "available_priorities": ["high", "medium", "low"],
                     "today_capacity": today_capacity,
                     "window_capacity": window_capacity,
+                    "week_context": week_context,
                     "user_preference": _build_user_preference_payload(user.id),
                     "learning_context": learning_context,
                     "rejection_feedback": rejection_feedback,
@@ -1834,10 +1859,6 @@ def send_scheduled_plan_proposals():
 
 def send_scheduled_weekly_summaries():
     today = local_date(utc_now())
-    window_start_at, window_end_at = _build_window_bounds(
-        get_week_start_date(today),
-        get_week_end_date(today),
-    )
     results = []
     for config in LLMConfig.query.filter_by(enabled=True).all():
         if not config.user:
@@ -1869,9 +1890,11 @@ def send_scheduled_weekly_summaries():
                 config.user_id,
                 extra={"request_id": "-"},
             )
+    processed_start_at = results[0]["start_at"] if results else None
+    processed_end_at = results[0]["end_at"] if results else None
     return {
-        "start_at": serialize_datetime(window_start_at),
-        "end_at": serialize_datetime(window_end_at),
+        "start_at": processed_start_at,
+        "end_at": processed_end_at,
         "processed": results,
     }
 

@@ -3,7 +3,10 @@ from datetime import timedelta
 from app.common.time import local_date, parse_iso_datetime, to_local_datetime, utc_now
 from app.models import Task
 from app.services.tasks.schedule_fields import resolve_schedule_triplet
-from app.services.user_preferences import get_user_preference_payload
+from app.services.user_preferences import (
+    get_user_preference_payload,
+    is_weekend_for_week_start,
+)
 
 
 def _parse_clock_text(value):
@@ -20,7 +23,8 @@ def _merge_capacity_preference(user_id):
 
 
 def _build_capacity_windows(target_date, preference):
-    if target_date.weekday() < 5:
+    week_start_day = preference.get("week_start_day", "monday")
+    if not is_weekend_for_week_start(target_date, week_start_day):
         windows = [
             {
                 "label": "其他时段",

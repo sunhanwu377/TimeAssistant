@@ -2,6 +2,7 @@ from calendar import monthrange
 from datetime import timedelta
 
 from app.models import Task
+from app.services.user_preferences import get_workday_weekdays, get_user_week_start_day
 
 
 VALID_RECURRENCE_RULES = ("daily", "weekly", "weekdays", "monthly")
@@ -92,16 +93,18 @@ def next_weekly_datetime(reference, interval, weekdays):
     raise ValueError("Unable to compute next weekly occurrence")
 
 
-def compute_next_occurrence(reference, rule, interval, recurrence_days=None):
+def compute_next_occurrence(reference, rule, interval, recurrence_days=None, user_id=None):
     """Return the next datetime for a recurring schedule anchor."""
     if rule == "daily":
         return reference + timedelta(days=interval)
     if rule == "weekdays":
+        week_start_day = get_user_week_start_day(user_id) if user_id else "monday"
+        workdays = set(get_workday_weekdays(week_start_day))
         candidate = reference
         remaining = interval
         while remaining > 0:
             candidate = candidate + timedelta(days=1)
-            if candidate.weekday() < 5:
+            if candidate.weekday() in workdays:
                 remaining -= 1
         return candidate
     if rule == "weekly":
@@ -127,6 +130,7 @@ def build_next_recurring_task(task):
         task.recurrence_rule,
         interval,
         recurrence_days=recurrence_days,
+        user_id=task.user_id,
     )
     if task.recurrence_end_at and next_reference > task.recurrence_end_at:
         return None
