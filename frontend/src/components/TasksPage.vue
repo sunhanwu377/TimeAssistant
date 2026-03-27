@@ -13,6 +13,13 @@ import {
   getTaskRangeForDay,
   parseDateParts,
 } from '../utils/calendarDateTime.js'
+import {
+  getStartOfWeek,
+  getWeekStartDayLabel,
+  getWorkdayLabelText,
+  getWeekendLabelText,
+  normalizeWeekStartDay,
+} from '../utils/weekStart.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
@@ -166,6 +173,7 @@ const listMoveTargetId = ref('')
 const listMoveSourceId = ref(null)
 const calendarLoading = ref(false)
 const calendarData = ref(null)
+const weekStartDay = ref('monday')
 const dailyCapacity = ref(null)
 const openCapacityMarkerKey = ref('')
 const draggedCalendarTask = ref(null)
@@ -363,6 +371,10 @@ function getPrioritySelectClass(priority) {
 function getRecurrenceLabel(rule) {
   return recurrenceOptions.find((item) => item.value === rule)?.label || '不重复'
 }
+
+const weekdayRecurrenceHint = computed(() => {
+  return `当前“工作日”按每周从${getWeekStartDayLabel(weekStartDay.value)}开始计算，工作日为 ${getWorkdayLabelText(weekStartDay.value)}，休息日为 ${getWeekendLabelText(weekStartDay.value)}。`
+})
 
 function getTaskStatusMeta(status) {
   return taskStatusMeta[status] || taskStatusMeta.pending
@@ -777,10 +789,7 @@ function addDays(base, offset) {
 }
 
 function startOfWeek(base) {
-  const date = new Date(base)
-  const day = date.getDay()
-  const diff = day === 0 ? -6 : 1 - day
-  return addDays(date, diff)
+  return getStartOfWeek(base, weekStartDay.value)
 }
 
 function startOfMonthGrid(base) {
@@ -1485,10 +1494,31 @@ async function requestCalendarView() {
       throw new Error(data.message || 'Calendar request failed')
     }
     calendarData.value = data
+    weekStartDay.value = normalizeWeekStartDay(data?.week_start_day || weekStartDay.value)
   } catch (error) {
     calendarData.value = null
   } finally {
     calendarLoading.value = false
+  }
+}
+
+async function requestUserPreferences() {
+  if (!props.token) {
+    return
+  }
+  try {
+    const response = await fetch(`${apiBase}/api/user-preferences`, {
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+      },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      throw new Error(data.message || 'User preferences request failed')
+    }
+    weekStartDay.value = normalizeWeekStartDay(data?.preference?.week_start_day)
+  } catch (error) {
+    weekStartDay.value = 'monday'
   }
 }
 
@@ -2822,6 +2852,7 @@ function resetSearchFilters() {
 
 onMounted(() => {
   document.addEventListener('pointerdown', closeMenusOnOutsideClick)
+  requestUserPreferences()
   requestDailyCapacity()
 })
 
@@ -4190,10 +4221,11 @@ onBeforeUnmount(() => {
                           v-model="detailForm.recurrence_days_text"
                           class="repeat-days-input"
                           type="text"
-                          placeholder="输入 1,3,5 表示周一/三/五"
+                          placeholder="输入 0,2,4 表示周一/三/五（0=周一，6=周日）"
                         />
                       </label>
                     </div>
+                    <p v-if="detailForm.recurrence_rule === 'weekdays'" class="settings-inline-note">{{ weekdayRecurrenceHint }}</p>
                   </template>
                 </div>
               </div>
@@ -4479,7 +4511,8 @@ onBeforeUnmount(() => {
           </div>
           <div class="field-block full">
             <span>每周重复日</span>
-            <input v-model="advancedForm.recurrence_days_text" type="text" placeholder="仅每周重复时使用，输入 0-6" />
+            <input v-model="advancedForm.recurrence_days_text" type="text" placeholder="仅每周重复时使用，输入 0,2,4 表示周一/三/五（0=周一，6=周日）" />
+            <p v-if="advancedForm.recurrence_rule === 'weekdays'" class="settings-inline-note">{{ weekdayRecurrenceHint }}</p>
           </div>
         </div>
 

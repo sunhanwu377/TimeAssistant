@@ -3,7 +3,13 @@ from datetime import timedelta
 
 from app.common.time import parse_iso_datetime
 from app.extensions import db
-from app.models import PlanProposal, Task, TaskScheduleSuggestion, WeeklySummaryReport
+from app.models import (
+    PlanProposal,
+    Task,
+    TaskScheduleSuggestion,
+    UserPreference,
+    WeeklySummaryReport,
+)
 
 
 def create_llm_config(client, auth_headers):
@@ -189,6 +195,150 @@ def test_weekly_summary_stats_distinguish_on_time_and_late_completion(
         assert stats["completed_task_count"] == 2
         assert stats["completed_on_time_count"] == 1
         assert stats["completed_late_count"] == 1
+
+
+def test_send_scheduled_weekly_summaries_respects_user_week_start_day(
+    app, user, monkeypatch
+):
+    from app.models import LLMConfig
+    from app.services.llm import send_scheduled_weekly_summaries
+
+    with app.app_context():
+        config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        db.session.add(config)
+        preference = UserPreference(user_id=user, learning_enabled=False)
+        preference.set_preference({"week_start_day": "sunday"})
+        db.session.add(preference)
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm.utc_now",
+            lambda: parse_iso_datetime("2026-03-28T10:00:00+08:00"),
+        )
+
+        captured = {}
+
+        def fake_generate_weekly_summary(current_user, start_at=None, end_at=None, **kwargs):
+            captured["user_id"] = current_user.id
+            captured["start_at"] = start_at
+            captured["end_at"] = end_at
+            return {
+                "start_at": "2026-03-22T00:00:00+08:00",
+                "end_at": "2026-03-28T23:59:59+08:00",
+                "already_exists": False,
+                "email_sent": False,
+            }
+
+        monkeypatch.setattr(
+            "app.services.llm.generate_weekly_summary",
+            fake_generate_weekly_summary,
+        )
+
+        result = send_scheduled_weekly_summaries()
+
+        assert len(result["processed"]) == 1
+        assert captured["user_id"] == user
+        assert captured["start_at"] == parse_iso_datetime("2026-03-22T00:00:00+08:00")
+        assert captured["end_at"] == parse_iso_datetime("2026-03-28T23:59:59.999999+08:00")
+
+
+def test_generate_weekly_summary_uses_user_week_window_and_context(
+    app, user, default_list, monkeypatch
+):
+    from app.models import LLMConfig
+    from app.services.llm import generate_weekly_summary
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        db.session.add(llm_config)
+        preference = UserPreference(user_id=user, learning_enabled=False)
+        preference.set_preference({"week_start_day": "sunday"})
+        db.session.add(preference)
+        db.session.add(Task(title="Weekly task", list_id=default_list, user_id=user))
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm.utc_now",
+            lambda: parse_iso_datetime("2026-03-27T10:00:00+08:00"),
+        )
+
+        captured = {}
+
+        def fake_call_llm(config, messages, expect_json=False):
+            payload = json.loads(messages[1]["content"])
+            captured["start_at"] = payload["start_at"]
+            captured["end_at"] = payload["end_at"]
+            captured["week_context"] = payload["week_context"]
+            return {
+                "content": "# 本周总结\n\n| 指标 | 数值 |\n| --- | --- |\n| 完成任务 | 0 |",
+                "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
+            }
+
+        monkeypatch.setattr("app.services.llm._call_llm", fake_call_llm)
+
+        result = generate_weekly_summary(llm_config.user)
+
+        assert captured["start_at"] == "2026-03-22T00:00:00+08:00"
+        assert captured["end_at"] == "2026-03-28T23:59:59+08:00"
+        assert captured["week_context"]["week_start_day"] == "sunday"
+        assert captured["week_context"]["weekend_days"] == ["周五", "周六"]
+        assert result["start_at"] == "2026-03-22T00:00:00+08:00"
+        assert result["end_at"] == "2026-03-28T23:59:59+08:00"
+
+
+def test_send_scheduled_weekly_summaries_skips_users_before_their_week_end(
+    app, user, monkeypatch
+):
+    from app.models import LLMConfig
+    from app.services.llm import send_scheduled_weekly_summaries
+
+    with app.app_context():
+        config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        db.session.add(config)
+        db.session.add(UserPreference(user_id=user, learning_enabled=False))
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm.utc_now",
+            lambda: parse_iso_datetime("2026-03-28T10:00:00+08:00"),
+        )
+
+        calls = {"count": 0}
+
+        def fake_generate_weekly_summary(current_user, start_at=None, end_at=None, **kwargs):
+            calls["count"] += 1
+            return {}
+
+        monkeypatch.setattr(
+            "app.services.llm.generate_weekly_summary",
+            fake_generate_weekly_summary,
+        )
+
+        result = send_scheduled_weekly_summaries()
+
+        assert result["processed"] == []
+        assert calls["count"] == 0
 
 
 def test_generate_and_accept_schedule_suggestion(

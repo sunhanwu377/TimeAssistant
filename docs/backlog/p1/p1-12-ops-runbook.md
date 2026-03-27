@@ -2,6 +2,7 @@
 
 优先级：P1
 状态：未完成
+关联 Issue：[#84](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/84)
 任务类型：维护性
 
 ## 目标

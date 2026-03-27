@@ -2,6 +2,7 @@
 
 优先级：P0
 状态：未完成
+关联 Issue：[#66](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/66)
 任务类型：架构演进
 
 ## 目标

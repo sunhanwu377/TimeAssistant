@@ -2,6 +2,7 @@
 
 优先级：P1
 状态：未完成
+关联 Issue：[#86](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/86)
 任务类型：安全性
 
 ## 目标

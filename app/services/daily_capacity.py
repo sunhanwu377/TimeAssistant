@@ -1,20 +1,12 @@
 from datetime import timedelta
 
 from app.common.time import local_date, parse_iso_datetime, to_local_datetime, utc_now
-from app.models import Task, UserPreference
+from app.models import Task
 from app.services.tasks.schedule_fields import resolve_schedule_triplet
-
-
-DEFAULT_CAPACITY_PREFERENCE = {
-    "weekday_work_morning_start": "09:00",
-    "weekday_work_morning_end": "12:00",
-    "weekday_work_afternoon_start": "14:00",
-    "weekday_work_afternoon_end": "18:00",
-    "weekday_study_start": "19:00",
-    "weekday_study_end": "21:00",
-    "weekend_leisure_start": "14:00",
-    "weekend_leisure_end": "22:00",
-}
+from app.services.user_preferences import (
+    get_user_preference_payload,
+    is_weekend_for_week_start,
+)
 
 
 def _parse_clock_text(value):
@@ -27,21 +19,12 @@ def _serialize_date(value):
 
 
 def _merge_capacity_preference(user_id):
-    merged = dict(DEFAULT_CAPACITY_PREFERENCE)
-    preference = UserPreference.query.filter_by(user_id=user_id).first()
-    if preference is None:
-        return merged
-
-    merged.update(preference.preference or {})
-    if "weekday_work_start" in merged and "weekday_work_morning_start" not in merged:
-        merged["weekday_work_morning_start"] = merged.get("weekday_work_start")
-    if "weekday_work_end" in merged and "weekday_work_morning_end" not in merged:
-        merged["weekday_work_morning_end"] = merged.get("weekday_work_end")
-    return merged
+    return get_user_preference_payload(user_id)
 
 
 def _build_capacity_windows(target_date, preference):
-    if target_date.weekday() < 5:
+    week_start_day = preference.get("week_start_day", "monday")
+    if not is_weekend_for_week_start(target_date, week_start_day):
         windows = [
             {
                 "label": "其他时段",

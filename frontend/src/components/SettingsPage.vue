@@ -211,6 +211,7 @@ const llmApiBaseByProvider = {
 const planningForm = reactive({
   learning_enabled: false,
   planning_horizon_days: 3,
+  week_start_day: 'monday',
   weekday_work_morning_start: '09:00',
   weekday_work_morning_end: '12:00',
   weekday_work_afternoon_start: '14:00',
@@ -319,9 +320,10 @@ const sectionMeta = computed(() => {
   if (activeSection.value === 'planning') {
     return {
       title: '规划偏好',
-      description: '定义工作、学习、娱乐核心时间，并可开启基于历史任务的偏好学习。这些信息会进入 LLM 规划上下文。',
+      description: '定义工作、学习、娱乐核心时间，并可设置一周从周一还是周日开始。这些信息会进入 LLM 规划上下文。',
       bullets: [
         '工作、学习、周末娱乐、节假日娱乐时段会作为规划硬偏好传给模型。',
+        '周视图、周报窗口和定时周报会按你的每周起始日对齐。',
         '可补充额外规划说明，例如午休、接娃、健身等限制。',
         '开启学习后，系统会基于历史任务时间分布总结你的习惯。',
       ],
@@ -395,6 +397,7 @@ const llmOverview = computed(() => ([
 const planningOverview = computed(() => ([
   { label: '学习', value: planningForm.learning_enabled ? '已开启' : '未开启' },
   { label: '规划周期', value: `${planningForm.planning_horizon_days || 3} 天` },
+  { label: '每周开始', value: planningForm.week_start_day === 'sunday' ? '周日' : '周一' },
   { label: '上午工作', value: `${planningForm.weekday_work_morning_start} - ${planningForm.weekday_work_morning_end}` },
   { label: '下午工作', value: `${planningForm.weekday_work_afternoon_start} - ${planningForm.weekday_work_afternoon_end}` },
   { label: '学习核心时段', value: `${planningForm.weekday_study_start} - ${planningForm.weekday_study_end}` },
@@ -682,6 +685,7 @@ async function loadUserPreferences() {
   const data = await request('/api/user-preferences')
   planningForm.learning_enabled = Boolean(data.learning_enabled)
   planningForm.planning_horizon_days = Number(data.preference.planning_horizon_days || 3)
+  planningForm.week_start_day = data.preference.week_start_day === 'sunday' ? 'sunday' : 'monday'
   planningForm.weekday_work_morning_start = data.preference.weekday_work_morning_start || data.preference.weekday_work_start || '09:00'
   planningForm.weekday_work_morning_end = data.preference.weekday_work_morning_end || data.preference.weekday_work_end || '12:00'
   planningForm.weekday_work_afternoon_start = data.preference.weekday_work_afternoon_start || '14:00'
@@ -1088,6 +1092,7 @@ async function saveUserPreferences() {
         learning_enabled: planningForm.learning_enabled,
         preference: {
           planning_horizon_days: Number(planningForm.planning_horizon_days || 3),
+          week_start_day: planningForm.week_start_day,
           weekday_work_morning_start: planningForm.weekday_work_morning_start,
           weekday_work_morning_end: planningForm.weekday_work_morning_end,
           weekday_work_afternoon_start: planningForm.weekday_work_afternoon_start,
@@ -2032,6 +2037,13 @@ function getNextSyncTime(form) {
               <option :value="1">一日规划</option>
               <option :value="3">三日规划</option>
               <option :value="5">五日规划</option>
+            </select>
+          </label>
+          <label class="settings-field">
+            <span>每周开始</span>
+            <select v-model="planningForm.week_start_day">
+              <option value="monday">周一</option>
+              <option value="sunday">周日</option>
             </select>
           </label>
           <label class="settings-field">

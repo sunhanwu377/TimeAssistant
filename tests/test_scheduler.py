@@ -37,7 +37,7 @@ def test_init_scheduler_registers_persistent_notification_job(
     app.config["SCHEDULER_PLAN_JOB_ID"] = "plan_delivery"
     app.config["SCHEDULER_PLAN_DELIVERY_HOUR"] = 21
     app.config["SCHEDULER_PLAN_DELIVERY_MINUTE"] = 0
-    app.config["SCHEDULER_WEEKLY_SUMMARY_JOB_ID"] = "weekly_summary_sunday_delivery"
+    app.config["SCHEDULER_WEEKLY_SUMMARY_JOB_ID"] = "weekly_summary_delivery"
     app.config["SCHEDULER_WEEKLY_SUMMARY_DELIVERY_HOUR"] = 20
     app.config["SCHEDULER_WEEKLY_SUMMARY_DELIVERY_MINUTE"] = 55
     app.config["SCHEDULER_MISFIRE_GRACE_TIME"] = 300
@@ -94,13 +94,13 @@ def test_init_scheduler_registers_persistent_notification_job(
     assert plan_job["minute"] == 0
     assert plan_job["timezone"] == app.config["SCHEDULER_TIMEZONE"]
 
-    weekly_job = jobs_by_id["weekly_summary_sunday_delivery"]
+    weekly_job = jobs_by_id["weekly_summary_delivery"]
     assert (
         weekly_job["func"]
-        == "app.services.scheduler:run_sunday_weekly_summary_job"
+        == "app.services.scheduler:run_weekly_summary_job"
     )
     assert weekly_job["trigger"] == "cron"
-    assert weekly_job["day_of_week"] == "sun"
+    assert weekly_job["day_of_week"] == "mon,tue,wed,thu,fri,sat,sun"
     assert weekly_job["hour"] == 20
     assert weekly_job["minute"] == 55
     assert weekly_job["timezone"] == app.config["SCHEDULER_TIMEZONE"]

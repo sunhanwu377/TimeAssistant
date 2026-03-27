@@ -10,6 +10,7 @@ import {
   parseDateParts,
 } from '../utils/calendarDateTime.js'
 import { renderMarkdown } from '../utils/markdown.js'
+import { getStartOfWeek, normalizeWeekStartDay } from '../utils/weekStart.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
@@ -33,6 +34,7 @@ const selectedProposalId = ref(props.initialProposalId ? String(props.initialPro
 const selectedWeeklyReportId = ref(props.initialWeeklyReportId ? String(props.initialWeeklyReportId) : '')
 const activeView = ref(props.initialView === 'weekly' ? 'weekly' : 'plans')
 const planningHorizonDays = ref(3)
+const weekStartDay = ref('monday')
 const message = ref('')
 const error = ref('')
 const weeklySummaryMeta = ref(null)
@@ -288,10 +290,7 @@ function toDateKey(dateText) {
 
 const weeklyReportRange = computed(() => {
   const now = new Date()
-  const day = now.getDay()
-  const diff = day === 0 ? -6 : 1 - day
-  const start = new Date(now)
-  start.setDate(now.getDate() + diff)
+  const start = getStartOfWeek(now, weekStartDay.value)
   start.setHours(0, 0, 0, 0)
   const end = new Date(start)
   end.setDate(start.getDate() + 6)
@@ -502,6 +501,7 @@ async function loadUserPreferences() {
   try {
     const data = await request('/api/user-preferences')
     planningHorizonDays.value = Number(data?.preference?.planning_horizon_days || 3)
+    weekStartDay.value = normalizeWeekStartDay(data?.preference?.week_start_day)
   } catch (err) {
     setError(err.message)
   }
@@ -685,11 +685,11 @@ watch(selectedWeeklyReportId, (value) => {
   emit('weekly-report-change', value || '')
 })
 
-onMounted(() => {
+onMounted(async () => {
   document.addEventListener('pointerdown', closeExplanationOnOutsideClick)
   loadProposals()
   loadPlanGenerationState()
-  loadUserPreferences()
+  await loadUserPreferences()
   loadDailyCapacity()
   loadWeeklySummary()
   loadWeeklyReports()

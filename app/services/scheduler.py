@@ -62,14 +62,14 @@ def run_plan_delivery_job():
         )
 
 
-def run_sunday_weekly_summary_job():
+def run_weekly_summary_job():
     if scheduler.app is None:
         return
 
     with scheduler.app.app_context():
         result = send_scheduled_weekly_summaries()
         current_app.logger.info(
-            "weekly_summary_sunday_delivery completed: reports=%s window=%s->%s",
+            "weekly_summary_delivery completed: reports=%s window=%s->%s",
             len(result["processed"]),
             result["start_at"],
             result["end_at"],
@@ -127,9 +127,9 @@ def register_scheduler_jobs(app):
     )
     scheduler.add_job(
         id=app.config["SCHEDULER_WEEKLY_SUMMARY_JOB_ID"],
-        func="app.services.scheduler:run_sunday_weekly_summary_job",
+        func="app.services.scheduler:run_weekly_summary_job",
         trigger="cron",
-        day_of_week="sun",
+        day_of_week="mon,tue,wed,thu,fri,sat,sun",
         hour=app.config["SCHEDULER_WEEKLY_SUMMARY_DELIVERY_HOUR"],
         minute=app.config["SCHEDULER_WEEKLY_SUMMARY_DELIVERY_MINUTE"],
         timezone=app.config["SCHEDULER_TIMEZONE"],
