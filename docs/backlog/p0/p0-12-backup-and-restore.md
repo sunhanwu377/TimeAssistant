@@ -2,6 +2,7 @@
 
 优先级：P0
 状态：未完成
+关联 Issue：[#69](https://gitea.sunhanwu.cn/sunhanwu/TimeAssistant/issues/69)
 任务类型：维护性
 
 ## 目标
