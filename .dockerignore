@@ -1,6 +1,7 @@
 .git
 .gitignore
 .idea
+.ai
 .pytest_cache
 .venv
 .vendor

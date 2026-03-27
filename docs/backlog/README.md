@@ -72,6 +72,7 @@
 | P1-12 | 运维 Runbook 与故障处理手册 | 维护性 | 未完成 | [#84](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/84) | [P1-12](./p1/p1-12-ops-runbook.md) |
 | P1-13 | Webhook 与外部集成安全加固 | 安全性 | 未完成 | [#85](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/85) | [P1-13](./p1/p1-13-webhook-and-integration-hardening.md) |
 | P1-14 | 依赖、镜像与工作流供应链安全扫描 | 安全性 | 未完成 | [#86](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/86) | [P1-14](./p1/p1-14-dependency-and-supply-chain-scanning.md) |
+| P1-15 | 支持 HTTP 格式的 MCP 协议 | 架构演进 | 未完成 | [#98](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/98) | [P1-15](./p1/p1-15-http-mcp-support.md) |
 
 ## P2
 
