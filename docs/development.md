@@ -10,7 +10,7 @@ TimeAssistant 使用单仓库结构：
 - 鉴权：JWT
 - 容器部署：单个 Flask 容器同时提供前端静态资源和 `/api/*`
 
-当前版本：`1.6.12`
+当前版本：`1.6.13`
 
 ## Repository Layout
 
@@ -97,16 +97,16 @@ docker compose up --build -d
 推荐发布命令：
 
 ```bash
-./scripts/release_version.sh 1.6.12
+./scripts/release_version.sh 1.6.13
 ```
 
 然后提交版本变更并创建 annotated tag：
 
 ```bash
-git commit -m "Release v1.6.12"
-git tag -a v1.6.12 -m "Release v1.6.12"
+git commit -m "Release v1.6.13"
+git tag -a v1.6.13 -m "Release v1.6.13"
 git push origin <branch>
-git push origin v1.6.12
+git push origin v1.6.13
 ```
 
 ## Runtime Notes
