@@ -37,6 +37,7 @@ class Task(TimestampMixin, db.Model):
     recurrence_days_raw = db.Column(db.Text, nullable=False, default="[]")
     recurrence_end_at = db.Column(db.DateTime, nullable=True)
     completed_at = db.Column(db.DateTime, nullable=True)
+    reschedule_count = db.Column(db.Integer, nullable=False, default=0)
     auto_complete_on_overdue = db.Column(
         db.Boolean,
         nullable=False,
@@ -213,6 +214,8 @@ class Task(TimestampMixin, db.Model):
             serialize_datetime(self.recurrence_end_at),
             "completed_at":
             serialize_datetime(self.completed_at),
+            "reschedule_count":
+            self.reschedule_count,
             "completion_timing":
             completion_timing,
             "completed_on_time":

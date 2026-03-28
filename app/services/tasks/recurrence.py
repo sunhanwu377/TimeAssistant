@@ -208,6 +208,7 @@ def realign_weekday_recurring_tasks_for_week_start_change(
             due_offset,
             reminder_offset,
         )
+        task.reschedule_count = int(task.reschedule_count or 0) + 1
         updated_count += 1
 
     return updated_count

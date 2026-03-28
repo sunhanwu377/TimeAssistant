@@ -114,6 +114,7 @@ def _build_task_snapshot(task):
         ),
         "completed_late": completion_timing == "completed_late",
         "completion_delay_seconds": task.get_completion_delay_seconds(),
+        "reschedule_count": int(task.reschedule_count or 0),
         "tags": task.tags,
         "list_id": task.list_id,
         "list_name": getattr(getattr(task, "task_list", None), "name", None),
@@ -424,10 +425,13 @@ def _render_summary_html(summary):
 def _build_weekly_summary_stats(tasks, end_at):
     overdue_count = 0
     scheduled_count = 0
+    completed_scheduled_count = 0
     completed_count = 0
     completed_on_time_count = 0
     completed_late_count = 0
     pending_count = 0
+    pending_scheduled_count = 0
+    reschedule_count = 0
     priority_counts = {"high": 0, "medium": 0, "low": 0}
     list_counts = {}
     for task in tasks:
@@ -438,6 +442,10 @@ def _build_weekly_summary_stats(tasks, end_at):
         completion_timing = str(task.get("completion_timing") or "")
         if task.get("start_at") or task.get("due_date"):
             scheduled_count += 1
+            if status == "completed":
+                completed_scheduled_count += 1
+            else:
+                pending_scheduled_count += 1
         if status == "completed":
             completed_count += 1
             if completion_timing in ("completed_on_time", "completed_early"):
@@ -451,18 +459,31 @@ def _build_weekly_summary_stats(tasks, end_at):
         if priority in priority_counts:
             priority_counts[priority] += 1
         list_counts[list_name] = list_counts.get(list_name, 0) + 1
+        reschedule_count += max(0, int(task.get("reschedule_count") or 0))
     top_lists = sorted(
         list_counts.items(),
         key=lambda item: (-item[1], item[0]),
     )[:5]
+    scheduled_base = max(scheduled_count, 1)
     return {
         "total_task_count": len(tasks),
         "completed_task_count": completed_count,
+        "completed_scheduled_task_count": completed_scheduled_count,
         "completed_on_time_count": completed_on_time_count,
         "completed_late_count": completed_late_count,
         "pending_task_count": pending_count,
+        "pending_scheduled_task_count": pending_scheduled_count,
         "overdue_task_count": overdue_count,
         "scheduled_task_count": scheduled_count,
+        "reschedule_count": reschedule_count,
+        "quality_metrics": {
+            "plan_hit_rate": round(float(completed_on_time_count) / float(scheduled_base), 4),
+            "completion_rate": round(float(completed_scheduled_count) / float(scheduled_base), 4),
+            "on_time_completion_rate": round(float(completed_on_time_count) / float(scheduled_base), 4),
+            "late_completion_rate": round(float(completed_late_count) / float(scheduled_base), 4),
+            "unfinished_rate": round(float(pending_scheduled_count) / float(scheduled_base), 4),
+            "reschedule_count": reschedule_count,
+        },
         "priority_counts": priority_counts,
         "top_lists": [
             {"list_name": name, "task_count": count}
@@ -546,6 +567,39 @@ def _get_weekly_summary_report(user_id, start_at, end_at):
     ).first()
 
 
+def _get_weekly_summary_tasks(user_id, start_at, end_at):
+    return (
+        Task.query.filter_by(user_id=user_id)
+        .filter(
+            (Task.created_at >= start_at)
+            | (Task.updated_at >= start_at)
+            | (Task.completed_at >= start_at)
+            | (Task.start_at >= start_at)
+            | (Task.due_date >= start_at)
+        )
+        .filter(Task.created_at <= end_at + timedelta(days=30))
+        .order_by(Task.updated_at.asc(), Task.created_at.asc())
+        .all()
+    )
+
+
+def _serialize_weekly_summary_report(report):
+    task_snapshots = [
+        _build_task_snapshot(task)
+        for task in _get_weekly_summary_tasks(
+            report.user_id,
+            report.start_at,
+            report.end_at,
+        )
+    ]
+    payload = report.to_dict()
+    payload["weekly_stats"] = _build_weekly_summary_stats(
+        task_snapshots,
+        report.end_at,
+    )
+    return payload
+
+
 def _resolve_current_week_window_for_user(user_id):
     today = local_date(utc_now())
     week_start_day = get_user_week_start_day(user_id)
@@ -560,7 +614,7 @@ def get_existing_weekly_summary(user, start_at=None, end_at=None):
     report = _get_weekly_summary_report(user.id, start_at, end_at)
     if report is None:
         return None
-    return report.to_dict()
+    return _serialize_weekly_summary_report(report)
 
 
 def _get_inbox_list_ids(user_id):
@@ -705,7 +759,7 @@ def generate_weekly_summary(
         end_at = end_at or resolved_end_at
     existing_report = _get_weekly_summary_report(user.id, start_at, end_at)
     if existing_report is not None:
-        payload = existing_report.to_dict()
+        payload = _serialize_weekly_summary_report(existing_report)
         payload["notification"] = {
             "sent_count": 0,
             "sent_channels": [],
@@ -714,19 +768,7 @@ def generate_weekly_summary(
         return payload
     learning_context = _build_learning_summary(user)
 
-    tasks = (
-        Task.query.filter_by(user_id=user.id)
-        .filter(
-            (Task.created_at >= start_at)
-            | (Task.updated_at >= start_at)
-            | (Task.completed_at >= start_at)
-            | (Task.start_at >= start_at)
-            | (Task.due_date >= start_at)
-        )
-        .filter(Task.created_at <= end_at + timedelta(days=30))
-        .order_by(Task.updated_at.asc(), Task.created_at.asc())
-        .all()
-    )
+    tasks = _get_weekly_summary_tasks(user.id, start_at, end_at)
 
     task_snapshots = [_build_task_snapshot(task) for task in tasks]
     summary_stats = _build_weekly_summary_stats(task_snapshots, end_at)
@@ -754,6 +796,7 @@ def generate_weekly_summary(
                     "end_at": serialize_datetime(end_at),
                     "tasks": task_snapshots,
                     "weekly_stats": summary_stats,
+                    "planning_quality": summary_stats["quality_metrics"],
                     "week_context": week_context,
                     "user_preference": _build_user_preference_payload(user.id),
                     "learning_context": learning_context,
@@ -808,21 +851,12 @@ def generate_weekly_summary(
         except ValueError as exc:
             email_error = str(exc)
 
-    return {
-        "summary": summary,
-        "task_count": len(task_snapshots),
-        "model_name": config.model_name,
-        "start_at": serialize_datetime(start_at),
-        "end_at": serialize_datetime(end_at),
-        "html_summary": html_summary,
-        "prompt_tokens": usage["prompt_tokens"],
-        "completion_tokens": usage["completion_tokens"],
-        "total_tokens": usage["total_tokens"],
-        "already_exists": False,
-        "email_sent": email_sent,
-        "email_error": email_error,
-        "notification": notify_result,
-    }
+    payload = _serialize_weekly_summary_report(report)
+    payload["already_exists"] = False
+    payload["email_sent"] = email_sent
+    payload["email_error"] = email_error
+    payload["notification"] = notify_result
+    return payload
 
 
 def parse_natural_language_task_with_llm(user, text, fallback_list_id=None):

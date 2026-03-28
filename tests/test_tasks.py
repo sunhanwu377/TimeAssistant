@@ -185,6 +185,7 @@ def test_update_task_recomputes_estimated_duration_from_start_and_due_date(
     assert response.status_code == 200
     data = response.get_json()
     assert data["estimated_duration_minutes"] == 135
+    assert data["reschedule_count"] == 1
 
 
 def test_get_daily_capacity_display_uses_full_day_total(
