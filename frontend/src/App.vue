@@ -262,8 +262,25 @@ const listGroups = ref([])
 const lists = ref([])
 const tasks = ref([])
 const allTasks = ref([])
+const planningTasks = ref([])
 const tagCatalog = ref([])
 const notifyConfigs = ref([])
+const taskStats = reactive({
+  pending_count: 0,
+  active_count: 0,
+  completed_count: 0,
+  scheduled_pending_count: 0,
+})
+const taskFeedState = reactive({
+  pageSize: 100,
+  nextPage: 1,
+  historyPage: 1,
+  hasMore: false,
+  loadingMore: false,
+  initialLoading: false,
+  usesRecentWindow: false,
+  recentWindowDays: 3,
+})
 const isAuthenticated = computed(() => Boolean(auth.token))
 const recurrenceOptions = [
   { value: '', label: '不重复' },
@@ -305,6 +322,17 @@ function mergeTaskIntoCollection(collection, taskId, updater) {
 
 function removeTaskFromCollection(collection, taskId) {
   return collection.filter((item) => String(item.id) !== String(taskId))
+}
+
+function mergeTasksById(existing, incoming) {
+  const byId = new Map()
+  for (const item of existing || []) {
+    byId.set(String(item.id), item)
+  }
+  for (const item of incoming || []) {
+    byId.set(String(item.id), item)
+  }
+  return Array.from(byId.values())
 }
 
 function setMessage(message) {
@@ -656,6 +684,7 @@ function clearAuth() {
   lists.value = []
   tasks.value = []
   allTasks.value = []
+  planningTasks.value = []
   notifyConfigs.value = []
   tagCatalog.value = []
   ui.selectedGroupId = ''
@@ -722,8 +751,11 @@ async function loadListGroups() {
   }
 }
 
-async function loadAllTasks() {
-  allTasks.value = await request('/api/tasks')
+function updateTaskStats(payload = null) {
+  taskStats.pending_count = Number(payload?.pending_count || 0)
+  taskStats.active_count = Number(payload?.active_count || taskStats.pending_count || 0)
+  taskStats.completed_count = Number(payload?.completed_count || 0)
+  taskStats.scheduled_pending_count = Number(payload?.scheduled_pending_count || 0)
 }
 
 async function loadTagCatalog() {
@@ -734,32 +766,122 @@ async function loadNotifyConfigs() {
   notifyConfigs.value = await request('/api/notify-configs')
 }
 
-async function loadTasks() {
-  let data = [...allTasks.value]
-  if (ui.showCompleted) {
-    data = data.filter((item) => item.status === 'completed')
-  } else {
-    if (ui.selectedTag) {
-      data = data.filter((item) => Array.isArray(item.tags) && item.tags.includes(ui.selectedTag))
-    } else if (ui.selectedGroupId) {
-      const groupListIds = new Set(
-        lists.value
-          .filter((item) => String(item.group_id) === String(ui.selectedGroupId))
-          .map((item) => String(item.id)),
-      )
-      if (!groupListIds.size) {
-        tasks.value = []
-        ui.selectedTaskId = null
-        return
-      }
-      data = data.filter((item) => groupListIds.has(String(item.list_id)))
-    } else if (ui.selectedListId) {
-      data = data.filter((item) => String(item.list_id) === String(ui.selectedListId))
+function shouldUseRecentWindowForCurrentTaskScope() {
+  return !ui.selectedListId && !ui.selectedGroupId && !ui.selectedTag
+}
+
+function buildTaskFeedQuery(page, append = false) {
+  const params = new URLSearchParams()
+  params.set('paginate', 'true')
+  params.set('page', String(page))
+  params.set('page_size', String(taskFeedState.pageSize))
+
+  const selectedGroupListIds = ui.selectedGroupId
+    ? lists.value
+      .filter((item) => String(item.group_id) === String(ui.selectedGroupId))
+      .map((item) => String(item.id))
+      .filter(Boolean)
+    : []
+
+  if (ui.selectedListId) {
+    params.set('list_id', ui.selectedListId)
+    params.set('status', 'pending')
+  } else if (selectedGroupListIds.length) {
+    params.set('list_ids', selectedGroupListIds.join(','))
+    params.set('status', 'pending')
+  } else if (ui.selectedTag) {
+    params.set('tag', ui.selectedTag)
+    params.set('status', 'pending')
+  } else if (ui.showCompleted) {
+    params.set('status', 'completed')
+  }
+
+  const useRecentWindow = shouldUseRecentWindowForCurrentTaskScope()
+  taskFeedState.usesRecentWindow = useRecentWindow
+  if (useRecentWindow) {
+    if (append) {
+      params.set('exclude_recent_days', String(taskFeedState.recentWindowDays))
+    } else {
+      params.set('recent_days', String(taskFeedState.recentWindowDays))
     }
   }
+  return params.toString()
+}
+
+async function loadAllTasks(options = {}) {
+  const append = Boolean(options.append)
+  if (ui.selectedGroupId) {
+    const selectedGroupListIds = lists.value
+      .filter((item) => String(item.group_id) === String(ui.selectedGroupId))
+      .map((item) => String(item.id))
+      .filter(Boolean)
+    if (!selectedGroupListIds.length) {
+      allTasks.value = []
+      updateTaskStats()
+      taskFeedState.hasMore = false
+      taskFeedState.loadingMore = false
+      taskFeedState.initialLoading = false
+      return
+    }
+  }
+  const useRecentWindow = shouldUseRecentWindowForCurrentTaskScope()
+  const page = append
+    ? (useRecentWindow ? taskFeedState.historyPage : taskFeedState.nextPage)
+    : 1
+  if (append) {
+    if (taskFeedState.loadingMore || !taskFeedState.hasMore) {
+      return
+    }
+    taskFeedState.loadingMore = true
+  } else {
+    taskFeedState.initialLoading = true
+  }
+
+  try {
+    const data = await request(`/api/tasks?${buildTaskFeedQuery(page, append)}`)
+    const items = Array.isArray(data?.items) ? data.items : []
+    updateTaskStats(data?.stats)
+    allTasks.value = append ? mergeTasksById(allTasks.value, items) : items
+    if (!append) {
+      taskFeedState.nextPage = 2
+      taskFeedState.historyPage = 1
+    } else if (useRecentWindow) {
+      taskFeedState.historyPage = page + 1
+    } else {
+      taskFeedState.nextPage = page + 1
+    }
+    if (taskFeedState.usesRecentWindow && !append) {
+      taskFeedState.hasMore = true
+    } else {
+      taskFeedState.hasMore = Boolean(data?.pagination?.has_more)
+    }
+  } finally {
+    taskFeedState.loadingMore = false
+    taskFeedState.initialLoading = false
+  }
+}
+
+async function loadTasks() {
+  const data = [...allTasks.value]
   tasks.value = data
   if (!data.find((item) => String(item.id) === String(ui.selectedTaskId))) {
     ui.selectedTaskId = null
+  }
+}
+
+async function loadPlanningTasks() {
+  planningTasks.value = await request('/api/tasks')
+}
+
+async function handleOpenPlanning(proposalId = '') {
+  ui.page = 'planning'
+  ui.planningView = 'plans'
+  ui.planningProposalId = proposalId || ''
+  ui.weeklyReportId = ''
+  try {
+    await loadPlanningTasks()
+  } catch (error) {
+    setError(error.message)
   }
 }
 
@@ -805,6 +927,7 @@ async function handlePlanningBack() {
   ui.planningProposalId = ''
   ui.planningView = 'plans'
   ui.weeklyReportId = ''
+  planningTasks.value = []
   try {
     await hydrateApp()
   } catch (error) {
@@ -1469,12 +1592,17 @@ async function togglePinTask(task) {
   }
 }
 
+async function loadMoreTasks() {
+  await loadAllTasks({ append: true })
+  await loadTasks()
+}
+
 function selectList(listId) {
   ui.selectedGroupId = ''
   ui.selectedListId = listId
   ui.selectedTag = ''
   ui.showCompleted = false
-  loadTasks().catch((error) => setError(error.message))
+  loadAllTasks().then(loadTasks).catch((error) => setError(error.message))
 }
 
 function selectListGroup(groupId) {
@@ -1482,7 +1610,7 @@ function selectListGroup(groupId) {
   ui.selectedListId = ''
   ui.selectedTag = ''
   ui.showCompleted = false
-  loadTasks().catch((error) => setError(error.message))
+  loadAllTasks().then(loadTasks).catch((error) => setError(error.message))
 }
 
 function selectTag(tag) {
@@ -1490,7 +1618,7 @@ function selectTag(tag) {
   ui.selectedGroupId = ''
   ui.selectedListId = ''
   ui.showCompleted = false
-  loadTasks().catch((error) => setError(error.message))
+  loadAllTasks().then(loadTasks).catch((error) => setError(error.message))
 }
 
 function selectCompleted() {
@@ -1498,7 +1626,7 @@ function selectCompleted() {
   ui.selectedGroupId = ''
   ui.selectedListId = ''
   ui.showCompleted = true
-  loadTasks().catch((error) => setError(error.message))
+  loadAllTasks().then(loadTasks).catch((error) => setError(error.message))
 }
 
 function selectTask(taskId) {
@@ -1590,6 +1718,9 @@ onMounted(async () => {
     try {
       applyPageStateFromUrl()
       await hydrateApp()
+      if (ui.page === 'planning') {
+        await loadPlanningTasks()
+      }
       ensureQuickCaptureFabPosition()
     } catch (error) {
       if (error?.status === 401) {
@@ -1678,7 +1809,7 @@ watch(
     :initial-section="ui.settingsSection"
     @back="handleSettingsBack"
     @open-today="ui.page = 'today'"
-    @open-planning="ui.page = 'planning'"
+    @open-planning="handleOpenPlanning"
     @section-change="(section) => { ui.settingsSection = section || 'task-sources' }"
     @configs-updated="handleSettingsChanged"
     @logout="logout"
@@ -1689,7 +1820,7 @@ watch(
     :user="auth.user"
     :token="auth.token"
     :lists="lists"
-    :all-tasks="allTasks"
+    :all-tasks="planningTasks"
     :initial-proposal-id="ui.planningProposalId"
     :initial-view="ui.planningView"
     :initial-weekly-report-id="ui.weeklyReportId"
@@ -1731,6 +1862,9 @@ watch(
     :selected-task-id="ui.selectedTaskId"
     :selected-tag="ui.selectedTag"
     :show-completed="ui.showCompleted"
+    :task-stats="taskStats"
+    :has-more-tasks="taskFeedState.hasMore"
+    :loading-more-tasks="taskFeedState.loadingMore"
     :initial-view="taskPageView"
     :initial-calendar-mode="taskPageCalendarMode"
     :task-form="taskForm"
@@ -1756,11 +1890,12 @@ watch(
     @update-task="updateTask"
     @postpone-task="postponeTask"
     @move-task="moveTask"
+    @load-more-tasks="loadMoreTasks"
     @close-task-detail="ui.selectedTaskId = null"
     @view-change="handleTaskPageViewChange"
     @calendar-mode-change="handleTaskPageCalendarModeChange"
     @open-today="ui.page = 'today'"
-    @open-planning="(proposalId) => { ui.page = 'planning'; ui.planningView = 'plans'; ui.planningProposalId = proposalId || ''; ui.weeklyReportId = '' }"
+    @open-planning="handleOpenPlanning"
     @open-settings="ui.page = 'settings'"
     @logout="logout"
   />

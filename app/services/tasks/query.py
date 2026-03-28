@@ -19,6 +19,7 @@ def build_task_search_query(user_id, filters):
     query = Task.query.filter_by(user_id=user_id)
 
     list_id = filters.get("list_id")
+    list_ids = filters.get("list_ids")
     status = filters.get("status")
     priority = filters.get("priority")
     keyword = filters.get("q")
@@ -35,6 +36,8 @@ def build_task_search_query(user_id, filters):
 
     if list_id is not None:
         query = query.filter_by(list_id=list_id)
+    if list_ids:
+        query = query.filter(Task.list_id.in_(list_ids))
     if status:
         normalized_status = status.strip().lower()
         if normalized_status == "pending":

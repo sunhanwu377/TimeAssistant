@@ -1,6 +1,7 @@
 from flask import Blueprint, g, jsonify, request
 from dateutil import parser as dateutil_parser
-from datetime import datetime
+from datetime import datetime, timedelta
+from sqlalchemy import and_, or_
 
 from app.common.auth import jwt_required
 from app.common.nlp import parse_natural_language_task
@@ -37,6 +38,84 @@ from app.services.tasks import (
 from app.services.task_sources.sync import sync_task_to_remote
 
 tasks_bp = Blueprint("tasks", __name__)
+
+
+def _parse_bool_query_arg(name, default=False):
+    raw = request.args.get(name)
+    if raw is None:
+        return default
+    normalized = str(raw).strip().lower()
+    if normalized in ("true", "1", "yes", "on"):
+        return True
+    if normalized in ("false", "0", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be true or false")
+
+
+def _parse_list_ids_query_arg():
+    raw = request.args.get("list_ids")
+    if raw in (None, ""):
+        return None
+    values = []
+    for item in str(raw).split(","):
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        try:
+            values.append(int(cleaned))
+        except ValueError:
+            raise ValueError("list_ids must be a comma-separated list of integers")
+    return values or None
+
+
+def _build_recent_cutoff(days):
+    if days is None:
+        return None
+    return utc_now() - timedelta(days=days)
+
+
+def _build_recent_activity_filter(cutoff):
+    return or_(
+        Task.completed_at >= cutoff,
+        Task.updated_at >= cutoff,
+        Task.created_at >= cutoff,
+        Task.start_at >= cutoff,
+        Task.due_date >= cutoff,
+        Task.reminder_at >= cutoff,
+    )
+
+
+def _build_not_recent_activity_filter(cutoff):
+    return and_(
+        or_(Task.completed_at.is_(None), Task.completed_at < cutoff),
+        or_(Task.updated_at.is_(None), Task.updated_at < cutoff),
+        or_(Task.created_at.is_(None), Task.created_at < cutoff),
+        or_(Task.start_at.is_(None), Task.start_at < cutoff),
+        or_(Task.due_date.is_(None), Task.due_date < cutoff),
+        or_(Task.reminder_at.is_(None), Task.reminder_at < cutoff),
+    )
+
+
+def _build_task_stats(user_id):
+    pending_count = Task.query.filter(
+        Task.user_id == user_id,
+        Task.status != "completed",
+    ).count()
+    completed_count = Task.query.filter_by(
+        user_id=user_id,
+        status="completed",
+    ).count()
+    scheduled_pending_count = Task.query.filter(
+        Task.user_id == user_id,
+        Task.status != "completed",
+        or_(Task.start_at.isnot(None), Task.due_date.isnot(None)),
+    ).count()
+    return {
+        "pending_count": pending_count,
+        "active_count": pending_count,
+        "completed_count": completed_count,
+        "scheduled_pending_count": scheduled_pending_count,
+    }
 
 
 def _parse_local_datetime_text(value):
@@ -316,10 +395,31 @@ def list_tasks():
     """Return the current user's tasks with a unified search surface."""
     refresh_user_task_statuses(g.current_user.id)
     try:
+        paginate = _parse_bool_query_arg("paginate", default=False)
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+
+    page = request.args.get("page", 1, type=int)
+    page_size = request.args.get("page_size", 100, type=int)
+    recent_days = request.args.get("recent_days", type=int)
+    exclude_recent_days = request.args.get("exclude_recent_days", type=int)
+    if page < 1:
+        return jsonify({"message": "page must be greater than or equal to 1"}), 400
+    if page_size < 1 or page_size > 500:
+        return jsonify({"message": "page_size must be between 1 and 500"}), 400
+    if recent_days is not None and recent_days < 0:
+        return jsonify({"message": "recent_days must be greater than or equal to 0"}), 400
+    if exclude_recent_days is not None and exclude_recent_days < 0:
+        return jsonify({"message": "exclude_recent_days must be greater than or equal to 0"}), 400
+    if recent_days is not None and exclude_recent_days is not None:
+        return jsonify({"message": "recent_days and exclude_recent_days cannot be used together"}), 400
+
+    try:
         query = build_task_search_query(
             g.current_user.id,
             {
                 "list_id": request.args.get("list_id", type=int),
+                "list_ids": _parse_list_ids_query_arg(),
                 "status": request.args.get("status"),
                 "priority": request.args.get("priority"),
                 "q": request.args.get("q"),
@@ -338,14 +438,34 @@ def list_tasks():
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
 
-    tasks = query.order_by(
+    if recent_days is not None:
+        query = query.filter(_build_recent_activity_filter(_build_recent_cutoff(recent_days)))
+    if exclude_recent_days is not None:
+        query = query.filter(_build_not_recent_activity_filter(_build_recent_cutoff(exclude_recent_days)))
+
+    ordered_query = query.order_by(
         Task.is_pinned.desc(),
         Task.sort_order.asc(),
         Task.due_date.is_(None),
         Task.due_date.asc(),
         Task.created_at.desc(),
-    ).all()
-    return jsonify([task.to_dict() for task in tasks])
+    )
+    if not paginate:
+        tasks = ordered_query.all()
+        return jsonify([task.to_dict() for task in tasks])
+
+    total = ordered_query.count()
+    items = ordered_query.offset((page - 1) * page_size).limit(page_size).all()
+    return jsonify({
+        "items": [task.to_dict() for task in items],
+        "pagination": {
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+            "has_more": (page * page_size) < total,
+        },
+        "stats": _build_task_stats(g.current_user.id),
+    })
 
 
 @tasks_bp.route("/tasks/calendar", methods=["GET"])
