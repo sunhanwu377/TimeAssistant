@@ -1,6 +1,6 @@
 # TimeAssistant Backlog
 
-更新时间：2026-03-28
+更新时间：2026-03-29
 
 本目录用于把以下两份规划文档拆成可执行的 issue backlog，并按优先级整理：
 
@@ -40,8 +40,8 @@
 | P0-01 | 任务预计时长字段与基础交互 | 竞争力特性 | 已完成 | - | [P0-01](./p0/p0-01-estimated-duration.md) |
 | P0-02 | 今日容量与过载提示 | 竞争力特性 | 已完成 | - | [P0-02](./p0/p0-02-daily-capacity.md) |
 | P0-03 | AI 规划解释卡片 | 竞争力特性 | 已完成 | - | [P0-03](./p0/p0-03-ai-explanations.md) |
-| P0-04 | 延期率、计划命中率与周报增强 | 竞争力特性 | 未完成 | [#60](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/60) | [P0-04](./p0/p0-04-planning-quality-metrics.md) |
-| P0-05 | 快速捕获入口 | 竞争力特性 | 未完成 | [#61](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/61) | [P0-05](./p0/p0-05-quick-capture.md) |
+| P0-04 | 延期率、计划命中率与周报增强 | 竞争力特性 | 已完成 | [#60](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/60) | [P0-04](./p0/p0-04-planning-quality-metrics.md) |
+| P0-05 | 快速捕获入口 | 竞争力特性 | 已完成 | [#61](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/61) | [P0-05](./p0/p0-05-quick-capture.md) |
 | P0-06 | Planning 服务拆分 | 架构演进 | 未完成 | [#62](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/62) | [P0-06](./p0/p0-06-planning-service-split.md) |
 | P0-07 | 数据库迁移体系落地 | 架构演进 | 未完成 | [#63](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/63) | [P0-07](./p0/p0-07-db-migrations.md) |
 | P0-08 | 前端 API 层与状态层基础整理 | 架构演进 | 未完成 | [#64](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/64) | [P0-08](./p0/p0-08-frontend-api-and-state.md) |

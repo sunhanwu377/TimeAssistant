@@ -1,7 +1,7 @@
 # P0-05 快速捕获入口
 
 优先级：P0
-状态：未完成
+状态：已完成
 关联 Issue：[#61](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/61)
 任务类型：竞争力特性
 

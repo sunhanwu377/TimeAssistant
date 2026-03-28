@@ -1,7 +1,7 @@
 # P0-04 延期率、计划命中率与周报增强
 
 优先级：P0
-状态：未完成
+状态：已完成
 关联 Issue：[#60](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/60)
 任务类型：竞争力特性
 
