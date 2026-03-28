@@ -4,6 +4,7 @@ import re
 import socket
 from datetime import datetime, time, timedelta
 from html import escape
+from dateutil import parser as dateutil_parser
 from urllib.parse import urlencode, urlparse
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -62,6 +63,17 @@ from app.services.tasks import (
 SUPPORTED_LLM_PROVIDERS = ("openai_compatible", "deepseek")
 PLAN_PROPOSAL_TOKEN_SALT = "plan-proposal-response"
 SUPPORTED_PLANNING_HORIZON_DAYS = (1, 3, 5)
+
+
+def _parse_wall_clock_datetime_text(value):
+    if value in (None, ""):
+        return None
+    parsed = dateutil_parser.isoparse(str(value).strip())
+    return parsed.replace(tzinfo=None)
+
+
+def _parse_llm_storage_datetime_text(value):
+    return parse_iso_datetime(value)
 
 
 def _is_private_ip(hostname):
@@ -882,7 +894,10 @@ def parse_natural_language_task_with_llm(user, text, fallback_list_id=None):
                 "If the user mentions a duration such as 30 minutes, 1 hour, or 2.5 hours, "
                 "convert it into estimated_duration_minutes. "
                 "If the user does not mention a duration, infer a practical estimate for one focused session. "
-                "Return a positive integer minute value, usually between 30 and 180."
+                "Return a positive integer minute value, usually between 30 and 180. "
+                "Use the provided current_system_time/current_system_timezone as the "
+                "authoritative reference for relative expressions such as 今天、明早、今晚. "
+                "Return local wall-clock datetimes aligned with that system timezone."
             ),
         },
         {
@@ -892,6 +907,8 @@ def parse_natural_language_task_with_llm(user, text, fallback_list_id=None):
                     "text": text,
                     "available_lists": available_lists,
                     "default_list_id": fallback_list_id,
+                    "current_system_time": serialize_local_datetime(local_now()),
+                    "current_system_timezone": get_app_timezone_name(),
                     "user_preference": _build_user_preference_payload(user.id),
                     "learning_context": learning_context,
                 },
@@ -947,7 +964,7 @@ def parse_natural_language_task_with_llm(user, text, fallback_list_id=None):
         if value in (None, ""):
             continue
         try:
-            task_payload[field] = parse_iso_datetime(value).isoformat()
+            task_payload[field] = _parse_wall_clock_datetime_text(value).isoformat()
         except ValueError:
             continue
 
@@ -1224,8 +1241,12 @@ def _generate_schedule_suggestions(
             continue
 
         try:
-            proposed_start_at = parse_iso_datetime(item.get("proposed_start_at"))
-            proposed_due_date = parse_iso_datetime(item.get("proposed_due_date"))
+            proposed_start_at = _parse_llm_storage_datetime_text(
+                item.get("proposed_start_at")
+            )
+            proposed_due_date = _parse_llm_storage_datetime_text(
+                item.get("proposed_due_date")
+            )
             final_start_at, final_due_date = _normalize_suggestion_window(
                 task,
                 proposed_start_at,

@@ -32,6 +32,20 @@ CHINESE_WEEKDAY = {
     "七": 6,
 }
 
+RELATIVE_TIME_ALIASES = (
+    ("今天晚上", 0, "晚上"),
+    ("今天早上", 0, "上午"),
+    ("今晚", 0, "晚上"),
+    ("今早", 0, "上午"),
+    ("今晨", 0, "上午"),
+    ("明天晚上", 1, "晚上"),
+    ("明天早上", 1, "上午"),
+    ("明晚", 1, "晚上"),
+    ("明早", 1, "上午"),
+    ("后天晚上", 2, "晚上"),
+    ("后天早上", 2, "上午"),
+)
+
 class NLPUtil(object):
     """Utility class for parsing simple Chinese task scheduling phrases.
 
@@ -77,6 +91,11 @@ class NLPUtil(object):
         """Remove the time fragment and common helper verbs from task text."""
         title = text.replace(time_text, "", 1).strip()
         title = re.sub(r"#([^\s#]+)", "", title)
+        title = re.sub(
+            r"(\d+(?:\.\d+)?\s*(小时|分钟|分)|[零一二两三四五六七八九十百]+\s*(小时|分钟|分)|半\s*小时)",
+            "",
+            title,
+        )
         title = re.sub(r"\s+", "", title)
         title = re.sub(r"^(在|于|完成|提醒|去|要)", "", title)
         title = re.sub(r"(完成|提醒|去|要)$", "", title)
@@ -116,10 +135,10 @@ class NLPUtil(object):
     def _extract_time_text(text):
         """Find the time phrase inside the original sentence."""
         patterns = (
-            r"(今天|明天|后天|本周|下周)?(周|星期)?[一二三四五六日天]?(上午|中午|下午|晚上)?"
+            r"(今天晚上|今天早上|今晚|今早|今晨|明天晚上|明天早上|明晚|明早|后天晚上|后天早上|今天|明天|后天|本周|下周)?(周|星期)?[一二三四五六日天]?(上午|中午|下午|晚上)?"
             r"\s*[零一二两三四五六七八九十\d]+\s*点"
             r"\s*([零一二两三四五六七八九十\d]+\s*分?)?\s*(半)?",
-            r"(今天|明天|后天|本周|下周)?(周|星期)?[一二三四五六日天]?(上午|中午|下午|晚上)?\d{1,2}:\d{2}",
+            r"(今天晚上|今天早上|今晚|今早|今晨|明天晚上|明天早上|明晚|明早|后天晚上|后天早上|今天|明天|后天|本周|下周)?(周|星期)?[一二三四五六日天]?(上午|中午|下午|晚上)?\d{1,2}:\d{2}",
         )
 
         for pattern in patterns:
@@ -158,6 +177,13 @@ class NLPUtil(object):
             target_date = now.date() + timedelta(days=days_ahead)
             normalized = normalized.replace(week_match.group(0), "", 1)
         else:
+            alias_period = None
+            for keyword, offset, inferred_period in RELATIVE_TIME_ALIASES:
+                if keyword in normalized:
+                    target_date = now.date() + timedelta(days=offset)
+                    normalized = normalized.replace(keyword, "", 1)
+                    alias_period = inferred_period
+                    break
             for keyword, offset in (("今天", 0), ("明天", 1), ("后天", 2)):
                 if keyword in normalized:
                     target_date = now.date() + timedelta(days=offset)
@@ -170,6 +196,8 @@ class NLPUtil(object):
                 period = keyword
                 normalized = normalized.replace(keyword, "", 1)
                 break
+        if period is None:
+            period = alias_period
 
         time_match = re.search(
             r"(?P<hour>[零一二两三四五六七八九十\d]+)"
