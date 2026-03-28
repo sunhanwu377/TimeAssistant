@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AuthPage from './components/AuthPage.vue'
+import AppIcon from './components/AppIcon.vue'
 import PlanningPage from './components/PlanningPage.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import TasksPage from './components/TasksPage.vue'
@@ -91,6 +92,25 @@ const taskForm = reactive({
   recurrence_end_at: '',
 })
 
+const quickCaptureForm = reactive({
+  raw_text: '',
+  title: '',
+  description: '',
+  priority: 'medium',
+  estimated_duration_minutes: '',
+  tags_text: '',
+  start_at: '',
+  due_date: '',
+  list_id: '',
+  notify_enabled: false,
+  notify_offset_minutes: 30,
+  notify_channels: [],
+  auto_complete_on_overdue: false,
+  recurrence_rule: '',
+  recurrence_interval: 1,
+  recurrence_end_at: '',
+})
+
 const ui = reactive({
   loading: false,
   authMode: 'login',
@@ -107,6 +127,23 @@ const ui = reactive({
   settingsSection: readRouteStateFromLocation().settingsSection,
   showCompleted: false,
 })
+const quickCaptureOpen = ref(false)
+const quickCaptureParsing = ref(false)
+const quickCaptureSubmitting = ref(false)
+const quickCaptureHint = ref('')
+const quickCaptureOpenPanel = ref('')
+const quickCaptureFab = reactive({
+  x: null,
+  y: null,
+  pointerId: null,
+  startX: 0,
+  startY: 0,
+  originX: 0,
+  originY: 0,
+  dragging: false,
+  moved: false,
+  suppressClickUntil: 0,
+})
 
 const listGroups = ref([])
 const lists = ref([])
@@ -115,6 +152,34 @@ const allTasks = ref([])
 const tagCatalog = ref([])
 const notifyConfigs = ref([])
 const isAuthenticated = computed(() => Boolean(auth.token))
+const recurrenceOptions = [
+  { value: '', label: '不重复' },
+  { value: 'daily', label: '每天' },
+  { value: 'weekdays', label: '工作日' },
+  { value: 'weekly', label: '每周' },
+  { value: 'monthly', label: '每月' },
+]
+const quickCaptureFabStyle = computed(() => {
+  if (quickCaptureFab.x === null || quickCaptureFab.y === null) {
+    return {}
+  }
+  return {
+    left: `${quickCaptureFab.x}px`,
+    top: `${quickCaptureFab.y}px`,
+    right: 'auto',
+    bottom: 'auto',
+  }
+})
+const quickCaptureTargetListId = computed(() => {
+  if (quickCaptureForm.list_id && lists.value.some((item) => String(item.id) === String(quickCaptureForm.list_id))) {
+    return String(quickCaptureForm.list_id)
+  }
+  if (ui.selectedListId && lists.value.some((item) => String(item.id) === String(ui.selectedListId))) {
+    return String(ui.selectedListId)
+  }
+  const inbox = lists.value.find((item) => String(item.name || '').trim().toLowerCase() === 'inbox')
+  return String(inbox?.id || lists.value[0]?.id || '')
+})
 
 function mergeTaskIntoCollection(collection, taskId, updater) {
   return collection.map((item) => {
@@ -137,6 +202,196 @@ function setMessage(message) {
 function setError(message) {
   ui.error = message
   ui.message = ''
+}
+
+function resetQuickCaptureForm() {
+  quickCaptureForm.raw_text = ''
+  quickCaptureForm.title = ''
+  quickCaptureForm.description = ''
+  quickCaptureForm.priority = 'medium'
+  quickCaptureForm.estimated_duration_minutes = ''
+  quickCaptureForm.tags_text = ''
+  quickCaptureForm.start_at = ''
+  quickCaptureForm.due_date = ''
+  quickCaptureForm.list_id = quickCaptureTargetListId.value
+  quickCaptureForm.notify_enabled = false
+  quickCaptureForm.notify_offset_minutes = 30
+  quickCaptureForm.notify_channels = []
+  quickCaptureForm.auto_complete_on_overdue = false
+  quickCaptureForm.recurrence_rule = ''
+  quickCaptureForm.recurrence_interval = 1
+  quickCaptureForm.recurrence_end_at = ''
+  quickCaptureHint.value = ''
+  quickCaptureOpenPanel.value = ''
+}
+
+function openQuickCaptureModal(seedText = '') {
+  if (!lists.value.length) {
+    setError('请先创建一个清单，再使用快速捕获')
+    return
+  }
+  resetQuickCaptureForm()
+  if (seedText) {
+    quickCaptureForm.raw_text = seedText
+  }
+  quickCaptureOpen.value = true
+}
+
+function closeQuickCaptureModal() {
+  quickCaptureOpen.value = false
+  quickCaptureHint.value = ''
+  quickCaptureOpenPanel.value = ''
+}
+
+function ensureQuickCaptureFabPosition() {
+  if (quickCaptureFab.x !== null && quickCaptureFab.y !== null) {
+    return
+  }
+  quickCaptureFab.x = 16
+  quickCaptureFab.y = Math.max(16, window.innerHeight - 74)
+}
+
+function normalizeTagText(value) {
+  return String(value || '')
+    .split(/[,\s]+/)
+    .map((item) => item.trim().replace(/^#/, ''))
+    .filter(Boolean)
+}
+
+function toDateTimeLocalValue(value) {
+  if (!value) {
+    return ''
+  }
+  return String(value).replace('Z', '').slice(0, 16)
+}
+
+function formatQuickCaptureDateLabel(value) {
+  const normalized = toDateTimeLocalValue(value)
+  if (!normalized) {
+    return ''
+  }
+  return normalized.replace('T', ' ')
+}
+
+function resetInlineTaskForm() {
+  taskForm.title = ''
+  taskForm.description = ''
+  taskForm.priority = 'medium'
+  taskForm.estimated_duration_minutes = ''
+  taskForm.tags = []
+  taskForm.start_at = ''
+  taskForm.due_date = ''
+  taskForm.reminder_at = ''
+  taskForm.auto_complete_on_overdue = false
+  taskForm.notify_enabled = false
+  taskForm.notify_offset_minutes = 30
+  taskForm.notify_channels = []
+  taskForm.recurrence_rule = ''
+  taskForm.recurrence_interval = 1
+  taskForm.recurrence_end_at = ''
+}
+
+const quickCaptureMetaSummary = computed(() => {
+  const summary = []
+  if (quickCaptureForm.start_at || quickCaptureForm.due_date) {
+    const startLabel = formatQuickCaptureDateLabel(quickCaptureForm.start_at)
+    const dueLabel = formatQuickCaptureDateLabel(quickCaptureForm.due_date)
+    if (startLabel && dueLabel) {
+      summary.push(`时间 ${startLabel} → ${dueLabel}`)
+    } else if (startLabel) {
+      summary.push(`开始 ${startLabel}`)
+    } else if (dueLabel) {
+      summary.push(`截止 ${dueLabel}`)
+    }
+  }
+  if (quickCaptureForm.estimated_duration_minutes) {
+    summary.push(`时长 ${quickCaptureForm.estimated_duration_minutes} 分钟`)
+  }
+  if (quickCaptureForm.notify_enabled) {
+    summary.push(`提醒 ${quickCaptureForm.notify_offset_minutes} 分钟前`)
+  }
+  if (quickCaptureForm.recurrence_rule) {
+    const option = recurrenceOptions.find((item) => item.value === quickCaptureForm.recurrence_rule)
+    summary.push(`重复 ${option?.label || quickCaptureForm.recurrence_rule}`)
+  }
+  if (quickCaptureForm.auto_complete_on_overdue) {
+    summary.push('自动清理 已开启')
+  }
+  if (quickCaptureForm.tags_text) {
+    summary.push(`标签 ${quickCaptureForm.tags_text}`)
+  }
+  return summary
+})
+
+function ensureQuickCaptureNotifyChannels() {
+  if (!quickCaptureForm.notify_enabled) {
+    quickCaptureForm.notify_channels = []
+    return
+  }
+  const enabledChannels = getEnabledNotifyChannels()
+  const current = Array.isArray(quickCaptureForm.notify_channels)
+    ? quickCaptureForm.notify_channels.filter((item) => enabledChannels.includes(item))
+    : []
+  quickCaptureForm.notify_channels = current.length ? current : (enabledChannels[0] ? [enabledChannels[0]] : [])
+}
+
+function toggleQuickCaptureNotifyChannel(channel) {
+  if (!getEnabledNotifyChannels().includes(channel)) {
+    return
+  }
+  const current = new Set(Array.isArray(quickCaptureForm.notify_channels) ? quickCaptureForm.notify_channels : [])
+  if (current.has(channel)) {
+    current.delete(channel)
+  } else {
+    current.add(channel)
+  }
+  quickCaptureForm.notify_channels = Array.from(current)
+}
+
+function toggleQuickCapturePanel(panel) {
+  quickCaptureOpenPanel.value = quickCaptureOpenPanel.value === panel ? '' : panel
+}
+
+function handleQuickCaptureFabPointerDown(event) {
+  ensureQuickCaptureFabPosition()
+  quickCaptureFab.pointerId = event.pointerId
+  quickCaptureFab.startX = event.clientX
+  quickCaptureFab.startY = event.clientY
+  quickCaptureFab.originX = Number(quickCaptureFab.x || 0)
+  quickCaptureFab.originY = Number(quickCaptureFab.y || 0)
+  quickCaptureFab.dragging = true
+  quickCaptureFab.moved = false
+}
+
+function handleQuickCaptureFabPointerMove(event) {
+  if (!quickCaptureFab.dragging || event.pointerId !== quickCaptureFab.pointerId) {
+    return
+  }
+  const nextX = quickCaptureFab.originX + (event.clientX - quickCaptureFab.startX)
+  const nextY = quickCaptureFab.originY + (event.clientY - quickCaptureFab.startY)
+  const maxX = Math.max(16, window.innerWidth - 100)
+  const maxY = Math.max(16, window.innerHeight - 60)
+  quickCaptureFab.x = Math.min(maxX, Math.max(16, nextX))
+  quickCaptureFab.y = Math.min(maxY, Math.max(16, nextY))
+  if (Math.abs(event.clientX - quickCaptureFab.startX) > 4 || Math.abs(event.clientY - quickCaptureFab.startY) > 4) {
+    quickCaptureFab.moved = true
+    quickCaptureFab.suppressClickUntil = Date.now() + 220
+  }
+}
+
+function handleQuickCaptureFabPointerUp(event) {
+  if (event.pointerId !== quickCaptureFab.pointerId) {
+    return
+  }
+  quickCaptureFab.pointerId = null
+  quickCaptureFab.dragging = false
+}
+
+function handleQuickCaptureFabClick() {
+  if (Date.now() < quickCaptureFab.suppressClickUntil) {
+    return
+  }
+  openQuickCaptureModal(taskForm.title)
 }
 
 function syncAuthUrl() {
@@ -576,21 +831,7 @@ async function createTask() {
       })
       setMessage('任务已创建')
     }
-    taskForm.title = ''
-    taskForm.description = ''
-    taskForm.priority = 'medium'
-    taskForm.estimated_duration_minutes = ''
-    taskForm.tags = []
-    taskForm.start_at = ''
-    taskForm.due_date = ''
-    taskForm.reminder_at = ''
-    taskForm.auto_complete_on_overdue = false
-    taskForm.notify_enabled = false
-    taskForm.notify_offset_minutes = 30
-    taskForm.notify_channels = []
-    taskForm.recurrence_rule = ''
-    taskForm.recurrence_interval = 1
-    taskForm.recurrence_end_at = ''
+    resetInlineTaskForm()
     await loadLists()
     await loadTagCatalog()
     await loadAllTasks()
@@ -599,6 +840,108 @@ async function createTask() {
     setError(error.message)
   } finally {
     ui.loading = false
+  }
+}
+
+function applyQuickCaptureParsedPayload(taskPayload, parsed) {
+  quickCaptureForm.title = taskPayload.title || quickCaptureForm.title
+  quickCaptureForm.description = taskPayload.description || quickCaptureForm.description
+  quickCaptureForm.priority = taskPayload.priority || quickCaptureForm.priority
+  quickCaptureForm.estimated_duration_minutes = taskPayload.estimated_duration_minutes || ''
+  quickCaptureForm.start_at = toDateTimeLocalValue(taskPayload.start_at)
+  quickCaptureForm.due_date = toDateTimeLocalValue(taskPayload.due_date)
+  quickCaptureForm.list_id = String(taskPayload.list_id || quickCaptureTargetListId.value || '')
+  const tags = Array.isArray(taskPayload.tags) ? taskPayload.tags : []
+  quickCaptureForm.tags_text = tags.join(' ')
+  if (taskPayload.start_at || taskPayload.due_date) {
+    quickCaptureOpenPanel.value = 'schedule'
+  } else if (taskPayload.estimated_duration_minutes) {
+    quickCaptureOpenPanel.value = 'duration'
+  } else if (tags.length) {
+    quickCaptureOpenPanel.value = 'tags'
+  }
+  const parsedTitle = parsed?.title || taskPayload.title || '任务'
+  quickCaptureHint.value = `已从文本中提取：${parsedTitle}`
+}
+
+async function parseQuickCaptureText() {
+  if (!quickCaptureForm.raw_text.trim()) {
+    setError('请先输入或粘贴一段任务文本')
+    return
+  }
+  quickCaptureParsing.value = true
+  try {
+    const data = await request('/api/tasks/natural-language/parse', {
+      method: 'POST',
+      body: JSON.stringify({
+        text: quickCaptureForm.raw_text,
+        list_id: quickCaptureTargetListId.value ? Number(quickCaptureTargetListId.value) : null,
+      }),
+    })
+    applyQuickCaptureParsedPayload(data.task_payload || {}, data.parsed || {})
+    setMessage('已解析任务文本，可继续微调后保存')
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    quickCaptureParsing.value = false
+  }
+}
+
+function buildQuickCaptureCreatePayload() {
+  const title = String(quickCaptureForm.title || '').trim()
+  const targetListId = quickCaptureTargetListId.value
+  return {
+    title,
+    description: quickCaptureForm.description || null,
+    priority: quickCaptureForm.priority || 'medium',
+    estimated_duration_minutes: quickCaptureForm.estimated_duration_minutes || null,
+    start_at: quickCaptureForm.start_at || null,
+    due_date: quickCaptureForm.due_date || null,
+    list_id: Number(targetListId),
+    tags: normalizeTagText(quickCaptureForm.tags_text),
+    notify_enabled: Boolean(quickCaptureForm.notify_enabled),
+    notify_offset_minutes: Number(quickCaptureForm.notify_offset_minutes || 30),
+    notify_channels: Array.isArray(quickCaptureForm.notify_channels) ? quickCaptureForm.notify_channels : [],
+    auto_complete_on_overdue: Boolean(quickCaptureForm.auto_complete_on_overdue),
+    recurrence_rule: quickCaptureForm.recurrence_rule || null,
+    recurrence_interval: Number(quickCaptureForm.recurrence_interval || 1),
+    recurrence_end_at: quickCaptureForm.recurrence_end_at || null,
+  }
+}
+
+async function submitQuickCapture() {
+  if (!quickCaptureForm.title.trim()) {
+    if (!quickCaptureForm.raw_text.trim()) {
+      setError('请至少输入标题或粘贴一段任务文本')
+      return
+    }
+    await parseQuickCaptureText()
+    if (!quickCaptureForm.title.trim()) {
+      return
+    }
+  }
+  if (!quickCaptureTargetListId.value) {
+    setError('请先选择一个清单')
+    return
+  }
+  quickCaptureSubmitting.value = true
+  try {
+    const requestPayload = prepareTaskPayload(buildQuickCaptureCreatePayload())
+    await request('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(requestPayload),
+    })
+    closeQuickCaptureModal()
+    resetQuickCaptureForm()
+    setMessage('任务已快速创建')
+    await loadLists()
+    await loadTagCatalog()
+    await loadAllTasks()
+    await loadTasks()
+  } catch (error) {
+    setError(error.message)
+  } finally {
+    quickCaptureSubmitting.value = false
   }
 }
 
@@ -989,6 +1332,32 @@ function handlePopState() {
   applyPageStateFromUrl()
 }
 
+function isTypingTarget(target) {
+  const tagName = String(target?.tagName || '').toLowerCase()
+  return target?.isContentEditable || ['input', 'textarea', 'select'].includes(tagName)
+}
+
+function handleGlobalKeydown(event) {
+  if (!auth.token) {
+    return
+  }
+  if ((event.metaKey || event.ctrlKey) && String(event.key || '').toLowerCase() === 'k') {
+    if (!quickCaptureOpen.value && isTypingTarget(event.target)) {
+      return
+    }
+    event.preventDefault()
+    if (quickCaptureOpen.value) {
+      closeQuickCaptureModal()
+    } else {
+      openQuickCaptureModal()
+    }
+    return
+  }
+  if (event.key === 'Escape' && quickCaptureOpen.value) {
+    closeQuickCaptureModal()
+  }
+}
+
 onMounted(async () => {
   const searchParams = new URLSearchParams(window.location.search)
   const authMode = searchParams.get('auth_mode')
@@ -1003,6 +1372,7 @@ onMounted(async () => {
     try {
       applyPageStateFromUrl()
       await hydrateApp()
+      ensureQuickCaptureFabPosition()
     } catch (error) {
       clearAuth()
       setError('登录态失效，请重新登录')
@@ -1010,10 +1380,16 @@ onMounted(async () => {
   }
 
   window.addEventListener('popstate', handlePopState)
+  window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('pointermove', handleQuickCaptureFabPointerMove)
+  window.addEventListener('pointerup', handleQuickCaptureFabPointerUp)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', handlePopState)
+  window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('pointermove', handleQuickCaptureFabPointerMove)
+  window.removeEventListener('pointerup', handleQuickCaptureFabPointerUp)
 })
 
 watch(
@@ -1122,4 +1498,257 @@ watch(
     @open-settings="ui.page = 'settings'"
     @logout="logout"
   />
+
+  <button
+    v-if="isAuthenticated"
+    type="button"
+    class="global-capture-fab"
+    :style="quickCaptureFabStyle"
+    aria-label="快速捕获任务"
+    @pointerdown="handleQuickCaptureFabPointerDown"
+    @click="handleQuickCaptureFabClick"
+  >
+    <AppIcon name="plus" :size="15" />
+    <span>捕获</span>
+  </button>
+
+  <div v-if="isAuthenticated && quickCaptureOpen" class="modal-mask" @click.self="closeQuickCaptureModal">
+    <div class="modal-panel quick-capture-modal">
+      <div class="modal-head">
+        <div>
+          <p class="settings-panel-label">全局入口</p>
+          <h2>快速捕获任务</h2>
+        </div>
+        <button type="button" class="ghost-button compact" @click="closeQuickCaptureModal">关闭</button>
+      </div>
+      <div class="modal-grid single-column-grid quick-capture-grid">
+        <section class="quick-capture-panel quick-capture-parse-panel">
+          <label class="field-block full">
+            <span>粘贴文本</span>
+            <textarea
+              v-model="quickCaptureForm.raw_text"
+              rows="3"
+              placeholder="例如：明天下午 3 点和产品过需求，45 分钟，放到工作清单 #meeting"
+            ></textarea>
+          </label>
+          <div class="quick-capture-actions-inline">
+            <button type="button" class="ghost-button compact" :disabled="quickCaptureParsing || !quickCaptureForm.raw_text.trim()" @click="parseQuickCaptureText">
+              {{ quickCaptureParsing ? '解析中...' : '从文本提取要素' }}
+            </button>
+            <span class="settings-inline-note">{{ quickCaptureHint || '可先粘贴一段文本，再自动抽取标题、时间和时长。' }}</span>
+          </div>
+        </section>
+
+        <section class="quick-capture-panel quick-capture-form-panel">
+          <div class="quick-capture-core-grid">
+            <label class="field-block full">
+              <span>标题</span>
+              <input v-model="quickCaptureForm.title" type="text" placeholder="任务标题" />
+            </label>
+            <label class="field-block">
+              <span>清单</span>
+              <select v-model="quickCaptureForm.list_id">
+                <option disabled value="">请选择清单</option>
+                <option v-for="list in lists" :key="`quick-capture-list-${list.id}`" :value="String(list.id)">
+                  {{ list.name }}
+                </option>
+              </select>
+            </label>
+            <label class="field-block">
+              <span>优先级</span>
+              <select v-model="quickCaptureForm.priority">
+                <option value="high">high</option>
+                <option value="medium">medium</option>
+                <option value="low">low</option>
+              </select>
+            </label>
+            <label class="field-block full">
+              <span>更多设置</span>
+              <div class="composer-tools quick-capture-tools">
+                <button
+                  type="button"
+                  class="tool-chip"
+                  :class="{ active: quickCaptureOpenPanel === 'schedule' || quickCaptureForm.start_at || quickCaptureForm.due_date }"
+                  @click="toggleQuickCapturePanel('schedule')"
+                >
+                  <span>📅</span> 时间
+                </button>
+                <button
+                  type="button"
+                  class="tool-chip"
+                  :class="{ active: quickCaptureOpenPanel === 'duration' || quickCaptureForm.estimated_duration_minutes }"
+                  @click="toggleQuickCapturePanel('duration')"
+                >
+                  <span>⏳</span> 时长
+                </button>
+                <button
+                  type="button"
+                  class="tool-chip"
+                  :class="{ active: quickCaptureOpenPanel === 'reminder' || quickCaptureForm.notify_enabled }"
+                  @click="toggleQuickCapturePanel('reminder')"
+                >
+                  <span>⏰</span> 提醒
+                </button>
+                <button
+                  type="button"
+                  class="tool-chip"
+                  :class="{ active: quickCaptureOpenPanel === 'repeat' || quickCaptureForm.recurrence_rule }"
+                  @click="toggleQuickCapturePanel('repeat')"
+                >
+                  <span>🔁</span> 重复
+                </button>
+                <button
+                  type="button"
+                  class="tool-chip"
+                  :class="{ active: quickCaptureOpenPanel === 'cleanup' || quickCaptureForm.auto_complete_on_overdue }"
+                  @click="toggleQuickCapturePanel('cleanup')"
+                >
+                  <span>🧹</span> 清理
+                </button>
+                <button
+                  type="button"
+                  class="tool-chip"
+                  :class="{ active: quickCaptureOpenPanel === 'tags' || quickCaptureForm.tags_text }"
+                  @click="toggleQuickCapturePanel('tags')"
+                >
+                  <span>#</span> 标签
+                </button>
+                <button
+                  type="button"
+                  class="tool-chip"
+                  :class="{ active: quickCaptureOpenPanel === 'notes' || quickCaptureForm.description }"
+                  @click="toggleQuickCapturePanel('notes')"
+                >
+                  <span>📝</span> 备注
+                </button>
+              </div>
+            </label>
+            <div v-if="quickCaptureMetaSummary.length" class="quick-capture-summary">
+              <span
+                v-for="item in quickCaptureMetaSummary"
+                :key="`quick-capture-summary-${item}`"
+                class="quick-capture-summary-chip"
+              >
+                {{ item }}
+              </span>
+            </div>
+          </div>
+
+          <div v-if="quickCaptureOpenPanel" class="composer-panel quick-capture-detail-panel">
+            <template v-if="quickCaptureOpenPanel === 'schedule'">
+              <div class="schedule-row">
+                <label class="mini-field schedule-mini-field">
+                  <span>开始</span>
+                  <input v-model="quickCaptureForm.start_at" type="datetime-local" />
+                </label>
+                <label class="mini-field schedule-mini-field">
+                  <span>截止</span>
+                  <input v-model="quickCaptureForm.due_date" type="datetime-local" />
+                </label>
+              </div>
+            </template>
+
+            <template v-else-if="quickCaptureOpenPanel === 'duration'">
+              <div class="schedule-row">
+                <label class="mini-field schedule-mini-field">
+                  <span>预计时长</span>
+                  <input v-model="quickCaptureForm.estimated_duration_minutes" type="number" min="1" step="5" placeholder="分钟" />
+                </label>
+              </div>
+            </template>
+
+            <template v-else-if="quickCaptureOpenPanel === 'reminder'">
+              <div class="quick-reminder-panel">
+                <div class="reminder-topline">
+                  <label class="inline-check">
+                    <input v-model="quickCaptureForm.notify_enabled" type="checkbox" @change="ensureQuickCaptureNotifyChannels" />
+                    <span>{{ quickCaptureForm.notify_enabled ? '已开启提醒' : '不提醒' }}</span>
+                  </label>
+                </div>
+                <template v-if="quickCaptureForm.notify_enabled">
+                  <div class="quick-capture-inline-fields">
+                    <label class="field-block">
+                      <span>提前提醒</span>
+                      <input v-model="quickCaptureForm.notify_offset_minutes" type="number" min="0" max="1440" step="5" />
+                    </label>
+                  </div>
+                  <div class="quick-capture-chip-row">
+                    <button
+                      v-for="channel in getEnabledNotifyChannels()"
+                      :key="`quick-capture-channel-${channel}`"
+                      type="button"
+                      class="quick-capture-chip"
+                      :class="{ active: quickCaptureForm.notify_channels.includes(channel) }"
+                      @click="toggleQuickCaptureNotifyChannel(channel)"
+                    >
+                      {{ channel }}
+                    </button>
+                  </div>
+                  <p v-if="!getEnabledNotifyChannels().length" class="settings-inline-note">请先在设置页启用通知组件。</p>
+                </template>
+              </div>
+            </template>
+
+            <template v-else-if="quickCaptureOpenPanel === 'cleanup'">
+              <div class="quick-reminder-panel">
+                <label class="inline-check">
+                  <input v-model="quickCaptureForm.auto_complete_on_overdue" type="checkbox" />
+                  <span>{{ quickCaptureForm.auto_complete_on_overdue ? '过期后自动完成' : '过期后保留任务' }}</span>
+                </label>
+              </div>
+            </template>
+
+            <template v-else-if="quickCaptureOpenPanel === 'repeat'">
+              <div class="quick-repeat-panel">
+                <div class="repeat-row">
+                  <div class="repeat-strip">
+                    <button
+                      v-for="option in recurrenceOptions"
+                      :key="`quick-capture-repeat-${option.value || 'none'}`"
+                      type="button"
+                      class="repeat-chip"
+                      :class="{ active: quickCaptureForm.recurrence_rule === option.value }"
+                      @click="quickCaptureForm.recurrence_rule = option.value"
+                    >
+                      <span>{{ option.label }}</span>
+                    </button>
+                  </div>
+                  <div v-if="quickCaptureForm.recurrence_rule" class="repeat-advanced-inline">
+                    <label class="mini-field repeat-mini-field">
+                      <span>间隔</span>
+                      <input v-model="quickCaptureForm.recurrence_interval" type="number" min="1" step="1" />
+                    </label>
+                    <label class="mini-field repeat-mini-field">
+                      <span>截止</span>
+                      <input v-model="quickCaptureForm.recurrence_end_at" type="datetime-local" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </template>
+
+            <template v-else-if="quickCaptureOpenPanel === 'tags'">
+              <label class="field-block full">
+                <span>标签</span>
+                <input v-model="quickCaptureForm.tags_text" type="text" placeholder="#work #meeting 或 work, meeting" />
+              </label>
+            </template>
+
+            <template v-else-if="quickCaptureOpenPanel === 'notes'">
+              <label class="field-block full">
+                <span>备注</span>
+                <textarea v-model="quickCaptureForm.description" rows="2" placeholder="补充说明，可选"></textarea>
+              </label>
+            </template>
+          </div>
+        </section>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="ghost-button compact" :disabled="quickCaptureSubmitting" @click="closeQuickCaptureModal">取消</button>
+        <button type="button" class="primary-button compact" :disabled="quickCaptureSubmitting" @click="submitQuickCapture">
+          {{ quickCaptureSubmitting ? '创建中...' : '创建任务' }}
+        </button>
+      </div>
+    </div>
+  </div>
 </template>

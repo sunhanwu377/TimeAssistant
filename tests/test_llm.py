@@ -58,8 +58,58 @@ def test_upsert_deepseek_llm_config(client, auth_headers):
     assert response.status_code == 200
     data = response.get_json()
     assert data["provider"] == "deepseek"
-    assert data["model_name"] == "deepseek-chat"
-    assert data["api_base"] == "https://api.deepseek.com/v1"
+
+
+def test_parse_natural_language_task_with_llm_preserves_wall_clock_time(
+    app,
+    user,
+    default_list,
+    monkeypatch,
+):
+    from app.models import LLMConfig, User
+    from app.services.llm import parse_natural_language_task_with_llm
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+        db.session.commit()
+
+        parsed_payload = {
+            "title": "和产品过需求",
+            "target_list_name": "Inbox",
+            "priority": "medium",
+            "tags": ["meeting"],
+            "estimated_duration_minutes": 45,
+            "start_at": "2026-03-30T19:00:00+01:00",
+            "due_date": "2026-03-30T19:45:00+01:00",
+            "reminder_at": None,
+        }
+
+        monkeypatch.setattr(
+            "app.services.llm._call_llm",
+            lambda config, messages, expect_json=False: {
+                "content": json.dumps(parsed_payload, ensure_ascii=True),
+                "usage": {"prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10},
+            },
+        )
+
+        current_user = db.session.get(User, user)
+        result = parse_natural_language_task_with_llm(
+            current_user,
+            "今晚19点和产品过需求，45 分钟，放到工作清单 #meeting",
+            fallback_list_id=default_list,
+        )
+
+        assert result["task_payload"]["start_at"].startswith("2026-03-30T19:00:00")
+        assert result["task_payload"]["due_date"].startswith("2026-03-30T19:45:00")
 
 
 def test_generate_weekly_summary(

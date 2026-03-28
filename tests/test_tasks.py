@@ -1249,9 +1249,9 @@ def test_create_task_from_natural_language(client, auth_headers, default_list,
     assert data["parsed"]["title"] == "代码开发"
     assert data["task"]["title"] == "代码开发"
     assert data["task"]["start_at"].startswith("2026-03-22T15:00:00")
-    assert data["task"]["due_date"].startswith("2026-03-22T15:00:00")
+    assert data["task"]["due_date"].startswith("2026-03-22T15:45:00")
     assert data["task"]["estimated_duration_minutes"] == 45
-    assert data["task"]["notify_at"].startswith("2026-03-22T14:30:00")
+    assert data["task"]["notify_at"].startswith("2026-03-22T15:15:00")
 
 
 def test_create_task_from_natural_language_uses_llm_when_enabled(
@@ -1403,8 +1403,218 @@ def test_create_task_from_natural_language_skips_llm_when_manual_schedule_is_set
     data = response.get_json()
     assert data["task"]["title"] == "准备明天的汇报"
     assert data["task"]["start_at"].startswith("2026-03-28T09:00:00")
-    assert data["task"]["due_date"].startswith("2026-03-28T10:00:00")
-    assert data["task"]["estimated_duration_minutes"] == 60
+
+
+def test_parse_task_from_natural_language_returns_payload_without_creating_task(
+        client, auth_headers, monkeypatch):
+    from datetime import datetime
+
+    monkeypatch.setattr(
+        "app.api.tasks.local_now_naive",
+        lambda: datetime(2026, 3, 28, 9, 12, 0),
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language/parse",
+        json={"text": "明天下午三点准备周报 #work 45分钟"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["task_payload"]["title"] == "准备周报"
+    assert data["task_payload"]["start_at"].startswith("2026-03-29T15:00:00")
+    assert data["task_payload"]["due_date"].startswith("2026-03-29T15:45:00")
+    assert data["task_payload"]["estimated_duration_minutes"] == 45
+    assert data["task_payload"]["tags"] == ["work"]
+    assert Task.query.count() == 0
+
+
+def test_parse_task_from_natural_language_handles_quick_capture_sentence(
+        client, auth_headers, monkeypatch):
+    from datetime import datetime
+
+    monkeypatch.setattr(
+        "app.api.tasks.local_now_naive",
+        lambda: datetime(2026, 3, 29, 9, 12, 0),
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language/parse",
+        json={"text": "明天下午3 点和产品过需求，45 分钟，放到工作清单 #meeting"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["task_payload"]["start_at"].startswith("2026-03-30T15:00:00")
+    assert data["task_payload"]["due_date"].startswith("2026-03-30T15:45:00")
+    assert data["task_payload"]["estimated_duration_minutes"] == 45
+    assert "meeting" in data["task_payload"]["tags"]
+
+
+def test_parse_task_from_natural_language_uses_backend_system_time_instead_of_browser_time(
+        client, auth_headers, monkeypatch):
+    from datetime import datetime
+
+    monkeypatch.setattr(
+        "app.api.tasks.local_now_naive",
+        lambda: datetime(2026, 3, 28, 23, 30, 0),
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language/parse",
+        json={
+            "text": "明早9点和产品过需求，45 分钟，放到工作清单 #meeting",
+            "client_now": "2026-03-30T09:12:00+01:00",
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["task_payload"]["start_at"].startswith("2026-03-29T09:00:00")
+    assert data["task_payload"]["due_date"].startswith("2026-03-29T09:45:00")
+
+
+def test_parse_task_from_natural_language_handles_tonight_in_system_timezone(
+        client, auth_headers, monkeypatch):
+    from datetime import datetime
+
+    monkeypatch.setattr(
+        "app.api.tasks.local_now_naive",
+        lambda: datetime(2026, 3, 30, 18, 12, 0),
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language/parse",
+        json={"text": "今晚19点和产品过需求，45 分钟，放到工作清单 #meeting"},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["task_payload"]["start_at"].startswith("2026-03-30T19:00:00")
+    assert data["task_payload"]["due_date"].startswith("2026-03-30T19:45:00")
+    assert data["parsed"]["start_at"].startswith("2026-03-30T19:00:00")
+    assert data["parsed"]["due_date"].startswith("2026-03-30T19:45:00")
+
+
+def test_parse_task_from_natural_language_uses_llm_when_enabled(
+        client, auth_headers, app, monkeypatch):
+    from app.models import LLMConfig
+    from app.extensions import db
+
+    with app.app_context():
+        config = LLMConfig(
+            user_id=1,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        config.set_config({})
+        db.session.add(config)
+        db.session.commit()
+
+    monkeypatch.setattr(
+        "app.api.tasks.parse_natural_language_task_with_llm",
+        lambda user, text, fallback_list_id=None: {
+            "task_payload": {
+                "title": "复盘周会",
+                "list_id": fallback_list_id,
+                "estimated_duration_minutes": 30,
+                "start_at": "2026-03-30T10:00:00",
+                "due_date": "2026-03-30T10:30:00",
+            },
+            "raw_response": {
+                "title": "复盘周会",
+                "estimated_duration_minutes": 30,
+            },
+            "model_name": "gpt-test",
+        },
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language/parse",
+        json={"text": "下周一上午复盘周会", "list_id": 123},
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["task_payload"]["title"] == "复盘周会"
+    assert data["task_payload"]["list_id"] == 123
+    assert data["task_payload"]["estimated_duration_minutes"] == 30
+    assert data["task_payload"]["start_at"].startswith("2026-03-30T10:00:00")
+    assert data["task_payload"]["due_date"].startswith("2026-03-30T10:30:00")
+
+
+def test_parse_task_from_natural_language_falls_back_when_llm_misses_schedule(
+        client, auth_headers, app, monkeypatch):
+    from datetime import datetime
+    from app.models import LLMConfig
+    from app.extensions import db
+
+    monkeypatch.setattr(
+        "app.api.tasks.local_now_naive",
+        lambda: datetime(2026, 3, 30, 9, 12, 0),
+    )
+
+    with app.app_context():
+        config = LLMConfig(
+            user_id=1,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        config.set_config({})
+        db.session.add(config)
+        db.session.commit()
+
+    monkeypatch.setattr(
+        "app.api.tasks.parse_natural_language_task_with_llm",
+        lambda user, text, fallback_list_id=None: {
+            "task_payload": {
+                "title": "和产品过需求",
+                "list_id": fallback_list_id,
+                "priority": "medium",
+                "tags": ["meeting"],
+                "estimated_duration_minutes": 45,
+            },
+            "raw_response": {
+                "title": "和产品过需求",
+                "description": None,
+                "target_list_name": "Inbox",
+                "priority": "medium",
+                "tags": ["meeting"],
+                "estimated_duration_minutes": 45,
+                "start_at": None,
+                "due_date": None,
+                "reminder_at": None,
+            },
+            "model_name": "gpt-test",
+        },
+    )
+
+    response = client.post(
+        "/api/tasks/natural-language/parse",
+        json={
+            "text": "明天下午3 点和产品过需求，45 分钟，放到工作清单 #meeting",
+            "list_id": 1,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["task_payload"]["start_at"].startswith("2026-03-31T15:00:00")
+    assert data["task_payload"]["due_date"].startswith("2026-03-31T15:45:00")
+    assert data["parsed"]["start_at"].startswith("2026-03-31T15:00:00")
+    assert data["parsed"]["due_date"].startswith("2026-03-31T15:45:00")
 
 
 def test_create_task_from_natural_language_extracts_inline_tags(

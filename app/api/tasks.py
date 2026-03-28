@@ -1,8 +1,10 @@
 from flask import Blueprint, g, jsonify, request
+from dateutil import parser as dateutil_parser
+from datetime import datetime
 
 from app.common.auth import jwt_required
 from app.common.nlp import parse_natural_language_task
-from app.common.time import parse_iso_datetime, utc_now
+from app.common.time import local_now_naive, parse_iso_datetime, utc_now
 from app.extensions import db
 from app.models import Task, TaskSource
 from app.services.daily_capacity import (
@@ -28,11 +30,84 @@ from app.services.tasks import (
     next_sort_order,
     refresh_user_task_statuses,
     resequence_list,
+    resolve_schedule_triplet,
     sync_task_schedule_fields,
 )
 from app.services.task_sources.sync import sync_task_to_remote
 
 tasks_bp = Blueprint("tasks", __name__)
+
+
+def _parse_local_datetime_text(value):
+    if value in (None, ""):
+        return None
+    try:
+        parsed = dateutil_parser.isoparse(str(value).strip())
+    except (TypeError, ValueError):
+        for fmt in ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
+            try:
+                parsed = datetime.strptime(str(value).strip(), fmt)
+                break
+            except ValueError:
+                continue
+        else:
+            raise ValueError("Invalid datetime format")
+    return parsed.replace(tzinfo=None)
+
+
+def _resolve_natural_language_parse_now(payload):
+    return local_now_naive()
+
+
+def _parse_natural_language_task_with_compatible_now(text, parse_now):
+    if parse_now is None:
+        return parse_natural_language_task(text)
+    try:
+        return parse_natural_language_task(text, now=parse_now)
+    except TypeError as exc:
+        if "unexpected keyword argument 'now'" not in str(exc):
+            raise
+        return parse_natural_language_task(text)
+
+
+def _merge_deterministic_schedule_fallback(task_payload, parsed, text, parse_now):
+    if task_payload.get("start_at") or task_payload.get("due_date"):
+        return task_payload, parsed
+
+    try:
+        deterministic_parsed = _parse_natural_language_task_with_compatible_now(
+            text,
+            parse_now,
+        )
+    except ValueError:
+        return task_payload, parsed
+
+    if deterministic_parsed.get("scheduled_at"):
+        scheduled_at = deterministic_parsed["scheduled_at"].isoformat()
+        task_payload["start_at"] = scheduled_at
+        task_payload["due_date"] = scheduled_at
+
+    if (
+        task_payload.get("estimated_duration_minutes") in (None, "")
+        and deterministic_parsed.get("estimated_duration_minutes")
+    ):
+        task_payload["estimated_duration_minutes"] = deterministic_parsed[
+            "estimated_duration_minutes"
+        ]
+
+    if isinstance(parsed, dict):
+        if parsed.get("start_at") in (None, "") and deterministic_parsed.get("scheduled_at"):
+            parsed["start_at"] = deterministic_parsed["scheduled_at"].isoformat()
+        if (
+            parsed.get("estimated_duration_minutes") in (None, "")
+            and deterministic_parsed.get("estimated_duration_minutes")
+        ):
+            parsed["estimated_duration_minutes"] = deterministic_parsed[
+                "estimated_duration_minutes"
+            ]
+        if not parsed.get("tags") and deterministic_parsed.get("tags"):
+            parsed["tags"] = deterministic_parsed["tags"]
+    return task_payload, parsed
 
 
 def apply_task_source_payload(task, payload, fallback_user_id=None):
@@ -93,6 +168,145 @@ def get_task_or_404(task_id):
     if task is None:
         return None, (jsonify({"message": "Task not found"}), 404)
     return task, None
+
+
+def _build_task_payload_from_natural_language(user, payload, require_list_id=True):
+    text = payload.get("text")
+    list_id = payload.get("list_id")
+    manual_schedule_fields = (
+        "start_at",
+        "due_date",
+        "estimated_duration_minutes",
+    )
+    has_manual_schedule_override = any(
+        payload.get(field) not in (None, "")
+        for field in manual_schedule_fields
+    )
+    if not text:
+        raise ValueError("text is required")
+    llm_config = get_llm_config_for_user(user.id)
+    use_llm_parser = (
+        llm_config is not None
+        and llm_config.enabled
+        and not has_manual_schedule_override
+    )
+
+    if require_list_id and not list_id and not use_llm_parser:
+        raise ValueError("list_id is required")
+
+    parse_now = _resolve_natural_language_parse_now(payload)
+    parsed = None
+    if use_llm_parser:
+        llm_result = parse_natural_language_task_with_llm(
+            user,
+            text,
+            fallback_list_id=list_id,
+        )
+        task_payload = llm_result["task_payload"]
+        parsed = llm_result["raw_response"]
+        task_payload, parsed = _merge_deterministic_schedule_fallback(
+            task_payload,
+            parsed,
+            text,
+            parse_now,
+        )
+    else:
+        try:
+            parsed = _parse_natural_language_task_with_compatible_now(
+                text,
+                parse_now,
+            )
+        except ValueError as exc:
+            if not has_manual_schedule_override:
+                raise exc
+            parsed = {
+                "title": text,
+                "source_text": text,
+            }
+
+        task_payload = {
+            "title": parsed["title"],
+        }
+        if list_id not in (None, ""):
+            task_payload["list_id"] = list_id
+        if parsed.get("scheduled_at"):
+            task_payload["start_at"] = parsed["scheduled_at"].isoformat()
+            task_payload["due_date"] = parsed["scheduled_at"].isoformat()
+        if parsed.get("estimated_duration_minutes"):
+            task_payload["estimated_duration_minutes"] = parsed[
+                "estimated_duration_minutes"
+            ]
+
+    optional_fields = (
+        "description",
+        "priority",
+        "estimated_duration_minutes",
+        "start_at",
+        "due_date",
+        "status",
+        "reminder_at",
+        "is_pinned",
+        "auto_complete_on_overdue",
+        "sort_order",
+        "tags",
+        "notify_enabled",
+        "notify_offset_minutes",
+        "notify_channels",
+        "recurrence_rule",
+        "recurrence_interval",
+        "recurrence_days",
+        "recurrence_end_at",
+    )
+    for field in optional_fields:
+        if field in payload:
+            task_payload[field] = payload[field]
+
+    parsed_tags = parsed.get("tags", []) if isinstance(parsed, dict) else []
+    task_payload["title"], inline_tags = extract_inline_tags(task_payload["title"])
+    merged_tags = merge_tag_lists(parsed_tags, inline_tags, task_payload.get("tags"))
+    if merged_tags:
+        task_payload["tags"] = merged_tags
+
+    normalized_start_at = (
+        _parse_local_datetime_text(task_payload["start_at"])
+        if task_payload.get("start_at")
+        else None
+    )
+    normalized_due_date = (
+        _parse_local_datetime_text(task_payload["due_date"])
+        if task_payload.get("due_date")
+        else None
+    )
+    if (
+        normalized_start_at is not None
+        and normalized_due_date is not None
+        and normalized_start_at == normalized_due_date
+        and task_payload.get("estimated_duration_minutes") not in (None, "")
+    ):
+        normalized_due_date = None
+
+    resolved_start_at, resolved_due_date, resolved_duration = resolve_schedule_triplet(
+        start_at=normalized_start_at,
+        due_date=normalized_due_date,
+        estimated_duration_minutes=task_payload.get("estimated_duration_minutes"),
+    )
+    if resolved_start_at is not None:
+        task_payload["start_at"] = resolved_start_at.isoformat()
+        if isinstance(parsed, dict) and parsed.get("start_at") in (None, ""):
+            parsed["start_at"] = resolved_start_at.isoformat()
+    if resolved_due_date is not None:
+        task_payload["due_date"] = resolved_due_date.isoformat()
+        if isinstance(parsed, dict) and parsed.get("due_date") in (None, ""):
+            parsed["due_date"] = resolved_due_date.isoformat()
+    if resolved_duration is not None:
+        task_payload["estimated_duration_minutes"] = resolved_duration
+        if (
+            isinstance(parsed, dict)
+            and parsed.get("estimated_duration_minutes") in (None, "")
+        ):
+            parsed["estimated_duration_minutes"] = resolved_duration
+
+    return task_payload, parsed
 
 
 @tasks_bp.route("/tasks", methods=["GET"])
@@ -205,93 +419,14 @@ def create_task():
 def create_task_from_natural_language():
     """Create a task by parsing a Chinese natural-language sentence."""
     payload = request.get_json(silent=True) or {}
-    text = payload.get("text")
-    list_id = payload.get("list_id")
-    manual_schedule_fields = (
-        "start_at",
-        "due_date",
-        "estimated_duration_minutes",
-    )
-    has_manual_schedule_override = any(
-        payload.get(field) not in (None, "")
-        for field in manual_schedule_fields
-    )
-    if not text:
-        return jsonify({"message": "text is required"}), 400
-    llm_config = get_llm_config_for_user(g.current_user.id)
-    use_llm_parser = (
-        llm_config is not None
-        and llm_config.enabled
-        and not has_manual_schedule_override
-    )
-
-    if not list_id and not use_llm_parser:
-        return jsonify({"message": "list_id is required"}), 400
-
-    parsed = None
-    if use_llm_parser:
-        try:
-            llm_result = parse_natural_language_task_with_llm(
-                g.current_user,
-                text,
-                fallback_list_id=list_id,
-            )
-        except ValueError as exc:
-            return jsonify({"message": str(exc)}), 400
-        task_payload = llm_result["task_payload"]
-        parsed = llm_result["raw_response"]
-    else:
-        try:
-            parsed = parse_natural_language_task(text)
-        except ValueError as exc:
-            if not has_manual_schedule_override:
-                return jsonify({"message": str(exc)}), 400
-            parsed = {
-                "title": text,
-                "source_text": text,
-            }
-
-        task_payload = {
-            "title": parsed["title"],
-            "list_id": list_id,
-        }
-        if parsed.get("scheduled_at"):
-            task_payload["start_at"] = parsed["scheduled_at"].isoformat()
-            task_payload["due_date"] = parsed["scheduled_at"].isoformat()
-        if parsed.get("estimated_duration_minutes"):
-            task_payload["estimated_duration_minutes"] = parsed[
-                "estimated_duration_minutes"
-            ]
-
-    optional_fields = (
-        "description",
-        "priority",
-        "estimated_duration_minutes",
-        "start_at",
-        "due_date",
-        "status",
-        "reminder_at",
-        "is_pinned",
-        "auto_complete_on_overdue",
-        "sort_order",
-        "tags",
-        "notify_enabled",
-        "notify_offset_minutes",
-        "notify_channels",
-        "recurrence_rule",
-        "recurrence_interval",
-        "recurrence_days",
-        "recurrence_end_at",
-    )
-    for field in optional_fields:
-        if field in payload:
-            task_payload[field] = payload[field]
-
-    parsed_tags = parsed.get("tags", []) if isinstance(parsed, dict) else []
-    task_payload["title"], inline_tags = extract_inline_tags(task_payload["title"])
-    merged_tags = merge_tag_lists(parsed_tags, inline_tags, task_payload.get("tags"))
-    if merged_tags:
-        task_payload["tags"] = merged_tags
+    try:
+        task_payload, parsed = _build_task_payload_from_natural_language(
+            g.current_user,
+            payload,
+            require_list_id=True,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
 
     task = Task(user_id=g.current_user.id)
     error = apply_task_payload(
@@ -316,6 +451,21 @@ def create_task_from_natural_language():
         return jsonify({"message": str(exc)}), 400
     db.session.commit()
     return jsonify({"task": task.to_dict(), "parsed": parsed}), 201
+
+
+@tasks_bp.route("/tasks/natural-language/parse", methods=["POST"])
+@jwt_required
+def parse_task_from_natural_language():
+    payload = request.get_json(silent=True) or {}
+    try:
+        task_payload, parsed = _build_task_payload_from_natural_language(
+            g.current_user,
+            payload,
+            require_list_id=False,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    return jsonify({"task_payload": task_payload, "parsed": parsed})
 
 
 @tasks_bp.route("/tasks/<int:task_id>", methods=["GET"])
