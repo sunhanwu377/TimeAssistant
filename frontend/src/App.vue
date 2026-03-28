@@ -1706,6 +1706,7 @@ watch(
     v-else-if="ui.page === 'today'"
     :user="auth.user"
     :token="auth.token"
+    :lists="lists"
     :all-tasks="allTasks"
     @navigate-home="ui.page = 'tasks'"
     @open-planning="(proposalId) => { ui.page = 'planning'; ui.planningView = 'plans'; ui.planningProposalId = proposalId || ''; ui.weeklyReportId = '' }"

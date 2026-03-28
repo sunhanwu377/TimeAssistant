@@ -1968,12 +1968,12 @@ select:focus {
   position: absolute;
   border: 1px solid var(--list-border, #cfd9ff);
   border-radius: 12px;
-  background: linear-gradient(180deg, var(--list-bg, #eef3ff) 0%, #ffffff 100%);
+  background: var(--list-bg, #ffffff);
   padding: 6px 8px;
   text-align: left;
   overflow: hidden;
   cursor: grab;
-  box-shadow: 0 6px 14px rgba(75, 107, 251, 0.12);
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.06);
   border-left-width: 4px;
   transition: top 0.08s ease-out, box-shadow 0.12s ease-out, transform 0.12s ease-out;
 }
