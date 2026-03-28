@@ -76,6 +76,18 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  taskStats: {
+    type: Object,
+    default: () => ({}),
+  },
+  hasMoreTasks: {
+    type: Boolean,
+    default: false,
+  },
+  loadingMoreTasks: {
+    type: Boolean,
+    default: false,
+  },
   initialView: {
     type: String,
     default: 'list',
@@ -128,6 +140,7 @@ const emit = defineEmits([
   'logout',
   'view-change',
   'calendar-mode-change',
+  'load-more-tasks',
 ])
 
 const currentView = ref(['list', 'quadrant', 'calendar'].includes(props.initialView) ? props.initialView : 'list')
@@ -211,6 +224,8 @@ const timeAxisDrag = reactive({
   edgeMinuteOffset: 0,
 })
 const calendarTaskModalOpen = ref(false)
+const loadMoreSentinel = ref(null)
+let loadMoreObserver = null
 const calendarTaskForm = reactive({
   title: '',
   start_at: '',
@@ -1137,12 +1152,12 @@ const filteredTasks = computed(() => {
 
 const pendingTasks = computed(() => filteredTasks.value.filter((item) => item.status !== 'completed'))
 const completedTasks = computed(() => filteredTasks.value.filter((item) => item.status === 'completed'))
-const globalPendingTaskCount = computed(() => props.allTasks.filter((item) => item.status !== 'completed').length)
-const globalActiveTaskCount = computed(() => props.allTasks.filter((item) => item.status !== 'completed').length)
+const globalPendingTaskCount = computed(() => Number(props.taskStats?.pending_count || props.allTasks.filter((item) => item.status !== 'completed').length))
+const globalActiveTaskCount = computed(() => Number(props.taskStats?.active_count || props.allTasks.filter((item) => item.status !== 'completed').length))
 const globalScheduledTaskCount = computed(() => {
-  return props.allTasks.filter((item) => item.status !== 'completed' && Boolean(getTaskCalendarSource(item))).length
+  return Number(props.taskStats?.scheduled_pending_count || props.allTasks.filter((item) => item.status !== 'completed' && Boolean(getTaskCalendarSource(item))).length)
 })
-const completedTaskCount = computed(() => props.allTasks.filter((item) => item.status === 'completed').length)
+const completedTaskCount = computed(() => Number(props.taskStats?.completed_count || props.allTasks.filter((item) => item.status === 'completed').length))
 const selectedTask = computed(() => {
   return filteredTasks.value.find((item) => String(item.id) === String(props.selectedTaskId))
     || props.tasks.find((item) => String(item.id) === String(props.selectedTaskId))
@@ -2291,6 +2306,10 @@ watch(
   },
 )
 
+watch(loadMoreSentinel, () => {
+  bindLoadMoreObserver()
+})
+
 watch(
   () => [
     currentView.value,
@@ -2374,6 +2393,34 @@ function onResizeMove(event) {
   }
   if (activeResize.value.target === 'detail') {
     detailWidth.value = Math.min(380, Math.max(220, activeResize.value.detailWidth - delta))
+  }
+}
+
+function emitLoadMoreTasks() {
+  if (!props.hasMoreTasks || props.loadingMoreTasks) {
+    return
+  }
+  emit('load-more-tasks')
+}
+
+function bindLoadMoreObserver() {
+  if (typeof window === 'undefined' || !('IntersectionObserver' in window)) {
+    return
+  }
+  if (loadMoreObserver) {
+    loadMoreObserver.disconnect()
+  }
+  loadMoreObserver = new window.IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) {
+      emitLoadMoreTasks()
+    }
+  }, {
+    root: null,
+    rootMargin: '240px 0px',
+    threshold: 0,
+  })
+  if (loadMoreSentinel.value) {
+    loadMoreObserver.observe(loadMoreSentinel.value)
   }
 }
 
@@ -2885,10 +2932,15 @@ onMounted(() => {
   document.addEventListener('pointerdown', closeMenusOnOutsideClick)
   requestUserPreferences()
   requestDailyCapacity()
+  bindLoadMoreObserver()
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', closeMenusOnOutsideClick)
+  if (loadMoreObserver) {
+    loadMoreObserver.disconnect()
+    loadMoreObserver = null
+  }
   if (detailAutoSave.timer) {
     window.clearTimeout(detailAutoSave.timer)
   }
@@ -4022,6 +4074,21 @@ onBeforeUnmount(() => {
           </div>
         </template>
       </section>
+
+      <div
+        v-if="hasMoreTasks"
+        ref="loadMoreSentinel"
+        class="task-feed-sentinel"
+      >
+        <button
+          type="button"
+          class="task-feed-more-link"
+          :disabled="loadingMoreTasks"
+          @click="emitLoadMoreTasks"
+        >
+          {{ loadingMoreTasks ? '正在加载更多任务...' : '加载更多历史任务' }}
+        </button>
+      </div>
     </section>
 
     <button
