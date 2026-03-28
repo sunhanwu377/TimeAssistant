@@ -24,7 +24,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['leading-click', 'navigate-home', 'open-planning', 'open-settings', 'logout'])
+const emit = defineEmits(['leading-click', 'navigate-home', 'open-today', 'open-planning', 'open-settings', 'logout'])
 </script>
 
 <template>
@@ -52,6 +52,15 @@ const emit = defineEmits(['leading-click', 'navigate-home', 'open-planning', 'op
         @click="emit('navigate-home')"
       >
         <AppIcon name="home-color" :size="18" :stroke-width="1.7" />
+      </button>
+      <button
+        type="button"
+        class="app-mobile-action"
+        :class="{ active: currentPage === 'today' }"
+        aria-label="Today"
+        @click="emit('open-today')"
+      >
+        <AppIcon name="today-color" :size="18" :stroke-width="1.6" />
       </button>
       <button
         type="button"

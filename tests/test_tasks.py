@@ -1,6 +1,6 @@
 from app.common.time import parse_iso_datetime
 from app.extensions import db
-from app.models import Task
+from app.models import PlanProposal, Task, TaskScheduleSuggestion
 from app.services.tasks import refresh_all_task_statuses
 
 
@@ -215,6 +215,110 @@ def test_get_daily_capacity_display_uses_full_day_total(
     assert data["time_windows"][0]["kind"] == "rest"
     assert data["time_windows"][0]["label"] == "休息时间"
     assert data["time_windows"][0]["occupied_minutes"] == 60
+
+
+def test_get_today_overview_groups_today_tasks_completed_and_pending_proposal(
+        app, client, auth_headers, user, default_list):
+    create_pending_today = client.post(
+        "/api/tasks",
+        json={
+            "title": "Today focus",
+            "list_id": default_list,
+            "start_at": "2026-03-27T09:00:00",
+            "due_date": "2026-03-27T10:00:00",
+            "priority": "high",
+            "is_pinned": True,
+        },
+        headers=auth_headers,
+    )
+    pending_task_id = create_pending_today.get_json()["id"]
+
+    create_carryover = client.post(
+        "/api/tasks",
+        json={
+            "title": "Carryover item",
+            "list_id": default_list,
+            "due_date": "2026-03-26T18:00:00",
+            "priority": "medium",
+        },
+        headers=auth_headers,
+    )
+    carryover_task_id = create_carryover.get_json()["id"]
+
+    create_completed = client.post(
+        "/api/tasks",
+        json={
+            "title": "Done today",
+            "list_id": default_list,
+            "start_at": "2026-03-27T13:00:00",
+            "due_date": "2026-03-27T14:00:00",
+        },
+        headers=auth_headers,
+    )
+    completed_task_id = create_completed.get_json()["id"]
+    client.post(
+        f"/api/tasks/{completed_task_id}/complete",
+        headers=auth_headers,
+    )
+    with app.app_context():
+        completed_task = db.session.get(Task, completed_task_id)
+        completed_task.completed_at = parse_iso_datetime("2026-03-27T14:10:00")
+        db.session.commit()
+
+    with app.app_context():
+        proposal = PlanProposal(
+            proposal_type="plan_window_batch",
+            status="pending",
+            delivery_kind="manual",
+            window_start_at=parse_iso_datetime("2026-03-27T00:00:00"),
+            window_end_at=parse_iso_datetime("2026-03-29T23:59:59"),
+            title="三日预案",
+            summary="请确认今日安排",
+            model_name="gpt-test",
+            user_id=user,
+        )
+        db.session.add(proposal)
+        db.session.flush()
+        db.session.add(
+            TaskScheduleSuggestion(
+                suggestion_type="plan_window",
+                status="pending",
+                proposed_start_at=parse_iso_datetime("2026-03-27T15:00:00"),
+                proposed_due_date=parse_iso_datetime("2026-03-27T16:00:00"),
+                proposed_list_id=default_list,
+                proposed_priority="high",
+                proposed_notify_enabled=False,
+                reasoning="集中处理今天的重点任务",
+                model_name="gpt-test",
+                user_id=user,
+                proposal_id=proposal.id,
+                task_id=pending_task_id,
+            )
+        )
+        db.session.commit()
+
+    response = client.get(
+        "/api/tasks/today?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["date"] == "2026-03-27"
+    assert data["summary"]["pending_task_count"] == 2
+    assert data["summary"]["completed_task_count"] == 1
+    assert data["summary"]["carryover_task_count"] == 1
+    assert [item["id"] for item in data["pending_tasks"]] == [
+        pending_task_id,
+        carryover_task_id,
+    ]
+    assert data["pending_tasks"][0]["is_today"] is True
+    assert data["pending_tasks"][1]["is_overdue_carryover"] is True
+    assert data["completed_tasks"][0]["id"] == completed_task_id
+    assert data["pending_proposal"]["title"] == "三日预案"
+    assert data["pending_proposal"]["pending_suggestion_count"] == 1
+    assert len(data["pending_proposal"]["today_suggestions"]) == 1
+    assert data["pending_proposal"]["today_suggestions"][0]["task_id"] == pending_task_id
 
 
 def test_create_external_task_requires_source(client, auth_headers, default_list):

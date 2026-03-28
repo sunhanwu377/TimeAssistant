@@ -24,7 +24,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['back', 'open-planning', 'logout', 'configs-updated', 'section-change'])
+const emit = defineEmits(['back', 'open-today', 'open-planning', 'logout', 'configs-updated', 'section-change'])
 
 const sections = [
   { id: 'task-sources', label: '任务源' },
@@ -1187,6 +1187,7 @@ function getNextSyncTime(form) {
       rail-class="settings-rail"
       current-page="settings"
       @navigate-home="emit('back')"
+      @open-today="emit('open-today')"
       @open-planning="emit('open-planning')"
       @open-settings="activeSection = 'task-sources'"
       @logout="emit('logout')"
@@ -1200,6 +1201,7 @@ function getNextSyncTime(form) {
       leading-icon="home-color"
       @leading-click="emit('back')"
       @navigate-home="emit('back')"
+      @open-today="emit('open-today')"
       @open-planning="emit('open-planning')"
       @open-settings="activeSection = 'task-sources'"
       @logout="emit('logout')"

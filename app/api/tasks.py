@@ -19,6 +19,7 @@ from app.services.llm import (
 from app.services.tasks import (
     build_task_search_query,
     build_task_calendar_view,
+    build_today_overview_payload,
     apply_task_payload,
     complete_task as complete_task_instance,
     derive_task_status,
@@ -382,6 +383,17 @@ def get_daily_capacity():
     except ValueError:
         return jsonify({"message": "Invalid date format"}), 400
     return jsonify(build_daily_capacity_display_payload(g.current_user.id, target_date))
+
+
+@tasks_bp.route("/tasks/today", methods=["GET"])
+@jwt_required
+def get_today_overview():
+    refresh_user_task_statuses(g.current_user.id)
+    try:
+        target_date = parse_capacity_date(request.args.get("date"))
+    except ValueError:
+        return jsonify({"message": "Invalid date format"}), 400
+    return jsonify(build_today_overview_payload(g.current_user.id, target_date))
 
 
 @tasks_bp.route("/tasks", methods=["POST"])

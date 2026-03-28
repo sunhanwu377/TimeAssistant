@@ -27,6 +27,7 @@ from app.services.tasks.statuses import (
     refresh_task_status,
     refresh_user_task_statuses,
 )
+from app.services.tasks.today import build_today_overview_payload
 from app.services.tasks.service import (
     build_priority_ordering,
     extract_inline_tags,
@@ -57,6 +58,7 @@ __all__ = [
     "build_next_recurring_task",
     "build_priority_ordering",
     "build_task_calendar_view",
+    "build_today_overview_payload",
     "build_task_search_query",
     "complete_task",
     "DEFAULT_ESTIMATED_DURATION_MINUTES",
