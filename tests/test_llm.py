@@ -157,6 +157,130 @@ def test_generate_weekly_summary_does_not_regenerate_existing_report(
         assert WeeklySummaryReport.query.count() == 1
 
 
+def test_resolve_next_plan_window_does_not_regenerate_rejected_scheduled_plan_within_horizon(
+    app, user, monkeypatch
+):
+    from app.models import PlanProposal, User
+    from app.services.llm import _resolve_next_plan_window
+
+    with app.app_context():
+        preference = UserPreference(user_id=user)
+        preference.set_preference({"planning_horizon_days": 3})
+        db.session.add(preference)
+        db.session.add(
+            PlanProposal(
+                user_id=user,
+                proposal_type="plan_window_batch",
+                status="rejected",
+                delivery_kind="scheduled",
+                window_start_at=parse_iso_datetime("2026-03-29T00:00:00+08:00"),
+                window_end_at=parse_iso_datetime("2026-03-31T23:59:59+08:00"),
+                title="三日工作规划",
+                model_name="gpt-test",
+            )
+        )
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm.utc_now",
+            lambda: parse_iso_datetime("2026-03-29T12:00:00+08:00"),
+        )
+
+        window_start_at, window_end_at = _resolve_next_plan_window(
+            db.session.get(User, user)
+        )
+
+        assert window_start_at is None
+        assert window_end_at is None
+
+
+def test_resolve_next_plan_window_generates_after_scheduled_horizon_expires(
+    app, user, monkeypatch
+):
+    from app.models import PlanProposal, User
+    from app.services.llm import _resolve_next_plan_window
+
+    with app.app_context():
+        preference = UserPreference(user_id=user)
+        preference.set_preference({"planning_horizon_days": 3})
+        db.session.add(preference)
+        db.session.add(
+            PlanProposal(
+                user_id=user,
+                proposal_type="plan_window_batch",
+                status="accepted",
+                delivery_kind="scheduled",
+                window_start_at=parse_iso_datetime("2026-03-29T00:00:00+08:00"),
+                window_end_at=parse_iso_datetime("2026-03-31T23:59:59+08:00"),
+                title="三日工作规划",
+                model_name="gpt-test",
+            )
+        )
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm.utc_now",
+            lambda: parse_iso_datetime("2026-04-01T12:00:00+08:00"),
+        )
+
+        window_start_at, window_end_at = _resolve_next_plan_window(
+            db.session.get(User, user)
+        )
+
+        assert window_start_at == parse_iso_datetime("2026-04-02T00:00:00+08:00")
+        assert window_end_at == parse_iso_datetime("2026-04-04T23:59:59.999999+08:00")
+
+
+def test_send_scheduled_plan_proposals_skips_active_rejected_window(
+    app, user, default_list, monkeypatch
+):
+    from app.models import LLMConfig
+    from app.services.llm import send_scheduled_plan_proposals
+
+    with app.app_context():
+        llm_config = LLMConfig(
+            user_id=user,
+            provider="openai_compatible",
+            model_name="gpt-test",
+            api_base="https://example.com/v1",
+            api_key="secret-key",
+            enabled=True,
+        )
+        llm_config.set_config({"temperature": 0.1})
+        db.session.add(llm_config)
+        preference = UserPreference(user_id=user)
+        preference.set_preference({"planning_horizon_days": 3})
+        db.session.add(preference)
+        db.session.add(Task(title="Prepare roadmap", list_id=default_list, user_id=user))
+        db.session.add(
+            PlanProposal(
+                user_id=user,
+                proposal_type="plan_window_batch",
+                status="rejected",
+                delivery_kind="scheduled",
+                window_start_at=parse_iso_datetime("2026-03-29T00:00:00+08:00"),
+                window_end_at=parse_iso_datetime("2026-03-31T23:59:59+08:00"),
+                title="三日工作规划",
+                model_name="gpt-test",
+            )
+        )
+        db.session.commit()
+
+        monkeypatch.setattr(
+            "app.services.llm.utc_now",
+            lambda: parse_iso_datetime("2026-03-29T12:00:00+08:00"),
+        )
+        monkeypatch.setattr(
+            "app.services.llm._call_llm",
+            lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("LLM should not be called")),
+        )
+
+        result = send_scheduled_plan_proposals()
+
+        assert result["processed"] == []
+        assert PlanProposal.query.count() == 1
+
+
 def test_weekly_summary_stats_distinguish_on_time_and_late_completion(
     app, user, default_list
 ):

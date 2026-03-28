@@ -1769,7 +1769,7 @@ def _resolve_next_plan_window(user):
     )
     if latest_proposal is not None:
         latest_end_date = to_local_datetime(latest_proposal.window_end_at).date()
-        if latest_proposal.status != "rejected" and latest_end_date >= start_date:
+        if latest_end_date >= start_date:
             return None, None
     end_date = start_date + timedelta(days=planning_horizon_days - 1)
     return _build_window_bounds(start_date, end_date)
