@@ -102,13 +102,51 @@ jobs:
             TITLE="TimeAssistant 发布失败"
             BODY="版本 ${RELEASE_TAG} 构建或部署失败，请尽快处理"
           fi
-          if ! curl --fail --silent --show-error --get \
-            --data-urlencode "title=${TITLE}" \
-            --data-urlencode "body=${BODY}" \
-            --data-urlencode "group=TimeAssistant" \
-            --data-urlencode "level=critical" \
-            --data-urlencode "volume=10" \
-            --data-urlencode "isArchive=1" \
-            "${BARK_URL}"; then
-            echo "warning: bark notification failed"
+          if command -v python3 >/dev/null 2>&1; then
+            PYTHON_BIN="python3"
+          elif command -v python >/dev/null 2>&1; then
+            PYTHON_BIN="python"
+          else
+            PYTHON_BIN=""
+          fi
+
+          if [ -n "${PYTHON_BIN}" ]; then
+            if ! TITLE="${TITLE}" BODY="${BODY}" BARK_URL="${BARK_URL}" "${PYTHON_BIN}" - <<'PY'
+import os
+import sys
+import urllib.parse
+import urllib.request
+
+base_url = os.environ["BARK_URL"]
+params = {
+    "title": os.environ["TITLE"],
+    "body": os.environ["BODY"],
+    "group": "TimeAssistant",
+    "level": "critical",
+    "volume": "10",
+    "isArchive": "1",
+}
+url = base_url + ("&" if "?" in base_url else "?") + urllib.parse.urlencode(params)
+request = urllib.request.Request(url, method="GET")
+with urllib.request.urlopen(request, timeout=15) as response:
+    status_code = getattr(response, "status", response.getcode())
+    if status_code < 200 or status_code >= 300:
+        raise RuntimeError(f"unexpected bark status: {status_code}")
+PY
+            then
+              echo "warning: bark notification failed"
+            fi
+          elif command -v curl >/dev/null 2>&1; then
+            if ! curl --fail --silent --show-error --get \
+              --data-urlencode "title=${TITLE}" \
+              --data-urlencode "body=${BODY}" \
+              --data-urlencode "group=TimeAssistant" \
+              --data-urlencode "level=critical" \
+              --data-urlencode "volume=10" \
+              --data-urlencode "isArchive=1" \
+              "${BARK_URL}"; then
+              echo "warning: bark notification failed"
+            fi
+          else
+            echo "warning: bark notification skipped because no python or curl binary is available"
           fi
