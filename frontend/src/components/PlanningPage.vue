@@ -10,6 +10,7 @@ import {
   parseDateParts,
 } from '../utils/calendarDateTime.js'
 import { renderMarkdown } from '../utils/markdown.js'
+import { pickWeeklyReportId } from '../utils/planningSelection.js'
 import { getStartOfWeek, normalizeWeekStartDay } from '../utils/weekStart.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
@@ -546,14 +547,21 @@ async function loadWeeklySummary() {
   try {
     const query = new URLSearchParams(weeklyReportRange.value).toString()
     weeklySummaryMeta.value = await request(`/api/llm/weekly-summary?${query}`)
-    if (weeklySummaryMeta.value?.id) {
-      selectedWeeklyReportId.value = String(weeklySummaryMeta.value.id)
-    }
+    selectedWeeklyReportId.value = pickWeeklyReportId(
+      selectedWeeklyReportId.value,
+      weeklyReports.value,
+      weeklySummaryMeta.value?.id,
+    )
   } catch (err) {
     if (String(err.message) !== 'Weekly summary not found') {
       setError(err.message)
     }
     weeklySummaryMeta.value = null
+    selectedWeeklyReportId.value = pickWeeklyReportId(
+      selectedWeeklyReportId.value,
+      weeklyReports.value,
+      '',
+    )
   }
 }
 
@@ -586,9 +594,11 @@ async function shiftDailyCapacityDate(offsetDays) {
 async function loadWeeklyReports() {
   try {
     weeklyReports.value = await request('/api/llm/weekly-summaries')
-    if (!selectedWeeklyReportId.value && weeklyReports.value.length) {
-      selectedWeeklyReportId.value = String(weeklyReports.value[0].id)
-    }
+    selectedWeeklyReportId.value = pickWeeklyReportId(
+      selectedWeeklyReportId.value,
+      weeklyReports.value,
+      weeklySummaryMeta.value?.id,
+    )
   } catch (err) {
     setError(err.message)
   }
@@ -596,7 +606,11 @@ async function loadWeeklyReports() {
 
 function applyWeeklySummary(data, defaultMessage = '') {
   weeklySummaryMeta.value = data
-  selectedWeeklyReportId.value = data.id ? String(data.id) : selectedWeeklyReportId.value
+  selectedWeeklyReportId.value = pickWeeklyReportId(
+    selectedWeeklyReportId.value,
+    weeklyReports.value,
+    data?.id,
+  )
   if (defaultMessage) {
     setMessage(defaultMessage)
   }

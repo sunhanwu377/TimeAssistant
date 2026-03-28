@@ -5,6 +5,7 @@ import AppIcon from './components/AppIcon.vue'
 import PlanningPage from './components/PlanningPage.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import TasksPage from './components/TasksPage.vue'
+import { pickDefaultListId } from './utils/listSelection.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
@@ -38,6 +39,16 @@ function readRouteStateFromLocation() {
   const searchParams = new URLSearchParams(window.location.search)
   const pathname = String(window.location.pathname || '/').replace(/\/+$/, '') || '/'
   const segments = pathname.split('/').filter(Boolean)
+  const taskView = ['list', 'quadrant', 'calendar'].includes(searchParams.get('task_view'))
+    ? searchParams.get('task_view')
+    : 'list'
+  const calendarMode = ['log', 'month', 'week', 'three-day', 'day'].includes(searchParams.get('calendar_mode'))
+    ? searchParams.get('calendar_mode')
+    : 'log'
+  const taskScope = ['all', 'list', 'group', 'tag', 'completed'].includes(searchParams.get('scope'))
+    ? searchParams.get('scope')
+    : ''
+  const hasExplicitTaskState = ['task_view', 'calendar_mode', 'scope', 'list', 'group', 'tag', 'task'].some((key) => searchParams.has(key))
   if (!segments.length) {
     return {
       page: 'tasks',
@@ -45,6 +56,15 @@ function readRouteStateFromLocation() {
       planningView: 'plans',
       weeklyReportId: '',
       settingsSection: 'task-sources',
+      taskView,
+      calendarMode,
+      taskScope,
+      selectedListId: searchParams.get('list') || '',
+      selectedGroupId: searchParams.get('group') || '',
+      selectedTag: searchParams.get('tag') || '',
+      selectedTaskId: searchParams.get('task') || null,
+      showCompleted: taskScope === 'completed' || searchParams.get('completed') === '1',
+      hasExplicitTaskState,
     }
   }
   if (segments[0] === 'settings') {
@@ -54,6 +74,15 @@ function readRouteStateFromLocation() {
       planningView: 'plans',
       weeklyReportId: '',
       settingsSection: searchParams.get('section') || 'task-sources',
+      taskView: 'list',
+      calendarMode: 'log',
+      taskScope: '',
+      selectedListId: '',
+      selectedGroupId: '',
+      selectedTag: '',
+      selectedTaskId: null,
+      showCompleted: false,
+      hasExplicitTaskState: false,
     }
   }
   if (segments[0] === 'planning') {
@@ -63,6 +92,15 @@ function readRouteStateFromLocation() {
       planningView: searchParams.get('view') === 'weekly' ? 'weekly' : 'plans',
       weeklyReportId: searchParams.get('report') || '',
       settingsSection: 'task-sources',
+      taskView: 'list',
+      calendarMode: 'log',
+      taskScope: '',
+      selectedListId: '',
+      selectedGroupId: '',
+      selectedTag: '',
+      selectedTaskId: null,
+      showCompleted: false,
+      hasExplicitTaskState: false,
     }
   }
   return {
@@ -71,8 +109,62 @@ function readRouteStateFromLocation() {
     planningView: 'plans',
     weeklyReportId: '',
     settingsSection: 'task-sources',
+    taskView,
+    calendarMode,
+    taskScope,
+    selectedListId: searchParams.get('list') || '',
+    selectedGroupId: searchParams.get('group') || '',
+    selectedTag: searchParams.get('tag') || '',
+    selectedTaskId: searchParams.get('task') || null,
+    showCompleted: taskScope === 'completed' || searchParams.get('completed') === '1',
+    hasExplicitTaskState,
   }
 }
+
+const TASK_PAGE_STATE_STORAGE_KEY = 'time_assistant_task_page_state'
+
+function readStoredTaskPageState() {
+  try {
+    const raw = localStorage.getItem(TASK_PAGE_STATE_STORAGE_KEY)
+    if (!raw) {
+      return null
+    }
+    const parsed = JSON.parse(raw)
+    return {
+      selectedGroupId: String(parsed?.selectedGroupId || ''),
+      selectedListId: String(parsed?.selectedListId || ''),
+      selectedTag: String(parsed?.selectedTag || ''),
+      selectedTaskId: parsed?.selectedTaskId ?? null,
+      showCompleted: Boolean(parsed?.showCompleted),
+      taskView: ['list', 'quadrant', 'calendar'].includes(parsed?.taskView) ? parsed.taskView : 'list',
+      calendarMode: ['log', 'month', 'week', 'three-day', 'day'].includes(parsed?.calendarMode) ? parsed.calendarMode : 'log',
+    }
+  } catch (_error) {
+    return null
+  }
+}
+
+const initialRouteState = readRouteStateFromLocation()
+const storedTaskPageState = readStoredTaskPageState()
+const initialTaskPageState = initialRouteState.page === 'tasks' && initialRouteState.hasExplicitTaskState
+  ? {
+      selectedGroupId: initialRouteState.selectedGroupId,
+      selectedListId: initialRouteState.selectedListId,
+      selectedTag: initialRouteState.selectedTag,
+      selectedTaskId: initialRouteState.selectedTaskId,
+      showCompleted: initialRouteState.showCompleted,
+      taskView: initialRouteState.taskView,
+      calendarMode: initialRouteState.calendarMode,
+    }
+  : (storedTaskPageState || {
+      selectedGroupId: '',
+      selectedListId: '',
+      selectedTag: '',
+      selectedTaskId: null,
+      showCompleted: false,
+      taskView: 'list',
+      calendarMode: 'log',
+    })
 
 const taskForm = reactive({
   title: '',
@@ -116,17 +208,19 @@ const ui = reactive({
   authMode: 'login',
   message: '',
   error: '',
-  selectedGroupId: '',
-  selectedListId: '',
-  selectedTag: '',
-  selectedTaskId: null,
-  page: readRouteStateFromLocation().page,
-  planningProposalId: readRouteStateFromLocation().proposalId,
-  planningView: readRouteStateFromLocation().planningView,
-  weeklyReportId: readRouteStateFromLocation().weeklyReportId,
-  settingsSection: readRouteStateFromLocation().settingsSection,
-  showCompleted: false,
+  selectedGroupId: initialTaskPageState.selectedGroupId,
+  selectedListId: initialTaskPageState.selectedListId,
+  selectedTag: initialTaskPageState.selectedTag,
+  selectedTaskId: initialTaskPageState.selectedTaskId,
+  page: initialRouteState.page,
+  planningProposalId: initialRouteState.proposalId,
+  planningView: initialRouteState.planningView,
+  weeklyReportId: initialRouteState.weeklyReportId,
+  settingsSection: initialRouteState.settingsSection,
+  showCompleted: Boolean(initialTaskPageState.showCompleted),
 })
+const taskPageView = ref(initialTaskPageState.taskView || 'list')
+const taskPageCalendarMode = ref(initialTaskPageState.calendarMode || 'log')
 const quickCaptureOpen = ref(false)
 const quickCaptureParsing = ref(false)
 const quickCaptureSubmitting = ref(false)
@@ -417,6 +511,14 @@ function syncPageUrl() {
   url.searchParams.delete('proposal')
   url.searchParams.delete('report')
   url.searchParams.delete('section')
+  url.searchParams.delete('task_view')
+  url.searchParams.delete('calendar_mode')
+  url.searchParams.delete('scope')
+  url.searchParams.delete('list')
+  url.searchParams.delete('group')
+  url.searchParams.delete('tag')
+  url.searchParams.delete('task')
+  url.searchParams.delete('completed')
 
   if (ui.page === 'planning') {
     url.pathname = '/planning'
@@ -435,6 +537,28 @@ function syncPageUrl() {
     }
   } else {
     url.pathname = '/'
+    url.searchParams.set('task_view', taskPageView.value)
+    if (taskPageView.value === 'calendar') {
+      url.searchParams.set('calendar_mode', taskPageCalendarMode.value)
+    }
+    if (ui.showCompleted) {
+      url.searchParams.set('scope', 'completed')
+      url.searchParams.set('completed', '1')
+    } else if (ui.selectedTag) {
+      url.searchParams.set('scope', 'tag')
+      url.searchParams.set('tag', ui.selectedTag)
+    } else if (ui.selectedGroupId) {
+      url.searchParams.set('scope', 'group')
+      url.searchParams.set('group', ui.selectedGroupId)
+    } else if (ui.selectedListId) {
+      url.searchParams.set('scope', 'list')
+      url.searchParams.set('list', ui.selectedListId)
+    } else {
+      url.searchParams.set('scope', 'all')
+    }
+    if (ui.selectedTaskId !== null && ui.selectedTaskId !== undefined && ui.selectedTaskId !== '') {
+      url.searchParams.set('task', String(ui.selectedTaskId))
+    }
   }
 
   window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
@@ -463,6 +587,13 @@ function applyPageStateFromUrl() {
   ui.planningView = 'plans'
   ui.weeklyReportId = ''
   ui.settingsSection = 'task-sources'
+  taskPageView.value = routeState.taskView || 'list'
+  taskPageCalendarMode.value = routeState.calendarMode || 'log'
+  ui.selectedGroupId = routeState.selectedGroupId || ''
+  ui.selectedListId = routeState.selectedListId || ''
+  ui.selectedTag = routeState.selectedTag || ''
+  ui.selectedTaskId = routeState.selectedTaskId || null
+  ui.showCompleted = Boolean(routeState.showCompleted)
 }
 
 function setAuthMode(mode) {
@@ -510,6 +641,7 @@ function clearAuth() {
   ui.settingsSection = 'task-sources'
   localStorage.removeItem('time_assistant_token')
   localStorage.removeItem('time_assistant_user')
+  localStorage.removeItem(TASK_PAGE_STATE_STORAGE_KEY)
 }
 
 async function request(path, options = {}) {
@@ -527,22 +659,38 @@ async function request(path, options = {}) {
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new Error(data.message || 'Request failed')
+    const error = new Error(data.message || 'Request failed')
+    error.status = response.status
+    throw error
   }
   return data
 }
 
-async function loadLists() {
+async function loadLists(options = {}) {
+  const { autoSelectDefault = false } = options
   const data = await request('/api/lists')
   lists.value = data
-  if (!ui.selectedGroupId && !ui.selectedListId && !ui.selectedTag && !ui.showCompleted && data.length) {
-    const inbox = data.find((item) => String(item.name || '').trim().toLowerCase() === 'inbox')
-    ui.selectedListId = String((inbox || data[0]).id)
+  if (ui.selectedListId && !data.some((item) => String(item.id) === String(ui.selectedListId))) {
+    ui.selectedListId = ''
+  }
+  if (
+    autoSelectDefault
+    && taskPageView.value === 'list'
+    && !ui.selectedGroupId
+    && !ui.selectedListId
+    && !ui.selectedTag
+    && !ui.showCompleted
+    && !readRouteStateFromLocation().hasExplicitTaskState
+  ) {
+    ui.selectedListId = pickDefaultListId(data)
   }
 }
 
 async function loadListGroups() {
   listGroups.value = await request('/api/list-groups')
+  if (ui.selectedGroupId && !listGroups.value.some((item) => String(item.id) === String(ui.selectedGroupId))) {
+    ui.selectedGroupId = ''
+  }
 }
 
 async function loadAllTasks() {
@@ -601,7 +749,7 @@ async function ensureStarterList() {
 }
 
 async function hydrateApp() {
-  await Promise.all([loadListGroups(), loadLists(), loadNotifyConfigs(), loadTagCatalog()])
+  await Promise.all([loadListGroups(), loadLists({ autoSelectDefault: true }), loadNotifyConfigs(), loadTagCatalog()])
   await loadAllTasks()
   await loadTasks()
 }
@@ -1332,6 +1480,26 @@ function handlePopState() {
   applyPageStateFromUrl()
 }
 
+function handleTaskPageViewChange(value) {
+  taskPageView.value = ['list', 'quadrant', 'calendar'].includes(value) ? value : 'list'
+}
+
+function handleTaskPageCalendarModeChange(value) {
+  taskPageCalendarMode.value = ['log', 'month', 'week', 'three-day', 'day'].includes(value) ? value : 'log'
+}
+
+function persistTaskPageState() {
+  localStorage.setItem(TASK_PAGE_STATE_STORAGE_KEY, JSON.stringify({
+    selectedGroupId: ui.selectedGroupId,
+    selectedListId: ui.selectedListId,
+    selectedTag: ui.selectedTag,
+    selectedTaskId: ui.selectedTaskId,
+    showCompleted: ui.showCompleted,
+    taskView: taskPageView.value,
+    calendarMode: taskPageCalendarMode.value,
+  }))
+}
+
 function isTypingTarget(target) {
   const tagName = String(target?.tagName || '').toLowerCase()
   return target?.isContentEditable || ['input', 'textarea', 'select'].includes(tagName)
@@ -1374,8 +1542,12 @@ onMounted(async () => {
       await hydrateApp()
       ensureQuickCaptureFabPosition()
     } catch (error) {
-      clearAuth()
-      setError('登录态失效，请重新登录')
+      if (error?.status === 401) {
+        clearAuth()
+        setError('登录态失效，请重新登录')
+      } else {
+        setError(error?.message || '页面加载失败，请刷新重试')
+      }
     }
   }
 
@@ -1400,10 +1572,33 @@ watch(
     () => ui.planningView,
     () => ui.weeklyReportId,
     () => ui.settingsSection,
+    () => ui.selectedGroupId,
+    () => ui.selectedListId,
+    () => ui.selectedTag,
+    () => ui.selectedTaskId,
+    () => ui.showCompleted,
+    () => taskPageView.value,
+    () => taskPageCalendarMode.value,
   ],
   () => {
     syncPageUrl()
   },
+)
+
+watch(
+  [
+    () => ui.selectedGroupId,
+    () => ui.selectedListId,
+    () => ui.selectedTag,
+    () => ui.selectedTaskId,
+    () => ui.showCompleted,
+    () => taskPageView.value,
+    () => taskPageCalendarMode.value,
+  ],
+  () => {
+    persistTaskPageState()
+  },
+  { immediate: true },
 )
 </script>
 
@@ -1470,6 +1665,8 @@ watch(
     :selected-task-id="ui.selectedTaskId"
     :selected-tag="ui.selectedTag"
     :show-completed="ui.showCompleted"
+    :initial-view="taskPageView"
+    :initial-calendar-mode="taskPageCalendarMode"
     :task-form="taskForm"
     :loading="ui.loading"
     :message="ui.message"
@@ -1494,6 +1691,8 @@ watch(
     @postpone-task="postponeTask"
     @move-task="moveTask"
     @close-task-detail="ui.selectedTaskId = null"
+    @view-change="handleTaskPageViewChange"
+    @calendar-mode-change="handleTaskPageCalendarModeChange"
     @open-planning="(proposalId) => { ui.page = 'planning'; ui.planningView = 'plans'; ui.planningProposalId = proposalId || ''; ui.weeklyReportId = '' }"
     @open-settings="ui.page = 'settings'"
     @logout="logout"

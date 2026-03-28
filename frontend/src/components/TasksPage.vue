@@ -76,6 +76,14 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  initialView: {
+    type: String,
+    default: 'list',
+  },
+  initialCalendarMode: {
+    type: String,
+    default: 'log',
+  },
   taskForm: {
     type: Object,
     required: true,
@@ -118,10 +126,12 @@ const emit = defineEmits([
   'open-planning',
   'open-settings',
   'logout',
+  'view-change',
+  'calendar-mode-change',
 ])
 
-const currentView = ref('list')
-const calendarMode = ref('log')
+const currentView = ref(['list', 'quadrant', 'calendar'].includes(props.initialView) ? props.initialView : 'list')
+const calendarMode = ref(['log', 'month', 'week', 'three-day', 'day'].includes(props.initialCalendarMode) ? props.initialCalendarMode : 'log')
 const calendarAnchor = ref(new Date())
 const advancedModalOpen = ref(false)
 const sidebarWidth = ref(210)
@@ -2256,6 +2266,27 @@ watch(
   () => {
     if (timeAxisDrag.active) {
       stopTimeAxisTaskDrag()
+    }
+    emit('view-change', currentView.value)
+    emit('calendar-mode-change', calendarMode.value)
+  },
+  { immediate: true },
+)
+
+watch(
+  () => props.initialView,
+  (value) => {
+    if (['list', 'quadrant', 'calendar'].includes(value) && currentView.value !== value) {
+      currentView.value = value
+    }
+  },
+)
+
+watch(
+  () => props.initialCalendarMode,
+  (value) => {
+    if (['log', 'month', 'week', 'three-day', 'day'].includes(value) && calendarMode.value !== value) {
+      calendarMode.value = value
     }
   },
 )
