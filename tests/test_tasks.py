@@ -56,6 +56,77 @@ def test_create_task_uses_default_estimated_duration_when_missing(
     assert response.get_json()["estimated_duration_minutes"] == 30
 
 
+def test_list_tasks_supports_paginated_payload(client, auth_headers, default_list):
+    for index in range(3):
+        response = client.post(
+            "/api/tasks",
+            json={
+                "title": f"Task {index}",
+                "list_id": default_list,
+            },
+            headers=auth_headers,
+        )
+        assert response.status_code == 201
+
+    response = client.get(
+        "/api/tasks?paginate=true&page=1&page_size=2",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert len(data["items"]) == 2
+    assert data["pagination"]["page"] == 1
+    assert data["pagination"]["page_size"] == 2
+    assert data["pagination"]["total"] == 3
+    assert data["pagination"]["has_more"] is True
+    assert data["stats"]["pending_count"] == 3
+    assert data["stats"]["completed_count"] == 0
+
+
+def test_list_tasks_recent_days_and_exclude_recent_days_filters(
+        client, auth_headers, default_list, app):
+    with app.app_context():
+        older_task = Task(
+            title="Older task",
+            list_id=default_list,
+            user_id=1,
+            status="completed",
+        )
+        db.session.add(older_task)
+        db.session.commit()
+        older_task.created_at = parse_iso_datetime("2026-03-01T10:00:00")
+        older_task.updated_at = parse_iso_datetime("2026-03-01T10:00:00")
+        older_task.completed_at = parse_iso_datetime("2026-03-01T10:00:00")
+
+        recent_task = Task(
+            title="Recent task",
+            list_id=default_list,
+            user_id=1,
+            status="completed",
+        )
+        db.session.add(recent_task)
+        db.session.commit()
+        recent_task.created_at = parse_iso_datetime("2026-03-28T10:00:00")
+        recent_task.updated_at = parse_iso_datetime("2026-03-28T10:00:00")
+        recent_task.completed_at = parse_iso_datetime("2026-03-28T10:00:00")
+        db.session.commit()
+
+    recent_response = client.get(
+        "/api/tasks?paginate=true&status=completed&recent_days=7",
+        headers=auth_headers,
+    )
+    older_response = client.get(
+        "/api/tasks?paginate=true&status=completed&exclude_recent_days=7",
+        headers=auth_headers,
+    )
+
+    assert recent_response.status_code == 200
+    assert older_response.status_code == 200
+    assert [item["title"] for item in recent_response.get_json()["items"]] == ["Recent task"]
+    assert [item["title"] for item in older_response.get_json()["items"]] == ["Older task"]
+
+
 def test_create_task_extracts_inline_tags_from_title(
         client, auth_headers, default_list):
     response = client.post(
