@@ -9,6 +9,7 @@ from app.models import LLMConfig, PlanProposal, TaskScheduleSuggestion, WeeklySu
 from app.services.llm import (
     SUPPORTED_LLM_PROVIDERS,
     _get_planning_horizon_days_for_user,
+    _serialize_weekly_summary_report,
     accept_schedule_suggestion,
     create_three_day_plan_proposal,
     generate_three_day_schedule,
@@ -173,7 +174,7 @@ def list_weekly_summaries():
         .order_by(WeeklySummaryReport.start_at.desc(), WeeklySummaryReport.id.desc())
         .all()
     )
-    return jsonify([item.to_dict() for item in reports])
+    return jsonify([_serialize_weekly_summary_report(item) for item in reports])
 
 
 @llm_bp.route("/llm/schedule-suggestions/generate", methods=["POST"])

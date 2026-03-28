@@ -159,6 +159,11 @@ def move_task_within_list(user_id, task, target_list_id, target_sort_order):
 
 def apply_task_payload(user_id, task, payload, partial=True):
     """Validate and apply a task payload to a Task model instance."""
+    original_schedule = (
+        task.start_at,
+        task.due_date,
+        task.reminder_at,
+    )
     original_notify_state = (
         task.start_at,
         task.due_date,
@@ -432,6 +437,22 @@ def apply_task_payload(user_id, task, payload, partial=True):
     if task.status != "completed":
         task.completed_at = None
         task.status = derive_task_status(task)
+
+    next_schedule = (
+        task.start_at,
+        task.due_date,
+        task.reminder_at,
+    )
+    schedule_fields_changed = any(
+        field in payload for field in ("start_at", "due_date", "reminder_at")
+    )
+    if (
+        task.id is not None
+        and schedule_fields_changed
+        and original_schedule != next_schedule
+        and any(value is not None for value in original_schedule)
+    ):
+        task.reschedule_count = int(task.reschedule_count or 0) + 1
 
     next_notify_state = (
         task.start_at,

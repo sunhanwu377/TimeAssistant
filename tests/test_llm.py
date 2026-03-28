@@ -178,6 +178,7 @@ def test_weekly_summary_stats_distinguish_on_time_and_late_completion(
             status="completed",
             due_date=parse_iso_datetime("2026-03-23T18:00:00+08:00"),
             completed_at=parse_iso_datetime("2026-03-24T10:00:00+08:00"),
+            reschedule_count=2,
         )
         db.session.add(on_time_task)
         db.session.add(late_task)
@@ -195,6 +196,9 @@ def test_weekly_summary_stats_distinguish_on_time_and_late_completion(
         assert stats["completed_task_count"] == 2
         assert stats["completed_on_time_count"] == 1
         assert stats["completed_late_count"] == 1
+        assert stats["reschedule_count"] == 2
+        assert stats["quality_metrics"]["late_completion_rate"] == 0.5
+        assert stats["quality_metrics"]["plan_hit_rate"] == 0.5
 
 
 def test_send_scheduled_weekly_summaries_respects_user_week_start_day(
@@ -283,6 +287,8 @@ def test_generate_weekly_summary_uses_user_week_window_and_context(
             captured["start_at"] = payload["start_at"]
             captured["end_at"] = payload["end_at"]
             captured["week_context"] = payload["week_context"]
+            captured["weekly_stats"] = payload["weekly_stats"]
+            captured["planning_quality"] = payload["planning_quality"]
             return {
                 "content": "# 本周总结\n\n| 指标 | 数值 |\n| --- | --- |\n| 完成任务 | 0 |",
                 "usage": {"prompt_tokens": 10, "completion_tokens": 20, "total_tokens": 30},
@@ -296,8 +302,11 @@ def test_generate_weekly_summary_uses_user_week_window_and_context(
         assert captured["end_at"] == "2026-03-28T23:59:59+08:00"
         assert captured["week_context"]["week_start_day"] == "sunday"
         assert captured["week_context"]["weekend_days"] == ["周五", "周六"]
+        assert "quality_metrics" in captured["weekly_stats"]
+        assert captured["planning_quality"] == captured["weekly_stats"]["quality_metrics"]
         assert result["start_at"] == "2026-03-22T00:00:00+08:00"
         assert result["end_at"] == "2026-03-28T23:59:59+08:00"
+        assert "weekly_stats" in result
 
 
 def test_send_scheduled_weekly_summaries_skips_users_before_their_week_end(

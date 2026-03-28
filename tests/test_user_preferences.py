@@ -179,3 +179,4 @@ def test_updating_week_start_realigns_pending_weekday_recurring_task(
     assert data["start_at"].startswith("2026-03-29T09:00:00")
     assert data["due_date"].startswith("2026-03-29T10:00:00")
     assert data["reminder_at"].startswith("2026-03-29T08:30:00")
+    assert data["reschedule_count"] == 1

@@ -158,6 +158,10 @@ def ensure_compatible_schema():
         ddl_statements.append(
             "ALTER TABLE tasks ADD COLUMN created_via VARCHAR(30) NOT NULL DEFAULT 'manual'"
         )
+    if "reschedule_count" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN reschedule_count INTEGER NOT NULL DEFAULT 0"
+        )
 
     for statement in ddl_statements:
         db.session.execute(text(statement))
@@ -197,6 +201,10 @@ def ensure_compatible_schema():
         "UPDATE tasks "
         "SET start_at_inferred = COALESCE(start_at_inferred, 0), "
         "due_date_inferred = COALESCE(due_date_inferred, 0)"
+    ))
+    db.session.execute(text(
+        "UPDATE tasks "
+        "SET reschedule_count = COALESCE(reschedule_count, 0)"
     ))
     db.session.commit()
 

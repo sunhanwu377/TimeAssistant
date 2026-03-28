@@ -100,6 +100,14 @@ function formatCapacityValue(value) {
   return formatEstimatedDuration(value) || '0 分钟'
 }
 
+function formatPercent(value) {
+  const normalized = Number(value || 0)
+  if (Number.isNaN(normalized) || normalized <= 0) {
+    return '0%'
+  }
+  return `${(normalized * 100).toFixed(normalized >= 0.1 ? 0 : 1)}%`
+}
+
 function formatCapacityDateLabel(value) {
   if (!value) {
     return ''
@@ -330,6 +338,33 @@ const selectedWeeklyReport = computed(() => {
     || weeklySummaryMeta.value
     || weeklyReports.value[0]
     || null
+})
+
+const selectedWeeklyQualityCards = computed(() => {
+  const stats = selectedWeeklyReport.value?.weekly_stats || {}
+  const quality = stats?.quality_metrics || {}
+  return [
+    {
+      label: '计划命中率',
+      value: formatPercent(quality.plan_hit_rate),
+      hint: `按时完成 ${Number(stats.completed_on_time_count || 0)} / 已排期 ${Number(stats.scheduled_task_count || 0)}`,
+    },
+    {
+      label: '延期完成率',
+      value: formatPercent(quality.late_completion_rate),
+      hint: `延期完成 ${Number(stats.completed_late_count || 0)} 项`,
+    },
+    {
+      label: '未完成率',
+      value: formatPercent(quality.unfinished_rate),
+      hint: `周末仍未完成 ${Number(stats.pending_scheduled_task_count || 0)} 项`,
+    },
+    {
+      label: '改期次数',
+      value: String(Number(quality.reschedule_count || 0)),
+      hint: '本周任务日程被调整的累计次数',
+    },
+  ]
 })
 
 const planSummaryStats = computed(() => {
@@ -1051,6 +1086,17 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div v-if="selectedWeeklyReport?.id" class="planning-summary-preview-card">
+              <div class="planning-quality-grid">
+                <article
+                  v-for="card in selectedWeeklyQualityCards"
+                  :key="card.label"
+                  class="planning-quality-card"
+                >
+                  <span class="planning-quality-label">{{ card.label }}</span>
+                  <strong class="planning-quality-value">{{ card.value }}</strong>
+                  <small class="planning-quality-hint">{{ card.hint }}</small>
+                </article>
+              </div>
               <div class="planning-summary-richtext" v-html="renderMarkdown(selectedWeeklyReport.summary)"></div>
             </div>
             <p v-else class="planning-empty-state">当前周没有已保存的周报，点击左侧按钮即可生成。</p>

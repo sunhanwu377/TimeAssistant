@@ -4318,6 +4318,38 @@ select:focus {
   border: 1px solid rgba(214, 222, 235, 0.82);
 }
 
+.planning-quality-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.planning-quality-card {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #ffffff 0%, #f3f7ff 100%);
+  border: 1px solid rgba(214, 222, 235, 0.9);
+}
+
+.planning-quality-label {
+  font-size: 12px;
+  color: #6b778c;
+  letter-spacing: 0.04em;
+}
+
+.planning-quality-value {
+  font-size: 24px;
+  line-height: 1.1;
+  color: #223046;
+}
+
+.planning-quality-hint {
+  color: #5a667d;
+  line-height: 1.5;
+}
+
 .planning-summary-preview-text {
   margin: 0;
   color: #415068;
