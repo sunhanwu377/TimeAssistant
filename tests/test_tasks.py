@@ -1054,6 +1054,45 @@ def test_complete_weekdays_task_respects_sunday_week_start(
     assert next_task["start_at"].startswith("2026-03-29T09:00:00")
 
 
+def test_historical_generated_weekdays_task_uses_updated_week_start_for_next_generation(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Weekday sync",
+            "list_id": default_list,
+            "start_at": "2026-03-26T09:00:00",
+            "recurrence_rule": "weekdays",
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    first_complete = client.post(
+        "/api/tasks/{0}/complete".format(task_id),
+        headers=auth_headers,
+    )
+
+    assert first_complete.status_code == 200
+    friday_task = first_complete.get_json()["next_task"]
+    assert friday_task["start_at"].startswith("2026-03-27T09:00:00")
+
+    client.put(
+        "/api/user-preferences",
+        json={"preference": {"week_start_day": "sunday"}},
+        headers=auth_headers,
+    )
+
+    second_complete = client.post(
+        "/api/tasks/{0}/complete".format(friday_task["id"]),
+        headers=auth_headers,
+    )
+
+    assert second_complete.status_code == 200
+    sunday_task = second_complete.get_json()["next_task"]
+    assert sunday_task["start_at"].startswith("2026-03-29T09:00:00")
+
+
 def test_complete_monthly_task_clamps_end_of_month(
         client, auth_headers, default_list):
     create_response = client.post(

@@ -117,3 +117,65 @@ def test_generate_three_day_schedule_includes_user_preferences(
         assert user_payload["current_system_time"].endswith("+01:00")
         assert "learning_context" in user_payload
         assert "recent_tasks" in user_payload["learning_context"]
+
+
+def test_updating_week_start_realigns_pending_weekday_recurring_task(
+    client, auth_headers, default_list
+):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Weekday sync",
+            "list_id": default_list,
+            "start_at": "2026-03-27T09:00:00",
+            "due_date": "2026-03-27T10:00:00",
+            "reminder_at": "2026-03-27T08:30:00",
+            "recurrence_rule": "weekdays",
+        },
+        headers=auth_headers,
+    )
+    task_id = create_response.get_json()["id"]
+
+    complete_response = client.post(
+        "/api/tasks/{0}/complete".format(task_id),
+        headers=auth_headers,
+    )
+    assert complete_response.status_code == 200
+    monday_task = complete_response.get_json()["next_task"]
+    assert monday_task["start_at"].startswith("2026-03-30T09:00:00")
+    assert monday_task["due_date"].startswith("2026-03-30T10:00:00")
+    assert monday_task["reminder_at"].startswith("2026-03-30T08:30:00")
+
+    update_response = client.put(
+        "/api/user-preferences",
+        json={
+            "learning_enabled": False,
+            "preference": {
+                "week_start_day": "sunday",
+                "weekday_work_morning_start": "09:00",
+                "weekday_work_morning_end": "12:00",
+                "weekday_work_afternoon_start": "14:00",
+                "weekday_work_afternoon_end": "18:00",
+                "weekday_study_start": "19:00",
+                "weekday_study_end": "21:00",
+                "weekend_leisure_start": "14:00",
+                "weekend_leisure_end": "22:00",
+                "holiday_leisure_start": "10:00",
+                "holiday_leisure_end": "22:00",
+                "planning_horizon_days": 3,
+                "planning_notes": "",
+            },
+        },
+        headers=auth_headers,
+    )
+    assert update_response.status_code == 200
+
+    task_response = client.get(
+        "/api/tasks/{0}".format(monday_task["id"]),
+        headers=auth_headers,
+    )
+    assert task_response.status_code == 200
+    data = task_response.get_json()
+    assert data["start_at"].startswith("2026-03-29T09:00:00")
+    assert data["due_date"].startswith("2026-03-29T10:00:00")
+    assert data["reminder_at"].startswith("2026-03-29T08:30:00")

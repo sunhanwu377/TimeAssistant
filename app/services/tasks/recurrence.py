@@ -1,6 +1,7 @@
 from calendar import monthrange
 from datetime import timedelta
 
+from app.common.time import utc_now
 from app.models import Task
 from app.services.user_preferences import get_workday_weekdays, get_user_week_start_day
 
@@ -93,25 +94,123 @@ def next_weekly_datetime(reference, interval, weekdays):
     raise ValueError("Unable to compute next weekly occurrence")
 
 
-def compute_next_occurrence(reference, rule, interval, recurrence_days=None, user_id=None):
+def _compute_next_weekday_occurrence(reference, interval, week_start_day):
+    workdays = set(get_workday_weekdays(week_start_day))
+    candidate = reference
+    remaining = interval
+    while remaining > 0:
+        candidate = candidate + timedelta(days=1)
+        if candidate.weekday() in workdays:
+            remaining -= 1
+    return candidate
+
+
+def _compute_previous_weekday_occurrence(reference, interval, week_start_day):
+    workdays = set(get_workday_weekdays(week_start_day))
+    candidate = reference
+    remaining = interval
+    while remaining > 0:
+        candidate = candidate - timedelta(days=1)
+        if candidate.weekday() in workdays:
+            remaining -= 1
+    return candidate
+
+
+def compute_next_occurrence(reference, rule, interval, recurrence_days=None, user_id=None, week_start_day=None):
     """Return the next datetime for a recurring schedule anchor."""
     if rule == "daily":
         return reference + timedelta(days=interval)
     if rule == "weekdays":
-        week_start_day = get_user_week_start_day(user_id) if user_id else "monday"
-        workdays = set(get_workday_weekdays(week_start_day))
-        candidate = reference
-        remaining = interval
-        while remaining > 0:
-            candidate = candidate + timedelta(days=1)
-            if candidate.weekday() in workdays:
-                remaining -= 1
-        return candidate
+        effective_week_start_day = week_start_day or (
+            get_user_week_start_day(user_id) if user_id else "monday"
+        )
+        return _compute_next_weekday_occurrence(
+            reference, interval, effective_week_start_day
+        )
     if rule == "weekly":
         return next_weekly_datetime(reference, interval, recurrence_days)
     if rule == "monthly":
         return add_months(reference, interval)
     raise ValueError(get_recurrence_error_message())
+
+
+def _get_task_schedule_offsets(task, reference):
+    start_offset = None
+    due_offset = None
+    reminder_offset = None
+
+    if task.start_at:
+        start_offset = task.start_at - reference
+    if task.due_date:
+        due_offset = task.due_date - reference
+    if task.reminder_at:
+        reminder_offset = task.reminder_at - reference
+    return start_offset, due_offset, reminder_offset
+
+
+def _apply_task_schedule_offsets(task, reference, start_offset, due_offset, reminder_offset):
+    if start_offset is not None:
+        task.start_at = reference + start_offset
+    if due_offset is not None:
+        task.due_date = reference + due_offset
+    if reminder_offset is not None:
+        task.reminder_at = reference + reminder_offset
+
+
+def realign_weekday_recurring_tasks_for_week_start_change(
+    user_id,
+    previous_week_start_day,
+    next_week_start_day,
+    now=None,
+):
+    if previous_week_start_day == next_week_start_day:
+        return 0
+
+    now = now or utc_now()
+    tasks = Task.query.filter(
+        Task.user_id == user_id,
+        Task.status != "completed",
+        Task.recurrence_rule == "weekdays",
+    ).all()
+    updated_count = 0
+
+    for task in tasks:
+        reference = task.start_at or task.due_date or task.reminder_at
+        if reference is None or reference <= now:
+            continue
+
+        interval = max(task.recurrence_interval or 1, 1)
+        previous_reference = _compute_previous_weekday_occurrence(
+            reference,
+            interval,
+            previous_week_start_day,
+        )
+        next_reference = compute_next_occurrence(
+            previous_reference,
+            "weekdays",
+            interval,
+            week_start_day=next_week_start_day,
+        )
+        if next_reference == reference:
+            continue
+        if next_reference <= now:
+            continue
+        if task.recurrence_end_at and next_reference > task.recurrence_end_at:
+            continue
+
+        start_offset, due_offset, reminder_offset = _get_task_schedule_offsets(
+            task, reference
+        )
+        _apply_task_schedule_offsets(
+            task,
+            next_reference,
+            start_offset,
+            due_offset,
+            reminder_offset,
+        )
+        updated_count += 1
+
+    return updated_count
 
 
 def build_next_recurring_task(task):
@@ -139,12 +238,9 @@ def build_next_recurring_task(task):
     due_offset = None
     reminder_offset = None
 
-    if task.start_at:
-        start_offset = task.start_at - reference
-    if task.due_date:
-        due_offset = task.due_date - reference
-    if task.reminder_at:
-        reminder_offset = task.reminder_at - reference
+    start_offset, due_offset, reminder_offset = _get_task_schedule_offsets(
+        task, reference
+    )
 
     next_task = Task(
         title=task.title,
@@ -166,11 +262,12 @@ def build_next_recurring_task(task):
     next_task.set_notify_channels(task.notify_channels)
     next_task.set_recurrence_days(recurrence_days)
 
-    if start_offset is not None:
-        next_task.start_at = next_reference + start_offset
-    if due_offset is not None:
-        next_task.due_date = next_reference + due_offset
-    if reminder_offset is not None:
-        next_task.reminder_at = next_reference + reminder_offset
+    _apply_task_schedule_offsets(
+        next_task,
+        next_reference,
+        start_offset,
+        due_offset,
+        reminder_offset,
+    )
 
     return next_task
