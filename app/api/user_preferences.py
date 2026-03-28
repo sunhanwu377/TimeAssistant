@@ -8,6 +8,9 @@ from app.services.user_preferences import (
     VALID_WEEK_START_DAYS,
     merge_user_preference,
 )
+from app.services.tasks.recurrence import (
+    realign_weekday_recurring_tasks_for_week_start_change,
+)
 
 user_preferences_bp = Blueprint("user_preferences", __name__)
 
@@ -74,6 +77,9 @@ def upsert_user_preference():
         return jsonify({"message": "learning_enabled must be a boolean"}), 400
 
     preference = _get_or_create_user_preference()
+    previous_week_start_day = merge_user_preference(preference.preference).get(
+        "week_start_day"
+    )
     merged = merge_user_preference(preference.preference, preference_payload)
     try:
         _validate_preference(merged)
@@ -82,5 +88,10 @@ def upsert_user_preference():
 
     preference.learning_enabled = learning_enabled
     preference.set_preference(merged)
+    realign_weekday_recurring_tasks_for_week_start_change(
+        g.current_user.id,
+        previous_week_start_day,
+        merged.get("week_start_day"),
+    )
     db.session.commit()
     return jsonify(preference.to_dict())

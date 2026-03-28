@@ -490,6 +490,102 @@ def test_plan_proposal_generate_requires_new_inbox_task_or_rejection(
     assert allowed_response.status_code == 200
 
 
+def test_plan_proposal_generate_allowed_after_week_start_preference_changes(
+    client, auth_headers, default_list, monkeypatch
+):
+    create_llm_config(client, auth_headers)
+
+    task_response = client.post(
+        "/api/tasks",
+        json={"title": "Prepare roadmap", "list_id": default_list},
+        headers=auth_headers,
+    )
+    task_id = task_response.get_json()["id"]
+    llm_calls = {"count": 0}
+
+    def fake_call_llm(*args, **kwargs):
+        llm_calls["count"] += 1
+        return {
+            "content": (
+                '{"suggestions":[{"task_id":%d,"proposed_start_at":"2026-03-27T09:00:00+08:00","proposed_due_date":"2026-03-27T11:00:00+08:00","target_list_name":"Inbox","proposed_priority":"high","needs_reminder":true,"reasoning":"第%d次生成"}]}'
+                % (task_id, llm_calls["count"])
+            ),
+            "usage": {"prompt_tokens": 11, "completion_tokens": 22, "total_tokens": 33},
+        }
+
+    monkeypatch.setattr("app.services.llm._call_llm", fake_call_llm)
+    monkeypatch.setattr(
+        "app.services.llm.send_email_message_to_user",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(
+        "app.services.llm.push_message_for_user",
+        lambda *args, **kwargs: {
+            "sent_count": 0,
+            "sent_channels": [],
+            "failed_channels": [],
+        },
+    )
+    monkeypatch.setattr(
+        "app.services.llm.get_enabled_notification_providers_for_user",
+        lambda user_id: [],
+    )
+
+    first_response = client.post(
+        "/api/llm/plan-proposals/generate",
+        json={},
+        headers=auth_headers,
+    )
+    assert first_response.status_code == 200
+    first_payload = first_response.get_json()
+    assert first_payload["raw_response"]["planning_context"]["week_context"]["week_start_day"] == "monday"
+
+    client.put(
+        "/api/user-preferences",
+        json={
+            "learning_enabled": False,
+            "preference": {
+                "planning_horizon_days": 3,
+                "week_start_day": "sunday",
+                "weekday_work_morning_start": "09:00",
+                "weekday_work_morning_end": "12:00",
+                "weekday_work_afternoon_start": "14:00",
+                "weekday_work_afternoon_end": "18:00",
+                "weekday_study_start": "19:00",
+                "weekday_study_end": "21:00",
+                "weekend_leisure_start": "14:00",
+                "weekend_leisure_end": "22:00",
+                "holiday_leisure_start": "10:00",
+                "holiday_leisure_end": "22:00",
+                "planning_notes": "",
+            },
+        },
+        headers=auth_headers,
+    )
+
+    state_response = client.get(
+        "/api/llm/plan-proposals/state",
+        headers=auth_headers,
+    )
+    assert state_response.status_code == 200
+    state_payload = state_response.get_json()
+    assert state_payload["can_generate"] is True
+    assert state_payload["has_preference_changes"] is True
+    assert "规划偏好" in state_payload["reason"]
+
+    second_response = client.post(
+        "/api/llm/plan-proposals/generate",
+        json={},
+        headers=auth_headers,
+    )
+    assert second_response.status_code == 200
+    second_payload = second_response.get_json()
+
+    assert second_payload["id"] != first_payload["id"]
+    assert second_payload["raw_response"]["planning_context"]["week_context"]["week_start_day"] == "sunday"
+    assert llm_calls["count"] == 2
+
+
 def test_reject_plan_proposal_stores_feedback(client, auth_headers, default_list, monkeypatch):
     create_llm_config(client, auth_headers)
 

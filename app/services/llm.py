@@ -181,6 +181,20 @@ def _build_week_context_payload(user_id):
     }
 
 
+def _build_plan_generation_context(user_id):
+    return {
+        "user_preference": _build_user_preference_payload(user_id),
+        "week_context": _build_week_context_payload(user_id),
+    }
+
+
+def _plan_generation_context_changed(user_id, proposal):
+    if proposal is None:
+        return False
+    existing_context = proposal.parsed_raw_response.get("planning_context")
+    return existing_context != _build_plan_generation_context(user_id)
+
+
 def _get_planning_horizon_days_for_user(user_id):
     preference = get_user_preference_for_user(user_id)
     if preference is None:
@@ -590,12 +604,17 @@ def get_plan_proposal_generation_state(user):
             "can_generate": True,
             "reason": "尚未生成过规划预案。",
             "has_new_inbox_tasks": False,
+            "has_preference_changes": False,
             "latest_proposal": None,
         }
 
     has_new_inbox_tasks = _has_new_inbox_tasks_since(user.id, latest_proposal.created_at)
+    has_preference_changes = _plan_generation_context_changed(user.id, latest_proposal)
     if latest_proposal.status == "rejected":
         reason = "上一份预案已被拒绝，可以结合反馈重新生成。"
+        can_generate = True
+    elif has_preference_changes:
+        reason = "规划偏好已更新，可以重新生成预案。"
         can_generate = True
     elif has_new_inbox_tasks:
         reason = "收集箱中有新增任务，可以重新生成预案。"
@@ -608,6 +627,7 @@ def get_plan_proposal_generation_state(user):
         "can_generate": can_generate,
         "reason": reason,
         "has_new_inbox_tasks": has_new_inbox_tasks,
+        "has_preference_changes": has_preference_changes,
         "latest_proposal": latest_proposal.to_dict(include_suggestions=True),
     }
 
@@ -1735,9 +1755,14 @@ def create_three_day_plan_proposal(
         )
         .filter(PlanProposal.window_start_at == window_start_at)
         .filter(PlanProposal.window_end_at == window_end_at)
+        .order_by(PlanProposal.created_at.desc(), PlanProposal.id.desc())
         .first()
     )
-    if existing is not None and existing.status != "rejected":
+    if (
+        existing is not None
+        and existing.status != "rejected"
+        and not _plan_generation_context_changed(user.id, existing)
+    ):
         return existing.to_dict(include_suggestions=True)
 
     generation_state = get_plan_proposal_generation_state(user)
@@ -1805,10 +1830,12 @@ def create_three_day_plan_proposal(
             "llm_raw_content": result["raw_content"],
             "generation_reason": generation_state["reason"],
             "has_new_inbox_tasks": generation_state["has_new_inbox_tasks"],
+            "has_preference_changes": generation_state["has_preference_changes"],
             "rejection_feedback_used": _get_latest_rejected_proposal_feedback(user.id),
             "today_capacity": result["today_capacity"],
             "window_capacity": result["window_capacity"],
             "capacity_overview": capacity_overview,
+            "planning_context": _build_plan_generation_context(user.id),
         }
     )
     db.session.commit()
