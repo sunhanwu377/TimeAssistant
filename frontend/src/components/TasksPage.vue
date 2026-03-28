@@ -135,6 +135,7 @@ const emit = defineEmits([
   'postpone-task',
   'move-task',
   'close-task-detail',
+  'open-today',
   'open-planning',
   'open-settings',
   'logout',
@@ -2970,6 +2971,7 @@ onBeforeUnmount(() => {
       rail-class="task-rail"
       current-page="tasks"
       @navigate-home="handleSelectGlobalList"
+      @open-today="emit('open-today')"
       @open-planning="emit('open-planning', '')"
       @open-settings="handleOpenSettings"
       @logout="emit('logout')"
@@ -2983,6 +2985,7 @@ onBeforeUnmount(() => {
       leading-icon="all"
       @leading-click="toggleMobileSidebar"
       @navigate-home="handleSelectGlobalList"
+      @open-today="emit('open-today')"
       @open-planning="emit('open-planning', '')"
       @open-settings="handleOpenSettings"
       @logout="emit('logout')"

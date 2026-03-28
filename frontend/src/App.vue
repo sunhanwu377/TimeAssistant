@@ -4,6 +4,7 @@ import AuthPage from './components/AuthPage.vue'
 import AppIcon from './components/AppIcon.vue'
 import PlanningPage from './components/PlanningPage.vue'
 import SettingsPage from './components/SettingsPage.vue'
+import TodayPage from './components/TodayPage.vue'
 import TasksPage from './components/TasksPage.vue'
 import { pickDefaultListId } from './utils/listSelection.js'
 
@@ -74,6 +75,24 @@ function readRouteStateFromLocation() {
       planningView: 'plans',
       weeklyReportId: '',
       settingsSection: searchParams.get('section') || 'task-sources',
+      taskView: 'list',
+      calendarMode: 'log',
+      taskScope: '',
+      selectedListId: '',
+      selectedGroupId: '',
+      selectedTag: '',
+      selectedTaskId: null,
+      showCompleted: false,
+      hasExplicitTaskState: false,
+    }
+  }
+  if (segments[0] === 'today') {
+    return {
+      page: 'today',
+      proposalId: '',
+      planningView: 'plans',
+      weeklyReportId: '',
+      settingsSection: 'task-sources',
       taskView: 'list',
       calendarMode: 'log',
       taskScope: '',
@@ -563,6 +582,8 @@ function syncPageUrl() {
     if (ui.settingsSection && ui.settingsSection !== 'task-sources') {
       url.searchParams.set('section', ui.settingsSection)
     }
+  } else if (ui.page === 'today') {
+    url.pathname = '/today'
   } else {
     url.pathname = '/'
     url.searchParams.set('task_view', taskPageView.value)
@@ -608,6 +629,14 @@ function applyPageStateFromUrl() {
     ui.planningView = 'plans'
     ui.weeklyReportId = ''
     ui.settingsSection = routeState.settingsSection
+    return
+  }
+  if (routeState.page === 'today') {
+    ui.page = 'today'
+    ui.planningProposalId = ''
+    ui.planningView = 'plans'
+    ui.weeklyReportId = ''
+    ui.settingsSection = 'task-sources'
     return
   }
   ui.page = 'tasks'
@@ -899,6 +928,14 @@ async function handlePlanningBack() {
   ui.planningView = 'plans'
   ui.weeklyReportId = ''
   planningTasks.value = []
+  try {
+    await hydrateApp()
+  } catch (error) {
+    setError(error.message)
+  }
+}
+
+async function handleTodayDataChanged() {
   try {
     await hydrateApp()
   } catch (error) {
@@ -1601,6 +1638,19 @@ function logout() {
   setMessage('已退出登录')
 }
 
+function openTaskFromToday(task) {
+  if (!task) {
+    return
+  }
+  ui.page = 'tasks'
+  taskPageView.value = 'list'
+  ui.selectedGroupId = ''
+  ui.selectedTag = ''
+  ui.showCompleted = false
+  ui.selectedListId = task.list_id ? String(task.list_id) : ''
+  ui.selectedTaskId = task.id ?? null
+}
+
 function handlePopState() {
   if (!auth.token) {
     return
@@ -1758,6 +1808,7 @@ watch(
     :lists="lists"
     :initial-section="ui.settingsSection"
     @back="handleSettingsBack"
+    @open-today="ui.page = 'today'"
     @open-planning="handleOpenPlanning"
     @section-change="(section) => { ui.settingsSection = section || 'task-sources' }"
     @configs-updated="handleSettingsChanged"
@@ -1774,10 +1825,25 @@ watch(
     :initial-view="ui.planningView"
     :initial-weekly-report-id="ui.weeklyReportId"
     @back="handlePlanningBack"
+    @open-today="ui.page = 'today'"
     @open-settings="ui.page = 'settings'"
     @view-change="(view) => { ui.planningView = view || 'plans' }"
     @proposal-change="(proposalId) => { ui.planningProposalId = proposalId || '' }"
     @weekly-report-change="(reportId) => { ui.weeklyReportId = reportId || '' }"
+    @logout="logout"
+  />
+
+  <TodayPage
+    v-else-if="ui.page === 'today'"
+    :user="auth.user"
+    :token="auth.token"
+    :lists="lists"
+    :all-tasks="allTasks"
+    @navigate-home="ui.page = 'tasks'"
+    @open-planning="(proposalId) => { ui.page = 'planning'; ui.planningView = 'plans'; ui.planningProposalId = proposalId || ''; ui.weeklyReportId = '' }"
+    @open-settings="ui.page = 'settings'"
+    @open-task="openTaskFromToday"
+    @tasks-changed="handleTodayDataChanged"
     @logout="logout"
   />
 
@@ -1828,6 +1894,7 @@ watch(
     @close-task-detail="ui.selectedTaskId = null"
     @view-change="handleTaskPageViewChange"
     @calendar-mode-change="handleTaskPageCalendarModeChange"
+    @open-today="ui.page = 'today'"
     @open-planning="handleOpenPlanning"
     @open-settings="ui.page = 'settings'"
     @logout="logout"

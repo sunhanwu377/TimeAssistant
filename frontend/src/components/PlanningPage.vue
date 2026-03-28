@@ -25,7 +25,7 @@ const props = defineProps({
   initialWeeklyReportId: { type: [String, Number, null], default: null },
 })
 
-const emit = defineEmits(['back', 'open-settings', 'logout', 'view-change', 'proposal-change', 'weekly-report-change'])
+const emit = defineEmits(['back', 'open-today', 'open-settings', 'logout', 'view-change', 'proposal-change', 'weekly-report-change'])
 
 const loading = ref(false)
 const actionLoading = ref(false)
@@ -755,6 +755,7 @@ onBeforeUnmount(() => {
       rail-class="settings-rail"
       current-page="planning"
       @navigate-home="emit('back')"
+      @open-today="emit('open-today')"
       @open-planning="loadProposals"
       @open-settings="emit('open-settings')"
       @logout="emit('logout')"
@@ -768,6 +769,7 @@ onBeforeUnmount(() => {
       leading-icon="home-color"
       @leading-click="emit('back')"
       @navigate-home="emit('back')"
+      @open-today="emit('open-today')"
       @open-planning="loadProposals"
       @open-settings="emit('open-settings')"
       @logout="emit('logout')"

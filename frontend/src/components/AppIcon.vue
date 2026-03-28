@@ -73,6 +73,23 @@ const props = defineProps({
       <path d="M8 16.5H11.5" :stroke-width="strokeWidth" stroke="url(#planning-color-stroke)" stroke-linecap="round" />
       <path d="M16.7 11.4L18.4 13.1L15.4 16.1" :stroke-width="strokeWidth" stroke="#2c8b61" stroke-linecap="round" stroke-linejoin="round" />
     </template>
+    <template v-else-if="name === 'today-color'">
+      <defs>
+        <linearGradient id="today-color-bg" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#fff4d6" />
+          <stop offset="1" stop-color="#ffe29a" />
+        </linearGradient>
+        <linearGradient id="today-color-stroke" x1="7" y1="7" x2="17" y2="17" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#ef8b17" />
+          <stop offset="1" stop-color="#cc5f12" />
+        </linearGradient>
+      </defs>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="5" fill="url(#today-color-bg)" />
+      <path d="M8 8.5H16" :stroke-width="strokeWidth" stroke="url(#today-color-stroke)" stroke-linecap="round" />
+      <path d="M8 12H16" :stroke-width="strokeWidth" stroke="url(#today-color-stroke)" stroke-linecap="round" />
+      <path d="M8 15.5H12.5" :stroke-width="strokeWidth" stroke="url(#today-color-stroke)" stroke-linecap="round" />
+      <path d="M15.3 15.1L16.7 16.5L18.7 13.9" :stroke-width="strokeWidth" stroke="#b45309" stroke-linecap="round" stroke-linejoin="round" />
+    </template>
     <template v-if="name === 'check'">
       <path d="M5 12.5L9.2 16.5L19 6.5" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" />
     </template>

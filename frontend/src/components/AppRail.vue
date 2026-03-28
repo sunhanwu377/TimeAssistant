@@ -13,7 +13,7 @@ const props = defineProps({
   },
 })
 
-const emit = defineEmits(['navigate-home', 'open-planning', 'open-settings', 'logout'])
+const emit = defineEmits(['navigate-home', 'open-today', 'open-planning', 'open-settings', 'logout'])
 </script>
 
 <template>
@@ -30,6 +30,15 @@ const emit = defineEmits(['navigate-home', 'open-planning', 'open-settings', 'lo
         @click="emit('navigate-home')"
       >
         <AppIcon name="home-color" :size="24" :stroke-width="1.7" />
+      </button>
+      <button
+        type="button"
+        class="rail-icon rail-icon-today"
+        :class="{ active: currentPage === 'today' }"
+        aria-label="Today"
+        @click="emit('open-today')"
+      >
+        <AppIcon name="today-color" :size="24" :stroke-width="1.7" />
       </button>
       <button
         type="button"
