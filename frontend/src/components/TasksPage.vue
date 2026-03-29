@@ -56,6 +56,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  weeklyGoals: {
+    type: Array,
+    default: () => [],
+  },
   selectedListId: {
     type: String,
     default: '',
@@ -279,6 +283,7 @@ const detailForm = reactive({
   description: '',
   priority: 'medium',
   estimated_duration_minutes: '',
+  weekly_goal_id: '',
   tags: [],
   start_at: '',
   due_date: '',
@@ -990,6 +995,7 @@ function syncDetailForm(task) {
   detailForm.description = task?.description || ''
   detailForm.priority = toDisplayPriority(task?.priority || 'medium')
   detailForm.estimated_duration_minutes = task?.estimated_duration_minutes || ''
+  detailForm.weekly_goal_id = task?.weekly_goal_id ? String(task.weekly_goal_id) : ''
   detailForm.tags = Array.isArray(task?.tags) ? [...task.tags] : []
   detailForm.start_at = toDateTimeLocal(task?.start_at)
   detailForm.due_date = toDateTimeLocal(task?.due_date)
@@ -2333,6 +2339,7 @@ watch(
     detailForm.description,
     detailForm.priority,
     detailForm.estimated_duration_minutes,
+    detailForm.weekly_goal_id,
     detailForm.start_at,
     detailForm.due_date,
     detailForm.auto_complete_on_overdue,
@@ -2833,6 +2840,7 @@ function buildDetailPayload() {
     description: detailForm.description || null,
     priority: detailForm.priority,
     estimated_duration_minutes: detailForm.estimated_duration_minutes || null,
+    weekly_goal_id: detailForm.weekly_goal_id ? Number(detailForm.weekly_goal_id) : null,
     start_at: detailForm.start_at || null,
     due_date: detailForm.due_date || null,
     reminder_at: null,
@@ -4217,6 +4225,16 @@ onBeforeUnmount(() => {
               >
                 <option v-for="option in priorityOptions" :key="option.value" :value="option.value">
                   {{ option.label }}优先级
+                </option>
+              </select>
+            </div>
+
+            <div class="detail-block">
+              <span class="detail-label">所属周目标</span>
+              <select v-model="detailForm.weekly_goal_id">
+                <option value="">暂不关联</option>
+                <option v-for="goal in weeklyGoals" :key="`detail-goal-${goal.id}`" :value="String(goal.id)">
+                  {{ goal.title }}
                 </option>
               </select>
             </div>

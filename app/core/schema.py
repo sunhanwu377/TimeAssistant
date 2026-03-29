@@ -7,6 +7,43 @@ def ensure_compatible_schema():
     # Keep old SQLite files bootable by patching additive columns in place.
     inspector = inspect(db.engine)
     tables = inspector.get_table_names()
+    if "weekly_goals" not in tables:
+        db.session.execute(text(
+            "CREATE TABLE weekly_goals ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "title VARCHAR(200) NOT NULL, "
+            "description TEXT, "
+            "status VARCHAR(20) NOT NULL DEFAULT 'active', "
+            "sort_order INTEGER NOT NULL DEFAULT 0, "
+            "week_start_date DATE NOT NULL, "
+            "week_end_date DATE NOT NULL, "
+            "user_id INTEGER NOT NULL, "
+            "created_at DATETIME NOT NULL, "
+            "updated_at DATETIME NOT NULL, "
+            "FOREIGN KEY(user_id) REFERENCES users (id)"
+            ")"
+        ))
+        db.session.commit()
+        inspector = inspect(db.engine)
+        tables = inspector.get_table_names()
+    else:
+        weekly_goal_columns = {
+            column["name"] for column in inspector.get_columns("weekly_goals")
+        }
+        weekly_goal_ddl_statements = []
+        if "status" not in weekly_goal_columns:
+            weekly_goal_ddl_statements.append(
+                "ALTER TABLE weekly_goals ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'active'"
+            )
+        if "sort_order" not in weekly_goal_columns:
+            weekly_goal_ddl_statements.append(
+                "ALTER TABLE weekly_goals ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"
+            )
+        for statement in weekly_goal_ddl_statements:
+            db.session.execute(text(statement))
+        if weekly_goal_ddl_statements:
+            db.session.commit()
+
     if "list_groups" not in tables:
         db.session.execute(text(
             "CREATE TABLE list_groups ("
@@ -161,6 +198,10 @@ def ensure_compatible_schema():
     if "reschedule_count" not in columns:
         ddl_statements.append(
             "ALTER TABLE tasks ADD COLUMN reschedule_count INTEGER NOT NULL DEFAULT 0"
+        )
+    if "weekly_goal_id" not in columns:
+        ddl_statements.append(
+            "ALTER TABLE tasks ADD COLUMN weekly_goal_id INTEGER"
         )
 
     for statement in ddl_statements:

@@ -68,6 +68,12 @@ class Task(TimestampMixin, db.Model):
         nullable=True,
         index=True,
     )
+    weekly_goal_id = db.Column(
+        db.Integer,
+        db.ForeignKey("weekly_goals.id"),
+        nullable=True,
+        index=True,
+    )
     created_via = db.Column(
         db.String(30),
         nullable=False,
@@ -250,6 +256,20 @@ class Task(TimestampMixin, db.Model):
             self.user_id,
             "list_id":
             self.list_id,
+            "weekly_goal_id":
+            self.weekly_goal_id,
+            "weekly_goal":
+            (
+                {
+                    "id": self.weekly_goal.id,
+                    "title": self.weekly_goal.title,
+                    "status": self.weekly_goal.status,
+                    "week_start_date": self.weekly_goal.week_start_date.isoformat(),
+                    "week_end_date": self.weekly_goal.week_end_date.isoformat(),
+                }
+                if self.weekly_goal is not None
+                else None
+            ),
             "subtask_count":
             len(self.subtasks),
             "completed_subtask_count":

@@ -14,6 +14,7 @@ from app.models.user_preference import UserPreference
 from app.models.user import User
 from app.models.webhook_config import WebhookConfig
 from app.models.webhook_task_link import WebhookTaskLink
+from app.models.weekly_goal import WeeklyGoal
 from app.models.weekly_summary_report import WeeklySummaryReport
 
 __all__ = [
@@ -33,5 +34,6 @@ __all__ = [
     "UserPreference",
     "WebhookConfig",
     "WebhookTaskLink",
+    "WeeklyGoal",
     "WeeklySummaryReport",
 ]

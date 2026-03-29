@@ -9,7 +9,7 @@ from app.common.priority import (
 from app.common.time import parse_iso_datetime, utc_now
 from sqlalchemy import case
 
-from app.models import Task, TaskList
+from app.models import Task, TaskList, WeeklyGoal
 from app.services.notifications import SUPPORTED_NOTIFY_PROVIDERS
 from app.services.tasks.helpers import ensure_user_tags, next_sort_order
 from app.services.tasks.recurrence import (
@@ -222,6 +222,25 @@ def apply_task_payload(user_id, task, payload, partial=True):
     else:
         estimated_duration_minutes = 30
 
+    if "weekly_goal_id" in payload:
+        if payload["weekly_goal_id"] in (None, ""):
+            weekly_goal_id = None
+        else:
+            try:
+                weekly_goal_id = int(payload["weekly_goal_id"])
+            except (TypeError, ValueError):
+                return "weekly_goal_id must be an integer"
+            if weekly_goal_id <= 0:
+                return "weekly_goal_id must be greater than 0"
+            weekly_goal = WeeklyGoal.query.filter_by(
+                id=weekly_goal_id,
+                user_id=user_id,
+            ).first()
+            if weekly_goal is None:
+                return "Weekly goal not found"
+    else:
+        weekly_goal_id = None
+
     if "is_pinned" in payload and not isinstance(payload["is_pinned"], bool):
         return "is_pinned must be a boolean"
 
@@ -295,6 +314,8 @@ def apply_task_payload(user_id, task, payload, partial=True):
         if task_list is None:
             return "List not found"
         task.list_id = task_list.id
+    if "weekly_goal_id" in payload:
+        task.weekly_goal_id = weekly_goal_id
 
     if "title" in payload:
         task.title = payload["title"]

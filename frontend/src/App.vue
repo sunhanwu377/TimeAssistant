@@ -105,10 +105,13 @@ function readRouteStateFromLocation() {
     }
   }
   if (segments[0] === 'planning') {
+    const planningView = ['plans', 'goals', 'weekly'].includes(searchParams.get('view'))
+      ? searchParams.get('view')
+      : 'plans'
     return {
       page: 'planning',
       proposalId: searchParams.get('proposal') || segments[1] || '',
-      planningView: searchParams.get('view') === 'weekly' ? 'weekly' : 'plans',
+      planningView,
       weeklyReportId: searchParams.get('report') || '',
       settingsSection: 'task-sources',
       taskView: 'list',
@@ -263,6 +266,7 @@ const lists = ref([])
 const tasks = ref([])
 const allTasks = ref([])
 const planningTasks = ref([])
+const currentWeeklyGoals = ref([])
 const tagCatalog = ref([])
 const notifyConfigs = ref([])
 const taskStats = reactive({
@@ -574,6 +578,8 @@ function syncPageUrl() {
       if (ui.weeklyReportId) {
         url.searchParams.set('report', ui.weeklyReportId)
       }
+    } else if (ui.planningView === 'goals') {
+      url.searchParams.set('view', 'goals')
     } else if (ui.planningProposalId) {
       url.searchParams.set('proposal', ui.planningProposalId)
     }
@@ -685,6 +691,7 @@ function clearAuth() {
   tasks.value = []
   allTasks.value = []
   planningTasks.value = []
+  currentWeeklyGoals.value = []
   notifyConfigs.value = []
   tagCatalog.value = []
   ui.selectedGroupId = ''
@@ -873,6 +880,11 @@ async function loadPlanningTasks() {
   planningTasks.value = await request('/api/tasks')
 }
 
+async function loadCurrentWeeklyGoals() {
+  const data = await request('/api/weekly-goals/current')
+  currentWeeklyGoals.value = Array.isArray(data?.items) ? data.items : []
+}
+
 async function handleOpenPlanning(proposalId = '') {
   ui.page = 'planning'
   ui.planningView = 'plans'
@@ -900,7 +912,13 @@ async function ensureStarterList() {
 }
 
 async function hydrateApp() {
-  await Promise.all([loadListGroups(), loadLists({ autoSelectDefault: true }), loadNotifyConfigs(), loadTagCatalog()])
+  await Promise.all([
+    loadListGroups(),
+    loadLists({ autoSelectDefault: true }),
+    loadNotifyConfigs(),
+    loadTagCatalog(),
+    loadCurrentWeeklyGoals(),
+  ])
   await loadAllTasks()
   await loadTasks()
 }
@@ -1821,6 +1839,7 @@ watch(
     :token="auth.token"
     :lists="lists"
     :all-tasks="planningTasks"
+    :current-weekly-goals="currentWeeklyGoals"
     :initial-proposal-id="ui.planningProposalId"
     :initial-view="ui.planningView"
     :initial-weekly-report-id="ui.weeklyReportId"
@@ -1830,6 +1849,7 @@ watch(
     @view-change="(view) => { ui.planningView = view || 'plans' }"
     @proposal-change="(proposalId) => { ui.planningProposalId = proposalId || '' }"
     @weekly-report-change="(reportId) => { ui.weeklyReportId = reportId || '' }"
+    @weekly-goals-change="loadCurrentWeeklyGoals"
     @logout="logout"
   />
 
@@ -1857,6 +1877,7 @@ watch(
     :all-tasks="allTasks"
     :notify-configs="notifyConfigs"
     :tags="tagCatalog"
+    :weekly-goals="currentWeeklyGoals"
     :selected-group-id="ui.selectedGroupId"
     :selected-list-id="ui.selectedListId"
     :selected-task-id="ui.selectedTaskId"

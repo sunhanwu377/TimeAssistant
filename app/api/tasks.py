@@ -336,6 +336,7 @@ def _build_task_payload_from_natural_language(user, payload, require_list_id=Tru
         "recurrence_interval",
         "recurrence_days",
         "recurrence_end_at",
+        "weekly_goal_id",
     )
     for field in optional_fields:
         if field in payload:
