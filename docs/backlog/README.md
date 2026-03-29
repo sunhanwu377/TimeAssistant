@@ -59,7 +59,7 @@
 | ID | 任务 | 类型 | 状态 | Issue | 文档 |
 | --- | --- | --- | --- | --- | --- |
 | P1-01 | 每日规划 Ritual | 竞争力特性 | 未完成 | [#73](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/73) | [P1-01](./p1/p1-01-daily-planning-ritual.md) |
-| P1-02 | 周目标层 | 竞争力特性 | 未完成 | [#74](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/74) | [P1-02](./p1/p1-02-weekly-goals.md) |
+| P1-02 | 周目标层 | 竞争力特性 | 已完成 | [#74](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/74) | [P1-02](./p1/p1-02-weekly-goals.md) |
 | P1-03 | 改期次数与改期原因体系 | 竞争力特性 | 未完成 | [#75](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/75) | [P1-03](./p1/p1-03-postpone-reasons.md) |
 | P1-04 | Worker 化第一阶段 | 架构演进 | 未完成 | [#76](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/76) | [P1-04](./p1/p1-04-worker-phase-1.md) |
 | P1-05 | 任务拆分建议 | 竞争力特性 | 未完成 | [#77](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/77) | [P1-05](./p1/p1-05-task-breakdown.md) |

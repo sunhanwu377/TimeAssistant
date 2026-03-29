@@ -33,6 +33,7 @@ from app.models import (
     TaskList,
     TaskScheduleSuggestion,
     UserPreference,
+    WeeklyGoal,
     WeeklySummaryReport,
 )
 from app.services.notifications import (
@@ -130,7 +131,54 @@ def _build_task_snapshot(task):
         "tags": task.tags,
         "list_id": task.list_id,
         "list_name": getattr(getattr(task, "task_list", None), "name", None),
+        "weekly_goal_id": task.weekly_goal_id,
+        "weekly_goal_title": getattr(
+            getattr(task, "weekly_goal", None),
+            "title",
+            None,
+        ),
     }
+
+
+def _build_weekly_goal_snapshot(goal):
+    tasks = list(goal.tasks)
+    completed_task_count = len(
+        [task for task in tasks if task.status == "completed"]
+    )
+    return {
+        "id": goal.id,
+        "title": goal.title,
+        "description": goal.description,
+        "status": goal.status,
+        "sort_order": goal.sort_order,
+        "week_start_date": goal.week_start_date.isoformat(),
+        "week_end_date": goal.week_end_date.isoformat(),
+        "task_count": len(tasks),
+        "completed_task_count": completed_task_count,
+        "pending_task_count": len(tasks) - completed_task_count,
+        "completion_rate": (
+            round(float(completed_task_count) / float(len(tasks)), 4)
+            if tasks
+            else 0.0
+        ),
+        "tasks": [_build_task_snapshot(task) for task in tasks],
+    }
+
+
+def _get_weekly_goals_for_window(user_id, start_at, end_at):
+    start_date = to_local_datetime(start_at).date()
+    end_date = to_local_datetime(end_at).date()
+    return (
+        WeeklyGoal.query.filter_by(user_id=user_id)
+        .filter(WeeklyGoal.week_start_date <= end_date)
+        .filter(WeeklyGoal.week_end_date >= start_date)
+        .order_by(
+            WeeklyGoal.week_start_date.desc(),
+            WeeklyGoal.sort_order.asc(),
+            WeeklyGoal.id.asc(),
+        )
+        .all()
+    )
 
 
 def _build_candidate_task_snapshot(task):
@@ -609,6 +657,14 @@ def _serialize_weekly_summary_report(report):
         task_snapshots,
         report.end_at,
     )
+    payload["weekly_goals"] = [
+        _build_weekly_goal_snapshot(goal)
+        for goal in _get_weekly_goals_for_window(
+            report.user_id,
+            report.start_at,
+            report.end_at,
+        )
+    ]
     return payload
 
 
@@ -781,6 +837,7 @@ def generate_weekly_summary(
     learning_context = _build_learning_summary(user)
 
     tasks = _get_weekly_summary_tasks(user.id, start_at, end_at)
+    weekly_goals = _get_weekly_goals_for_window(user.id, start_at, end_at)
 
     task_snapshots = [_build_task_snapshot(task) for task in tasks]
     summary_stats = _build_weekly_summary_stats(task_snapshots, end_at)
@@ -807,6 +864,9 @@ def generate_weekly_summary(
                     "start_at": serialize_datetime(start_at),
                     "end_at": serialize_datetime(end_at),
                     "tasks": task_snapshots,
+                    "weekly_goals": [
+                        _build_weekly_goal_snapshot(goal) for goal in weekly_goals
+                    ],
                     "weekly_stats": summary_stats,
                     "planning_quality": summary_stats["quality_metrics"],
                     "week_context": week_context,
@@ -1208,6 +1268,14 @@ def _generate_schedule_suggestions(
                     "tasks_needing_schedule": [
                         _build_candidate_task_snapshot(task)
                         for task in candidate_tasks
+                    ],
+                    "weekly_goals": [
+                        _build_weekly_goal_snapshot(goal)
+                        for goal in _get_weekly_goals_for_window(
+                            user.id,
+                            window_start_at,
+                            window_end_at,
+                        )
                     ],
                     "available_lists": available_lists,
                     "available_priorities": ["high", "medium", "low"],
@@ -1891,6 +1959,14 @@ def create_three_day_plan_proposal(
             "window_capacity": result["window_capacity"],
             "capacity_overview": capacity_overview,
             "planning_context": _build_plan_generation_context(user.id),
+            "weekly_goals": [
+                _build_weekly_goal_snapshot(goal)
+                for goal in _get_weekly_goals_for_window(
+                    user.id,
+                    window_start_at,
+                    window_end_at,
+                )
+            ],
         }
     )
     db.session.commit()
