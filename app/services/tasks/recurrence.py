@@ -193,8 +193,6 @@ def realign_weekday_recurring_tasks_for_week_start_change(
         )
         if next_reference == reference:
             continue
-        if next_reference <= now:
-            continue
         if task.recurrence_end_at and next_reference > task.recurrence_end_at:
             continue
 
