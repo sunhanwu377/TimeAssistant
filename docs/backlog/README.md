@@ -73,6 +73,7 @@
 | P1-13 | Webhook 与外部集成安全加固 | 安全性 | 未完成 | [#85](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/85) | [P1-13](./p1/p1-13-webhook-and-integration-hardening.md) |
 | P1-14 | 依赖、镜像与工作流供应链安全扫描 | 安全性 | 未完成 | [#86](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/86) | [P1-14](./p1/p1-14-dependency-and-supply-chain-scanning.md) |
 | P1-15 | 支持 HTTP 格式的 MCP 协议 | 架构演进 | 未完成 | [#98](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/98) | [P1-15](./p1/p1-15-http-mcp-support.md) |
+| P1-16 | 新用户规划偏好引导 | 竞争力特性 | 未完成 | [#116](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/116) | [P1-16](./p1/p1-16-onboarding-planning-preferences.md) |
 
 ## P2
 
