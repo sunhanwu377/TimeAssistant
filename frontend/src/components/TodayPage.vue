@@ -10,6 +10,7 @@ const props = defineProps({
   user: { type: Object, default: null },
   token: { type: String, default: '' },
   lists: { type: Array, default: () => [] },
+  weeklyGoals: { type: Array, default: () => [] },
   allTasks: { type: Array, default: () => [] },
 })
 
@@ -53,6 +54,7 @@ const previewForm = reactive({
   title: '',
   list_id: '',
   priority: 'medium',
+  weekly_goal_id: '',
   start_at: '',
   due_date: '',
   estimated_duration_minutes: '',
@@ -704,6 +706,7 @@ function openTaskPreview(task) {
   previewForm.title = String(task.title || '')
   previewForm.list_id = String(task.list_id || '')
   previewForm.priority = String(task.priority || 'medium')
+  previewForm.weekly_goal_id = task.weekly_goal_id ? String(task.weekly_goal_id) : ''
   previewForm.start_at = toDateTimeLocalInputValue(task.start_at)
   previewForm.due_date = toDateTimeLocalInputValue(task.due_date)
   previewForm.estimated_duration_minutes = String(task.estimated_duration_minutes || '')
@@ -735,6 +738,7 @@ async function savePreviewTask() {
       title: previewForm.title || previewTask.value.title,
       list_id: previewForm.list_id ? Number(previewForm.list_id) : previewTask.value.list_id,
       priority: previewForm.priority || previewTask.value.priority || 'medium',
+      weekly_goal_id: previewForm.weekly_goal_id ? Number(previewForm.weekly_goal_id) : null,
       start_at: previewForm.start_at || null,
       due_date: previewForm.due_date || null,
       estimated_duration_minutes: previewForm.estimated_duration_minutes
@@ -849,6 +853,12 @@ const previewMetaSummary = computed(() => {
   }
   if (previewForm.estimated_duration_minutes) {
     items.push(`时长 ${formatDuration(previewForm.estimated_duration_minutes)}`)
+  }
+  if (previewForm.weekly_goal_id) {
+    const goal = props.weeklyGoals.find((item) => String(item.id) === String(previewForm.weekly_goal_id))
+    if (goal?.title) {
+      items.push(`周目标 ${goal.title}`)
+    }
   }
   if (previewForm.status) {
     items.push(`状态 ${getStatusLabel(previewForm.status)}`)
@@ -1284,6 +1294,14 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="tool-chip"
+                    :class="{ active: previewOpenPanel === 'goal' || previewForm.weekly_goal_id }"
+                    @click="togglePreviewPanel('goal')"
+                  >
+                    <span>◎</span> 周目标
+                  </button>
+                  <button
+                    type="button"
+                    class="tool-chip"
                     :class="{ active: previewOpenPanel === 'status' || previewForm.status }"
                     @click="togglePreviewPanel('status')"
                   >
@@ -1367,6 +1385,18 @@ onBeforeUnmount(() => {
                   <input v-model="previewForm.estimated_duration_minutes" type="number" min="5" step="5" placeholder="分钟" />
                 </label>
               </div>
+            </template>
+
+            <template v-else-if="previewOpenPanel === 'goal'">
+              <label class="field-block full">
+                <span>周目标</span>
+                <select v-model="previewForm.weekly_goal_id">
+                  <option value="">暂不关联</option>
+                  <option v-for="goal in weeklyGoals" :key="`today-goal-${goal.id}`" :value="String(goal.id)">
+                    {{ goal.title }}
+                  </option>
+                </select>
+              </label>
             </template>
 
             <template v-else-if="previewOpenPanel === 'status'">

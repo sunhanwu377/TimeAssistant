@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import AppIcon from './AppIcon.vue'
 import AppRail from './AppRail.vue'
 import AppMobileTopbar from './AppMobileTopbar.vue'
 import {
@@ -34,6 +35,10 @@ const proposals = ref([])
 const weeklyReports = ref([])
 const weeklyGoals = ref(Array.isArray(props.currentWeeklyGoals) ? props.currentWeeklyGoals : [])
 const selectedWeeklyGoalId = ref('')
+const openGoalMenuId = ref('')
+const goalEditModalOpen = ref(false)
+const deleteGoalConfirmOpen = ref(false)
+const goalTaskPreviewOpenPanel = ref('')
 const selectedProposalId = ref(props.initialProposalId ? String(props.initialProposalId) : '')
 const selectedWeeklyReportId = ref(props.initialWeeklyReportId ? String(props.initialWeeklyReportId) : '')
 const activeView = ref(['plans', 'goals', 'weekly'].includes(props.initialView) ? props.initialView : 'plans')
@@ -42,10 +47,24 @@ const weekStartDay = ref('monday')
 const message = ref('')
 const error = ref('')
 const weeklyGoalWindow = ref({ week_start_date: '', week_end_date: '' })
+const newWeeklyGoalTitle = ref('')
 const weeklyGoalForm = reactive({
   title: '',
   description: '',
   status: 'active',
+})
+const previewGoalTask = ref(null)
+const previewGoalTaskForm = reactive({
+  title: '',
+  list_id: '',
+  priority: 'medium',
+  weekly_goal_id: '',
+  start_at: '',
+  due_date: '',
+  estimated_duration_minutes: '',
+  status: 'pending',
+  description: '',
+  tags_text: '',
 })
 const weeklySummaryMeta = ref(null)
 const dailyCapacity = ref(null)
@@ -59,6 +78,20 @@ const planGenerationState = ref({
 })
 const rejectModalOpen = ref(false)
 const rejectFeedback = ref('')
+
+const planningPriorityMeta = {
+  high: { label: '高', icon: '🔴' },
+  medium: { label: '中', icon: '🟡' },
+  low: { label: '低', icon: '🟢' },
+}
+
+const planningTaskStatusMeta = {
+  pending: { label: '待办', icon: '○', tone: 'pending' },
+  not_started: { label: '未开始', icon: '◔', tone: 'not-started' },
+  in_progress: { label: '进行中', icon: '◑', tone: 'in-progress' },
+  overdue: { label: '已过期', icon: '⚠', tone: 'overdue' },
+  completed: { label: '已完成', icon: '✓', tone: 'completed' },
+}
 
 function setMessage(text) {
   message.value = text
@@ -90,6 +123,14 @@ function formatDateTimeShort(dateText) {
   return formatWallClockDateShort(dateText)
 }
 
+function formatDateOnly(dateText) {
+  return String(dateText || '').split('T')[0] || '-'
+}
+
+function toDateTimeLocalInputValue(value) {
+  return value ? String(value).replace('Z', '').slice(0, 16) : ''
+}
+
 function formatEstimatedDuration(value) {
   const minutes = Number(value || 0)
   if (!minutes || Number.isNaN(minutes) || minutes <= 0) {
@@ -116,6 +157,97 @@ function formatPercent(value) {
     return '0%'
   }
   return `${(normalized * 100).toFixed(normalized >= 0.1 ? 0 : 1)}%`
+}
+
+function getPlanningPriorityMeta(priority) {
+  const normalized = String(priority || 'medium').toLowerCase()
+  return planningPriorityMeta[normalized] || planningPriorityMeta.medium
+}
+
+function getPlanningTaskStatusMeta(status) {
+  return planningTaskStatusMeta[String(status || 'pending')] || planningTaskStatusMeta.pending
+}
+
+function getGoalStatusLabel(status) {
+  if (status === 'completed') return '已完成'
+  if (status === 'archived') return '已归档'
+  return '进行中'
+}
+
+function getPrioritySelectClass(value) {
+  const normalized = String(value || 'medium').toLowerCase()
+  if (normalized === 'high') return 'priority-high'
+  if (normalized === 'low') return 'priority-low'
+  return 'priority-medium'
+}
+
+function normalizeTagText(value) {
+  return String(value || '')
+    .split(/[\s,，#]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function openGoalTaskPreview(task) {
+  if (!task) {
+    return
+  }
+  previewGoalTask.value = task
+  previewGoalTaskForm.title = String(task.title || '')
+  previewGoalTaskForm.list_id = String(task.list_id || '')
+  previewGoalTaskForm.priority = String(task.priority || 'medium')
+  previewGoalTaskForm.weekly_goal_id = task.weekly_goal_id ? String(task.weekly_goal_id) : ''
+  previewGoalTaskForm.start_at = toDateTimeLocalInputValue(task.start_at)
+  previewGoalTaskForm.due_date = toDateTimeLocalInputValue(task.due_date)
+  previewGoalTaskForm.estimated_duration_minutes = String(task.estimated_duration_minutes || '')
+  previewGoalTaskForm.status = String(task.status || 'pending')
+  previewGoalTaskForm.description = String(task.description || '')
+  previewGoalTaskForm.tags_text = Array.isArray(task.tags) ? task.tags.join(' ') : ''
+  goalTaskPreviewOpenPanel.value = ''
+}
+
+function closeGoalTaskPreview() {
+  previewGoalTask.value = null
+  goalTaskPreviewOpenPanel.value = ''
+}
+
+function toggleGoalTaskPreviewPanel(panel) {
+  goalTaskPreviewOpenPanel.value = goalTaskPreviewOpenPanel.value === panel ? '' : panel
+}
+
+async function saveGoalTaskPreview() {
+  if (!previewGoalTask.value) {
+    return
+  }
+  actionLoading.value = true
+  try {
+    const payload = {
+      title: previewGoalTaskForm.title || previewGoalTask.value.title,
+      list_id: previewGoalTaskForm.list_id ? Number(previewGoalTaskForm.list_id) : previewGoalTask.value.list_id,
+      priority: previewGoalTaskForm.priority || previewGoalTask.value.priority || 'medium',
+      weekly_goal_id: previewGoalTaskForm.weekly_goal_id ? Number(previewGoalTaskForm.weekly_goal_id) : null,
+      start_at: previewGoalTaskForm.start_at || null,
+      due_date: previewGoalTaskForm.due_date || null,
+      estimated_duration_minutes: previewGoalTaskForm.estimated_duration_minutes
+        ? Number(previewGoalTaskForm.estimated_duration_minutes)
+        : null,
+      description: previewGoalTaskForm.description || null,
+      tags: normalizeTagText(previewGoalTaskForm.tags_text),
+      status: previewGoalTaskForm.status || previewGoalTask.value.status || 'pending',
+    }
+    const updated = await request(`/api/tasks/${previewGoalTask.value.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    })
+    previewGoalTask.value = updated
+    await loadWeeklyGoals()
+    emit('weekly-goals-change')
+    setMessage('任务详情已更新')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    actionLoading.value = false
+  }
 }
 
 function formatCapacityDateLabel(value) {
@@ -491,6 +623,9 @@ function closeExplanationOnOutsideClick(event) {
   if (event.target.closest('.planning-explanation-wrap')) {
     return
   }
+  if (!event.target.closest('.planning-goal-menu-wrap')) {
+    closeGoalMenu()
+  }
   openExplanationKey.value = ''
 }
 
@@ -647,6 +782,45 @@ function applyWeeklyGoalToForm(goal) {
   weeklyGoalForm.status = String(goal?.status || 'active')
 }
 
+function toggleGoalMenu(goalId) {
+  openGoalMenuId.value = openGoalMenuId.value === String(goalId) ? '' : String(goalId)
+}
+
+function closeGoalMenu() {
+  openGoalMenuId.value = ''
+}
+
+function openGoalEdit(goal) {
+  if (!goal) {
+    return
+  }
+  selectedWeeklyGoalId.value = String(goal.id)
+  applyWeeklyGoalToForm(goal)
+  goalEditModalOpen.value = true
+  deleteGoalConfirmOpen.value = false
+  closeGoalMenu()
+}
+
+function closeGoalEditModal() {
+  goalEditModalOpen.value = false
+  applyWeeklyGoalToForm(selectedWeeklyGoal.value || null)
+}
+
+function openDeleteGoalConfirm(goal) {
+  if (!goal) {
+    return
+  }
+  selectedWeeklyGoalId.value = String(goal.id)
+  applyWeeklyGoalToForm(goal)
+  deleteGoalConfirmOpen.value = true
+  goalEditModalOpen.value = false
+  closeGoalMenu()
+}
+
+function closeDeleteGoalConfirm() {
+  deleteGoalConfirmOpen.value = false
+}
+
 async function loadWeeklyGoals() {
   try {
     const data = await request('/api/weekly-goals/current')
@@ -672,13 +846,8 @@ async function loadWeeklyGoals() {
   }
 }
 
-function startNewWeeklyGoal() {
-  selectedWeeklyGoalId.value = ''
-  applyWeeklyGoalToForm(null)
-}
-
 async function createWeeklyGoal() {
-  const title = String(weeklyGoalForm.title || '').trim()
+  const title = String(newWeeklyGoalTitle.value || '').trim()
   if (!title) {
     setError('请输入周目标标题')
     return
@@ -689,12 +858,13 @@ async function createWeeklyGoal() {
       method: 'POST',
       body: JSON.stringify({
         title,
-        description: weeklyGoalForm.description || null,
-        status: weeklyGoalForm.status || 'active',
+        description: null,
+        status: 'active',
       }),
     })
     await loadWeeklyGoals()
     selectedWeeklyGoalId.value = String(data.id)
+    newWeeklyGoalTitle.value = ''
     emit('weekly-goals-change')
     setMessage('已创建本周目标')
   } catch (err) {
@@ -719,6 +889,7 @@ async function updateWeeklyGoal() {
       }),
     })
     await loadWeeklyGoals()
+    goalEditModalOpen.value = false
     emit('weekly-goals-change')
     setMessage('已更新周目标')
   } catch (err) {
@@ -738,6 +909,7 @@ async function deleteWeeklyGoal() {
       method: 'DELETE',
     })
     await loadWeeklyGoals()
+    deleteGoalConfirmOpen.value = false
     emit('weekly-goals-change')
     setMessage('已删除周目标')
   } catch (err) {
@@ -1208,136 +1380,120 @@ onBeforeUnmount(() => {
         </section>
       </section>
 
-      <section v-else-if="activeView === 'goals'" class="planning-layout">
-        <aside class="planning-sidebar">
-          <article class="settings-panel planning-panel">
-            <div class="settings-panel-head">
+      <section v-else-if="activeView === 'goals'" class="planning-goals-stack">
+        <article class="settings-panel planning-panel planning-goal-composer">
+          <div class="planning-goal-composer-head">
+            <div class="planning-goal-composer-title">
+              <span class="planning-goal-icon-shell">
+                <AppIcon name="goal-color" :size="26" :stroke-width="1.7" />
+              </span>
               <div>
-                <p class="settings-panel-label">当前周</p>
-                <h2>周目标列表</h2>
+              <p class="settings-panel-label">当前周</p>
+              <h2>周目标</h2>
               </div>
             </div>
-            <div class="planning-action-stack">
-              <p class="planning-action-note">
-                {{ weeklyGoalWindow.week_start_date ? `${weeklyGoalWindow.week_start_date} - ${weeklyGoalWindow.week_end_date}` : '默认按当前周管理目标。' }}
-              </p>
-              <button type="button" class="primary-button compact planning-generate-button" :disabled="actionLoading" @click="startNewWeeklyGoal">新建周目标</button>
-              <p class="settings-inline-note">任务详情面板里可以把任务绑定到某个周目标。</p>
-            </div>
-          </article>
+            <small class="planning-summary-note">
+              {{ weeklyGoalWindow.week_start_date ? `${weeklyGoalWindow.week_start_date} - ${weeklyGoalWindow.week_end_date}` : '默认按当前周管理目标' }}
+            </small>
+          </div>
+          <div class="planning-goal-composer-row">
+            <input v-model="newWeeklyGoalTitle" type="text" placeholder="新增周目标，例如：完成周目标层一期并演示" />
+            <button type="button" class="primary-button compact planning-goal-create-button" :disabled="actionLoading" @click="createWeeklyGoal">创建</button>
+          </div>
+          <p class="settings-inline-note">任务详情页、快速捕获和 Today 详情里都可以把任务绑定到某个周目标。</p>
+        </article>
 
-          <article class="settings-panel planning-panel">
-            <div class="settings-panel-head">
-              <div>
-                <p class="settings-panel-label">目标池</p>
-                <h2>本周目标</h2>
+        <div class="planning-goal-list">
+          <article
+            v-for="goal in weeklyGoals"
+            :key="goal.id"
+            class="settings-panel planning-panel planning-goal-card"
+            :class="{ active: String(goal.id) === String(selectedWeeklyGoalId) }"
+            @click="selectedWeeklyGoalId = String(goal.id)"
+          >
+            <div class="planning-goal-card-head">
+              <div class="planning-goal-title-row">
+                <span class="planning-goal-card-icon">
+                  <AppIcon name="goal-color" :size="22" :stroke-width="1.7" />
+                </span>
+                <div class="planning-goal-title-block">
+                  <h3>{{ goal.title }}</h3>
+                  <p v-if="goal.description">{{ goal.description }}</p>
+                </div>
+              </div>
+              <div class="planning-goal-card-actions-row">
+                <div class="planning-goal-meta">
+                  <span class="quick-capture-summary-chip">{{ getGoalStatusLabel(goal.status) }}</span>
+                  <span class="quick-capture-summary-chip">{{ goal.completed_task_count || 0 }} / {{ goal.task_count || 0 }}</span>
+                </div>
+                <div class="planning-goal-menu-wrap">
+                  <button
+                    type="button"
+                    class="planning-goal-menu-trigger"
+                    :class="{ active: openGoalMenuId === String(goal.id) }"
+                    aria-label="周目标操作"
+                    @click.stop="toggleGoalMenu(goal.id)"
+                  >
+                    ⋯
+                  </button>
+                  <div v-if="openGoalMenuId === String(goal.id)" class="planning-goal-menu">
+                    <button type="button" @click.stop="openGoalEdit(goal)">修改目标</button>
+                    <button type="button" class="danger" @click.stop="openDeleteGoalConfirm(goal)">删除目标</button>
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="planning-proposal-list">
+
+            <div class="planning-goal-stats">
+              <span class="planning-goal-stat">
+                <strong>{{ goal.task_count || 0 }}</strong>
+                <em>关联任务</em>
+              </span>
+              <span class="planning-goal-stat">
+                <strong>{{ goal.completed_task_count || 0 }}</strong>
+                <em>已完成</em>
+              </span>
+              <span class="planning-goal-stat">
+                <strong>{{ formatPercent(goal.completion_rate) }}</strong>
+                <em>完成率</em>
+              </span>
+              <span class="planning-goal-stat">
+                <strong>{{ weeklyGoalWindow.week_start_date || goal.week_start_date }}</strong>
+                <em>周起始</em>
+              </span>
+            </div>
+
+            <div v-if="(goal.tasks || []).length" class="planning-goal-task-list">
               <button
-                v-for="goal in weeklyGoals"
-                :key="goal.id"
+                v-for="task in goal.tasks"
+                :key="`goal-task-${goal.id}-${task.id}`"
                 type="button"
-                class="planning-proposal-card"
-                :class="{ active: String(goal.id) === String(selectedWeeklyGoalId) }"
-                @click="selectedWeeklyGoalId = String(goal.id)"
+                class="planning-goal-task-card"
+                @click.stop="openGoalTaskPreview(task)"
               >
-                <strong>{{ goal.title }}</strong>
-                <span>{{ goal.task_count || 0 }} 个任务 · {{ goal.completed_task_count || 0 }} 个完成</span>
-                <small>{{ goal.status === 'completed' ? '已完成' : goal.status === 'archived' ? '已归档' : '进行中' }}</small>
+                <div class="planning-goal-task-card-main">
+                  <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
+                  <p>{{ task.description || '未填写描述' }}</p>
+                </div>
+                <div class="planning-goal-task-card-meta">
+                  <span v-if="task.list_name" class="meta-badge list-meta-badge">{{ task.list_name }}</span>
+                  <span class="meta-badge">
+                    {{ getPlanningPriorityMeta(task.priority).icon }} {{ getPlanningPriorityMeta(task.priority).label }}
+                  </span>
+                  <span class="meta-badge" :class="`meta-status-${getPlanningTaskStatusMeta(task.status).tone}`">
+                    {{ getPlanningTaskStatusMeta(task.status).icon }} {{ getPlanningTaskStatusMeta(task.status).label }}
+                  </span>
+                  <span v-if="task.recurrence_rule" class="meta-badge">🔁 {{ task.recurrence_rule }}</span>
+                  <span v-if="formatWallClockRange(task.start_at, task.due_date)" class="meta-badge">🕒 {{ formatWallClockRange(task.start_at, task.due_date) }}</span>
+                  <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}</span>
+                  <span v-if="(task.tags || []).length" class="meta-badge"># {{ task.tags.join(' / ') }}</span>
+                </div>
               </button>
-              <p v-if="!weeklyGoals.length" class="settings-inline-note">当前周还没有目标，先在左上角创建一个。</p>
             </div>
+            <p v-else class="settings-inline-note">暂无关联任务</p>
           </article>
-        </aside>
-
-        <section class="planning-main">
-          <article class="settings-panel planning-panel planning-preview-panel">
-            <div class="planning-preview-head">
-              <div>
-                <p class="settings-panel-label">目标详情</p>
-                <h2>{{ selectedWeeklyGoal?.title || '创建第一个周目标' }}</h2>
-                <p class="planning-summary-note">
-                  {{ selectedWeeklyGoal ? '这里维护目标内容与状态，任务绑定仍建议在任务详情中完成。' : '先输入标题，点击“新建周目标”即可开始。' }}
-                </p>
-              </div>
-            </div>
-
-            <div class="detail-section-body">
-              <div class="detail-block">
-                <span class="detail-label">目标标题</span>
-                <input v-model="weeklyGoalForm.title" type="text" placeholder="例如：完成周目标层一期并可演示" />
-              </div>
-
-              <div class="detail-block">
-                <span class="detail-label">目标说明</span>
-                <textarea v-model="weeklyGoalForm.description" rows="4" placeholder="说明这周为什么重要、成功标准是什么"></textarea>
-              </div>
-
-              <div class="detail-block">
-                <span class="detail-label">目标状态</span>
-                <select v-model="weeklyGoalForm.status">
-                  <option value="active">进行中</option>
-                  <option value="completed">已完成</option>
-                  <option value="archived">已归档</option>
-                </select>
-              </div>
-
-              <div class="planning-response-actions">
-                <button
-                  v-if="selectedWeeklyGoal"
-                  type="button"
-                  class="ghost-button compact"
-                  :disabled="actionLoading"
-                  @click="deleteWeeklyGoal"
-                >删除目标</button>
-                <button
-                  v-if="selectedWeeklyGoal"
-                  type="button"
-                  class="primary-button compact"
-                  :disabled="actionLoading"
-                  @click="updateWeeklyGoal"
-                >保存修改</button>
-                <button
-                  v-else
-                  type="button"
-                  class="primary-button compact"
-                  :disabled="actionLoading"
-                  @click="createWeeklyGoal"
-                >创建目标</button>
-              </div>
-            </div>
-
-            <div v-if="selectedWeeklyGoal" class="planning-summary-preview-card">
-              <div class="planning-quality-grid">
-                <article class="planning-quality-card">
-                  <span class="planning-quality-label">目标状态</span>
-                  <strong class="planning-quality-value">{{ selectedWeeklyGoal.status === 'completed' ? '已完成' : selectedWeeklyGoal.status === 'archived' ? '已归档' : '进行中' }}</strong>
-                  <small class="planning-quality-hint">可手动切换状态</small>
-                </article>
-                <article class="planning-quality-card">
-                  <span class="planning-quality-label">关联任务</span>
-                  <strong class="planning-quality-value">{{ selectedWeeklyGoal.task_count || 0 }}</strong>
-                  <small class="planning-quality-hint">任务详情中可直接绑定</small>
-                </article>
-                <article class="planning-quality-card">
-                  <span class="planning-quality-label">完成进度</span>
-                  <strong class="planning-quality-value">{{ formatPercent(selectedWeeklyGoal.completion_rate) }}</strong>
-                  <small class="planning-quality-hint">{{ selectedWeeklyGoal.completed_task_count || 0 }} / {{ selectedWeeklyGoal.task_count || 0 }}</small>
-                </article>
-              </div>
-
-              <div class="planning-proposal-list">
-                <article v-for="task in (selectedWeeklyGoal.tasks || [])" :key="task.id" class="planning-proposal-card">
-                  <strong>{{ task.title }}</strong>
-                  <span>{{ task.status === 'completed' ? '已完成' : '待推进' }}</span>
-                  <small v-if="task.list_name">{{ task.list_name }}</small>
-                </article>
-                <p v-if="!(selectedWeeklyGoal.tasks || []).length" class="planning-empty-state">这个目标下还没有任务，去任务详情里绑定即可。</p>
-              </div>
-            </div>
-          </article>
-        </section>
+          <p v-if="!weeklyGoals.length" class="planning-empty-state">当前周还没有目标，先在上方输入一条即可。</p>
+        </div>
       </section>
 
       <section v-else class="planning-layout planning-layout-weekly">
@@ -1429,6 +1585,187 @@ onBeforeUnmount(() => {
           <div class="planning-response-actions">
             <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="rejectModalOpen = false">取消</button>
             <button type="button" class="primary-button compact" :disabled="actionLoading || selectedProposal?.status !== 'pending'" @click="submitRejectProposal">提交反馈并拒绝</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="goalEditModalOpen && selectedWeeklyGoal" class="modal-mask" @click.self="closeGoalEditModal">
+        <div class="modal-panel planning-goal-action-modal">
+          <div class="modal-head">
+            <div>
+              <p class="settings-panel-label">周目标操作</p>
+              <h2>修改目标</h2>
+            </div>
+            <button type="button" class="ghost-button compact" @click="closeGoalEditModal">关闭</button>
+          </div>
+          <div class="planning-goal-modal-body">
+            <label class="field-block full">
+              <span>目标标题</span>
+              <input v-model="weeklyGoalForm.title" type="text" placeholder="例如：完成周目标层一期并演示" />
+            </label>
+            <label class="field-block full">
+              <span>补充说明</span>
+              <textarea v-model="weeklyGoalForm.description" rows="3" placeholder="补充这周为什么做、做到什么程度算完成"></textarea>
+            </label>
+            <label class="field-block full">
+              <span>目标状态</span>
+              <select v-model="weeklyGoalForm.status" class="planning-goal-status-select">
+                <option value="active">进行中</option>
+                <option value="completed">已完成</option>
+                <option value="archived">已归档</option>
+              </select>
+            </label>
+          </div>
+          <div class="planning-response-actions">
+            <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="closeGoalEditModal">取消</button>
+            <button type="button" class="primary-button compact" :disabled="actionLoading" @click="updateWeeklyGoal">保存修改</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="deleteGoalConfirmOpen && selectedWeeklyGoal" class="modal-mask" @click.self="closeDeleteGoalConfirm">
+        <div class="modal-panel planning-goal-confirm-modal">
+          <div class="modal-head">
+            <div>
+              <p class="settings-panel-label">周目标操作</p>
+              <h2>确认删除</h2>
+            </div>
+            <button type="button" class="ghost-button compact" @click="closeDeleteGoalConfirm">关闭</button>
+          </div>
+          <div class="planning-goal-confirm-body">
+            <span class="planning-goal-confirm-icon">
+              <AppIcon name="goal-color" :size="26" :stroke-width="1.7" />
+            </span>
+            <div>
+              <strong>{{ selectedWeeklyGoal.title }}</strong>
+              <p>删除后，这个目标会从当前周移除，已关联任务将失去目标归属。</p>
+            </div>
+          </div>
+          <div class="planning-response-actions">
+            <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="closeDeleteGoalConfirm">取消</button>
+            <button type="button" class="danger-button compact" :disabled="actionLoading" @click="deleteWeeklyGoal">确认删除</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="previewGoalTask" class="modal-mask" @click.self="closeGoalTaskPreview">
+        <div class="modal-panel quick-capture-modal planning-task-preview-modal">
+          <div class="modal-head">
+            <div>
+              <p class="settings-panel-label">目标关联任务</p>
+              <h2>查看 {{ getTaskIdLabel(previewGoalTask) }} 任务</h2>
+            </div>
+            <button type="button" class="ghost-button compact" @click="closeGoalTaskPreview">关闭</button>
+          </div>
+
+          <div class="modal-grid single-column-grid quick-capture-grid today-preview-shell">
+            <section class="quick-capture-panel today-preview-card">
+              <div class="quick-capture-core-grid today-preview-grid">
+                <label class="field-block full">
+                  <span>标题</span>
+                  <input v-model="previewGoalTaskForm.title" type="text" placeholder="任务标题" />
+                </label>
+                <div class="field-block full today-preview-tool-block">
+                  <div class="composer-tools quick-capture-tools today-preview-tools" role="tablist" aria-label="任务元数据编辑">
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'list' || previewGoalTaskForm.list_id }" @click="toggleGoalTaskPreviewPanel('list')"><span>☰</span> 清单</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'priority' || previewGoalTaskForm.priority }" @click="toggleGoalTaskPreviewPanel('priority')"><span>⚑</span> 优先级</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'schedule' || previewGoalTaskForm.start_at || previewGoalTaskForm.due_date }" @click="toggleGoalTaskPreviewPanel('schedule')"><span>📅</span> 时间</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'duration' || previewGoalTaskForm.estimated_duration_minutes }" @click="toggleGoalTaskPreviewPanel('duration')"><span>⏳</span> 时长</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'goal' || previewGoalTaskForm.weekly_goal_id }" @click="toggleGoalTaskPreviewPanel('goal')"><span>◎</span> 周目标</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'status' || previewGoalTaskForm.status }" @click="toggleGoalTaskPreviewPanel('status')"><span>◔</span> 状态</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'tags' || previewGoalTaskForm.tags_text }" @click="toggleGoalTaskPreviewPanel('tags')"><span>#</span> 标签</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'notes' || previewGoalTaskForm.description }" @click="toggleGoalTaskPreviewPanel('notes')"><span>📝</span> 备注</button>
+                  </div>
+                </div>
+              </div>
+              <div class="quick-capture-summary planning-task-preview-summary">
+                <span v-if="previewGoalTask.list_name" class="quick-capture-summary-chip">清单 {{ previewGoalTask.list_name }}</span>
+                <span class="quick-capture-summary-chip">{{ getPlanningPriorityMeta(previewGoalTaskForm.priority).icon }} {{ getPlanningPriorityMeta(previewGoalTaskForm.priority).label }}优先级</span>
+                <span class="quick-capture-summary-chip">{{ getPlanningTaskStatusMeta(previewGoalTaskForm.status).icon }} {{ getPlanningTaskStatusMeta(previewGoalTaskForm.status).label }}</span>
+                <span v-if="previewGoalTaskForm.weekly_goal_id" class="quick-capture-summary-chip">已关联周目标</span>
+              </div>
+            </section>
+
+            <section v-if="goalTaskPreviewOpenPanel" class="quick-capture-panel today-preview-card">
+              <template v-if="goalTaskPreviewOpenPanel === 'list'">
+                <label class="field-block full">
+                  <span>清单</span>
+                  <select v-model="previewGoalTaskForm.list_id">
+                    <option disabled value="">请选择清单</option>
+                    <option v-for="list in lists" :key="`goal-preview-list-${list.id}`" :value="String(list.id)">{{ list.name }}</option>
+                  </select>
+                </label>
+              </template>
+              <template v-else-if="goalTaskPreviewOpenPanel === 'priority'">
+                <label class="field-block full">
+                  <span>优先级</span>
+                  <select v-model="previewGoalTaskForm.priority" class="priority-select" :class="getPrioritySelectClass(previewGoalTaskForm.priority)">
+                    <option value="high">high</option>
+                    <option value="medium">medium</option>
+                    <option value="low">low</option>
+                  </select>
+                </label>
+              </template>
+              <template v-else-if="goalTaskPreviewOpenPanel === 'schedule'">
+                <div class="schedule-row">
+                  <label class="mini-field schedule-mini-field"><span>开始</span><input v-model="previewGoalTaskForm.start_at" type="datetime-local" /></label>
+                  <label class="mini-field schedule-mini-field"><span>截止</span><input v-model="previewGoalTaskForm.due_date" type="datetime-local" /></label>
+                </div>
+              </template>
+              <template v-else-if="goalTaskPreviewOpenPanel === 'duration'">
+                <div class="schedule-row">
+                  <label class="mini-field schedule-mini-field"><span>预计时长</span><input v-model="previewGoalTaskForm.estimated_duration_minutes" type="number" min="5" step="5" placeholder="分钟" /></label>
+                </div>
+              </template>
+              <template v-else-if="goalTaskPreviewOpenPanel === 'goal'">
+                <label class="field-block full">
+                  <span>周目标</span>
+                  <select v-model="previewGoalTaskForm.weekly_goal_id">
+                    <option value="">暂不关联</option>
+                    <option v-for="goal in weeklyGoals" :key="`goal-preview-goal-${goal.id}`" :value="String(goal.id)">{{ goal.title }}</option>
+                  </select>
+                </label>
+              </template>
+              <template v-else-if="goalTaskPreviewOpenPanel === 'status'">
+                <label class="field-block full">
+                  <span>状态</span>
+                  <select v-model="previewGoalTaskForm.status">
+                    <option value="pending">待处理</option>
+                    <option value="not_started">未开始</option>
+                    <option value="in_progress">进行中</option>
+                    <option value="overdue">已逾期</option>
+                    <option value="completed">已完成</option>
+                  </select>
+                </label>
+              </template>
+              <template v-else-if="goalTaskPreviewOpenPanel === 'tags'">
+                <label class="field-block full">
+                  <span>标签</span>
+                  <input v-model="previewGoalTaskForm.tags_text" type="text" placeholder="#work #meeting 或 work, meeting" />
+                </label>
+              </template>
+              <template v-else-if="goalTaskPreviewOpenPanel === 'notes'">
+                <label class="field-block full">
+                  <span>备注</span>
+                  <textarea v-model="previewGoalTaskForm.description" rows="3" placeholder="补充说明，可选"></textarea>
+                </label>
+              </template>
+            </section>
+
+            <section class="today-preview-footer">
+              <div class="today-preview-footer-meta planning-task-preview-footer-meta">
+                <span class="quick-capture-summary-chip">创建 {{ formatDateOnly(previewGoalTask.created_at) }}</span>
+                <span class="quick-capture-summary-chip">更新 {{ formatDateOnly(previewGoalTask.updated_at) }}</span>
+                <span class="quick-capture-summary-chip">{{ previewGoalTask.notify_enabled ? `提醒 ${previewGoalTask.notify_offset_minutes || 0} 分钟前` : '未开启提醒' }}</span>
+              </div>
+              <div class="today-preview-footer-groups">
+                <div class="today-preview-footer-actions today-preview-footer-actions-left"></div>
+                <div class="today-preview-footer-actions today-preview-footer-actions-right">
+                  <button type="button" class="ghost-button compact" @click="closeGoalTaskPreview">取消</button>
+                  <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="saveGoalTaskPreview">保存修改</button>
+                </div>
+              </div>
+            </section>
           </div>
         </div>
       </div>

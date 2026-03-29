@@ -1,7 +1,7 @@
 # P1-02 周目标层
 
 优先级：P1
-状态：未完成
+状态：已完成
 关联 Issue：[#74](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/74)
 任务类型：竞争力特性
 

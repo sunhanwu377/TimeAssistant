@@ -116,6 +116,7 @@ button {
 .topbar-button,
 .primary-button,
 .ghost-button,
+.danger-button,
 .rail-icon,
 .shortcut-item,
 .smart-item,
@@ -127,6 +128,7 @@ button {
 .topbar-button:hover,
 .primary-button:hover,
 .ghost-button:hover,
+.danger-button:hover,
 .rail-icon:hover,
 .smart-item:hover,
 .list-item:hover {
@@ -203,7 +205,8 @@ select:focus {
 }
 
 .primary-button,
-.ghost-button {
+.ghost-button,
+.danger-button {
   border-radius: 12px;
 }
 
@@ -218,6 +221,13 @@ select:focus {
   padding: 9px 12px;
   background: #eef2fb;
   color: #1f2937;
+}
+
+.danger-button {
+  padding: 10px 16px;
+  background: linear-gradient(180deg, #ef6b5a 0%, #da4a3b 100%);
+  color: #fff;
+  font-weight: 600;
 }
 
 .auth-submit {
@@ -4043,6 +4053,404 @@ select:focus {
   align-content: start;
 }
 
+.planning-goals-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.planning-goal-composer {
+  display: grid;
+  gap: 10px;
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at top left, rgba(255, 197, 97, 0.2), transparent 28%),
+    radial-gradient(circle at right top, rgba(75, 107, 251, 0.1), transparent 24%),
+    linear-gradient(180deg, #fffef9 0%, #fff8ea 100%);
+  border: 1px solid rgba(237, 213, 160, 0.96);
+  box-shadow: 0 20px 44px rgba(180, 135, 49, 0.1);
+}
+
+.planning-goal-composer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.planning-goal-composer-title,
+.planning-goal-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.planning-goal-icon-shell,
+.planning-goal-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(248, 251, 255, 0.86) 100%);
+  border: 1px solid rgba(201, 212, 236, 0.9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.planning-goal-card-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+
+.planning-goal-composer-head h2 {
+  margin: 6px 0 0;
+  font-size: 20px;
+}
+
+.planning-goal-composer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.planning-goal-composer-row input,
+.planning-goal-composer-row select {
+  min-width: 0;
+}
+
+.planning-goal-status-select {
+  min-width: 0;
+}
+
+.planning-goal-create-button {
+  min-width: 86px;
+}
+
+.planning-goal-list {
+  display: grid;
+  gap: 14px;
+}
+
+.planning-goal-card {
+  display: grid;
+  gap: 16px;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at top right, rgba(75, 107, 251, 0.06), transparent 20%),
+    linear-gradient(180deg, #ffffff 0%, #fbfcff 100%);
+  border: 1px solid rgba(214, 222, 235, 0.9);
+  box-shadow: 0 10px 24px rgba(36, 54, 96, 0.05);
+}
+
+.planning-goal-card.active {
+  border-color: rgba(75, 107, 251, 0.24);
+  box-shadow: 0 18px 36px rgba(75, 107, 251, 0.12);
+}
+
+.planning-goal-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.planning-goal-card-actions-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.planning-goal-title-block {
+  min-width: 0;
+}
+
+.planning-goal-title-block h3 {
+  margin: 0;
+  color: #173057;
+  font-size: 17px;
+}
+
+.planning-goal-title-block p {
+  margin: 6px 0 0;
+  color: #556074;
+  line-height: 1.55;
+}
+
+.planning-goal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.planning-goal-menu-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.planning-goal-menu-trigger {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(214, 222, 235, 0.96);
+  border-radius: 12px;
+  background: rgba(246, 249, 255, 0.96);
+  color: #597197;
+  font-size: 20px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+.planning-goal-menu-trigger.active,
+.planning-goal-menu-trigger:hover {
+  border-color: rgba(75, 107, 251, 0.24);
+  background: rgba(238, 243, 255, 0.98);
+  color: #3158d7;
+}
+
+.planning-goal-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 138px;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid rgba(214, 222, 235, 0.96);
+  box-shadow: 0 18px 34px rgba(25, 42, 81, 0.14);
+  display: grid;
+  gap: 4px;
+  z-index: 20;
+}
+
+.planning-goal-menu button {
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding: 10px 12px;
+  text-align: left;
+  color: #24364f;
+}
+
+.planning-goal-menu button:hover {
+  background: #f3f6fd;
+}
+
+.planning-goal-menu button.danger {
+  color: #c23d32;
+}
+
+.planning-goal-menu button.danger:hover {
+  background: #fff1ef;
+}
+
+.planning-goal-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.planning-goal-stat {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fcfdff 0%, #f5f8ff 100%);
+  border: 1px solid rgba(214, 222, 235, 0.85);
+}
+
+.planning-goal-stat strong {
+  font-size: 16px;
+  color: #1f3c6b;
+}
+
+.planning-goal-stat em {
+  font-size: 11px;
+  font-style: normal;
+  color: #65748b;
+}
+
+.planning-goal-task-list {
+  display: grid;
+  gap: 8px;
+}
+
+.planning-goal-task-card {
+  width: 100%;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(214, 222, 235, 0.85);
+  background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+  text-align: left;
+  color: #415068;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.planning-goal-task-card:hover {
+  border-color: rgba(75, 107, 251, 0.24);
+  box-shadow: 0 12px 24px rgba(75, 107, 251, 0.1);
+  transform: translateY(-1px);
+}
+
+.planning-goal-task-card-main {
+  min-width: 0;
+}
+
+.planning-goal-task-card-main strong {
+  display: block;
+  font-size: 14px;
+  color: #173057;
+}
+
+.planning-goal-task-card-main p {
+  margin: 6px 0 0;
+  color: #5e6b80;
+  line-height: 1.5;
+}
+
+.planning-goal-task-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.planning-goal-task-card-meta .meta-badge {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #f2f5fb;
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+.planning-goal-task-card-meta .meta-status-pending,
+.planning-goal-task-card-meta .meta-status-not-started,
+.planning-goal-task-card-meta .meta-status-in-progress,
+.planning-goal-task-card-meta .meta-status-overdue,
+.planning-goal-task-card-meta .meta-status-completed {
+  border: 1px solid transparent;
+  color: #ffffff;
+}
+
+.planning-goal-task-card-meta .meta-status-pending {
+  background: #64748b;
+  border-color: #64748b;
+}
+
+.planning-goal-task-card-meta .meta-status-not-started {
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
+.planning-goal-task-card-meta .meta-status-in-progress {
+  background: #059669;
+  border-color: #059669;
+}
+
+.planning-goal-task-card-meta .meta-status-overdue {
+  background: #dc2626;
+  border-color: #dc2626;
+}
+
+.planning-goal-task-card-meta .meta-status-completed {
+  background: #6b7280;
+  border-color: #6b7280;
+}
+
+.planning-task-preview-modal {
+  max-width: 760px;
+}
+
+.planning-task-preview-summary {
+  margin-bottom: 12px;
+}
+
+.planning-task-preview-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.planning-task-preview-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.planning-task-preview-meta-card {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffffff 0%, #f4f8ff 100%);
+  border: 1px solid rgba(214, 222, 235, 0.9);
+}
+
+.planning-task-preview-meta-card span {
+  font-size: 12px;
+  color: #68778d;
+}
+
+.planning-task-preview-meta-card strong {
+  font-size: 14px;
+  color: #21324b;
+}
+
+.planning-task-preview-footer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.planning-goal-action-modal,
+.planning-goal-confirm-modal {
+  width: min(100%, 520px);
+}
+
+.planning-goal-modal-body {
+  display: grid;
+  gap: 12px;
+}
+
+.planning-goal-confirm-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fff9f7 0%, #fff2ef 100%);
+  border: 1px solid rgba(239, 196, 187, 0.95);
+}
+
+.planning-goal-confirm-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(239, 196, 187, 0.95);
+  flex: 0 0 auto;
+}
+
+.planning-goal-confirm-body strong {
+  display: block;
+  color: #1f3150;
+}
+
+.planning-goal-confirm-body p {
+  margin: 6px 0 0;
+  color: #6a5860;
+  line-height: 1.55;
+}
+
 .planning-panel {
   border-radius: 22px;
   background:
@@ -4669,6 +5077,25 @@ select:focus {
   .planning-preview-head,
   .planning-hero {
     flex-direction: column;
+  }
+
+  .planning-goal-composer-head,
+  .planning-goal-card-head {
+    flex-direction: column;
+  }
+
+  .planning-goal-composer-row {
+    grid-template-columns: 1fr;
+  }
+
+  .planning-goal-card-actions-row {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .planning-goal-stats,
+  .planning-task-preview-meta-grid {
+    grid-template-columns: 1fr;
   }
 
   .planning-hero-meta {

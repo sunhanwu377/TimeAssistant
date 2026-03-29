@@ -90,6 +90,22 @@ const props = defineProps({
       <path d="M8 15.5H12.5" :stroke-width="strokeWidth" stroke="url(#today-color-stroke)" stroke-linecap="round" />
       <path d="M15.3 15.1L16.7 16.5L18.7 13.9" :stroke-width="strokeWidth" stroke="#b45309" stroke-linecap="round" stroke-linejoin="round" />
     </template>
+    <template v-else-if="name === 'goal-color'">
+      <defs>
+        <linearGradient id="goal-color-bg" x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#fff2d7" />
+          <stop offset="1" stop-color="#ffd89a" />
+        </linearGradient>
+        <linearGradient id="goal-color-stroke" x1="7" y1="7" x2="17" y2="17" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#df6b1b" />
+          <stop offset="1" stop-color="#b64512" />
+        </linearGradient>
+      </defs>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="5" fill="url(#goal-color-bg)" />
+      <path d="M7.8 16.2L10.6 13.4" :stroke-width="strokeWidth" stroke="#ffffff" stroke-linecap="round" />
+      <path d="M10.8 10.1L16.5 7.8L14.2 13.5L12.8 12.1L10 14.9" :stroke-width="strokeWidth" stroke="url(#goal-color-stroke)" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="9" cy="16" r="1.4" fill="#ffffff" />
+    </template>
     <template v-if="name === 'check'">
       <path d="M5 12.5L9.2 16.5L19 6.5" :stroke-width="strokeWidth" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" />
     </template>

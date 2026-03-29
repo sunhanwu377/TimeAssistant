@@ -193,6 +193,7 @@ const taskForm = reactive({
   description: '',
   priority: 'medium',
   estimated_duration_minutes: '',
+  weekly_goal_id: '',
   tags: [],
   start_at: '',
   due_date: '',
@@ -212,6 +213,7 @@ const quickCaptureForm = reactive({
   description: '',
   priority: 'medium',
   estimated_duration_minutes: '',
+  weekly_goal_id: '',
   tags_text: '',
   start_at: '',
   due_date: '',
@@ -355,6 +357,7 @@ function resetQuickCaptureForm() {
   quickCaptureForm.description = ''
   quickCaptureForm.priority = 'medium'
   quickCaptureForm.estimated_duration_minutes = ''
+  quickCaptureForm.weekly_goal_id = ''
   quickCaptureForm.tags_text = ''
   quickCaptureForm.start_at = ''
   quickCaptureForm.due_date = ''
@@ -423,6 +426,7 @@ function resetInlineTaskForm() {
   taskForm.description = ''
   taskForm.priority = 'medium'
   taskForm.estimated_duration_minutes = ''
+  taskForm.weekly_goal_id = ''
   taskForm.tags = []
   taskForm.start_at = ''
   taskForm.due_date = ''
@@ -451,6 +455,12 @@ const quickCaptureMetaSummary = computed(() => {
   }
   if (quickCaptureForm.estimated_duration_minutes) {
     summary.push(`时长 ${quickCaptureForm.estimated_duration_minutes} 分钟`)
+  }
+  if (quickCaptureForm.weekly_goal_id) {
+    const goal = currentWeeklyGoals.value.find((item) => String(item.id) === String(quickCaptureForm.weekly_goal_id))
+    if (goal?.title) {
+      summary.push(`周目标 ${goal.title}`)
+    }
   }
   if (quickCaptureForm.notify_enabled) {
     summary.push(`提醒 ${quickCaptureForm.notify_offset_minutes} 分钟前`)
@@ -1107,6 +1117,7 @@ async function createTask() {
       description: taskForm.description,
       priority: taskForm.priority,
       estimated_duration_minutes: taskForm.estimated_duration_minutes || null,
+      weekly_goal_id: taskForm.weekly_goal_id ? Number(taskForm.weekly_goal_id) : null,
       tags: taskForm.tags,
       start_at: taskForm.start_at || null,
       due_date: taskForm.due_date || null,
@@ -1133,6 +1144,7 @@ async function createTask() {
           description: payload.description,
           priority: payload.priority,
           estimated_duration_minutes: payload.estimated_duration_minutes,
+          weekly_goal_id: payload.weekly_goal_id,
           start_at: payload.start_at,
           due_date: payload.due_date,
           tags: payload.tags,
@@ -1221,6 +1233,7 @@ function buildQuickCaptureCreatePayload() {
     description: quickCaptureForm.description || null,
     priority: quickCaptureForm.priority || 'medium',
     estimated_duration_minutes: quickCaptureForm.estimated_duration_minutes || null,
+    weekly_goal_id: quickCaptureForm.weekly_goal_id ? Number(quickCaptureForm.weekly_goal_id) : null,
     start_at: quickCaptureForm.start_at || null,
     due_date: quickCaptureForm.due_date || null,
     list_id: Number(targetListId),
@@ -1858,6 +1871,7 @@ watch(
     :user="auth.user"
     :token="auth.token"
     :lists="lists"
+    :weekly-goals="currentWeeklyGoals"
     :all-tasks="allTasks"
     @navigate-home="ui.page = 'tasks'"
     @open-planning="(proposalId) => { ui.page = 'planning'; ui.planningView = 'plans'; ui.planningProposalId = proposalId || ''; ui.weeklyReportId = '' }"
@@ -2006,6 +2020,14 @@ watch(
                 <button
                   type="button"
                   class="tool-chip"
+                  :class="{ active: quickCaptureOpenPanel === 'goal' || quickCaptureForm.weekly_goal_id }"
+                  @click="toggleQuickCapturePanel('goal')"
+                >
+                  <span>◎</span> 周目标
+                </button>
+                <button
+                  type="button"
+                  class="tool-chip"
                   :class="{ active: quickCaptureOpenPanel === 'reminder' || quickCaptureForm.notify_enabled }"
                   @click="toggleQuickCapturePanel('reminder')"
                 >
@@ -2077,6 +2099,18 @@ watch(
                   <input v-model="quickCaptureForm.estimated_duration_minutes" type="number" min="1" step="5" placeholder="分钟" />
                 </label>
               </div>
+            </template>
+
+            <template v-else-if="quickCaptureOpenPanel === 'goal'">
+              <label class="field-block full">
+                <span>周目标</span>
+                <select v-model="quickCaptureForm.weekly_goal_id">
+                  <option value="">暂不关联</option>
+                  <option v-for="goal in currentWeeklyGoals" :key="`quick-goal-${goal.id}`" :value="String(goal.id)">
+                    {{ goal.title }}
+                  </option>
+                </select>
+              </label>
             </template>
 
             <template v-else-if="quickCaptureOpenPanel === 'reminder'">

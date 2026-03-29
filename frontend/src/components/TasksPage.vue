@@ -265,6 +265,7 @@ const advancedForm = reactive({
   description: '',
   priority: 'medium',
   estimated_duration_minutes: '',
+  weekly_goal_id: '',
   start_at: '',
   due_date: '',
   reminder_at: '',
@@ -837,6 +838,7 @@ function resetAdvancedForm() {
   advancedForm.description = ''
   advancedForm.priority = 'medium'
   advancedForm.estimated_duration_minutes = ''
+  advancedForm.weekly_goal_id = ''
   advancedForm.start_at = ''
   advancedForm.due_date = ''
   advancedForm.reminder_at = ''
@@ -856,6 +858,7 @@ function openAdvancedModal() {
   advancedForm.description = props.taskForm.description || ''
   advancedForm.priority = props.taskForm.priority || 'medium'
   advancedForm.estimated_duration_minutes = props.taskForm.estimated_duration_minutes || ''
+  advancedForm.weekly_goal_id = props.taskForm.weekly_goal_id || ''
   advancedForm.start_at = props.taskForm.start_at || ''
   advancedForm.due_date = props.taskForm.due_date || ''
   advancedForm.reminder_at = props.taskForm.reminder_at || ''
@@ -951,6 +954,7 @@ function submitAdvancedTask() {
     description: advancedForm.description || null,
     priority: advancedForm.priority,
     estimated_duration_minutes: advancedForm.estimated_duration_minutes || null,
+    weekly_goal_id: advancedForm.weekly_goal_id ? Number(advancedForm.weekly_goal_id) : null,
     start_at: advancedForm.start_at || null,
     due_date: advancedForm.due_date || null,
     reminder_at: advancedForm.reminder_at || null,
@@ -3344,6 +3348,14 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="tool-chip"
+            :class="{ active: openQuickPanel === 'goal' || taskForm.weekly_goal_id }"
+            @click="toggleQuickPanel('goal')"
+          >
+            <span>◎</span> 周目标
+          </button>
+          <button
+            type="button"
+            class="tool-chip"
             :class="{ active: openQuickPanel === 'repeat' || taskForm.recurrence_rule }"
             @click="toggleQuickPanel('repeat')"
           >
@@ -3397,6 +3409,20 @@ onBeforeUnmount(() => {
               <label class="mini-field schedule-mini-field">
                 <span>预计时长</span>
                 <input v-model="taskForm.estimated_duration_minutes" type="number" min="1" step="5" placeholder="分钟" />
+              </label>
+            </div>
+          </template>
+
+          <template v-else-if="openQuickPanel === 'goal'">
+            <div class="schedule-row">
+              <label class="mini-field schedule-mini-field">
+                <span>周目标</span>
+                <select v-model="taskForm.weekly_goal_id">
+                  <option value="">暂不关联</option>
+                  <option v-for="goal in weeklyGoals" :key="`inline-goal-${goal.id}`" :value="String(goal.id)">
+                    {{ goal.title }}
+                  </option>
+                </select>
               </label>
             </div>
           </template>
@@ -4521,6 +4547,15 @@ onBeforeUnmount(() => {
           <label class="field-block full">
             <span>标签</span>
             <input v-model="advancedForm.tags_text" type="text" placeholder="多个标签用逗号分隔" />
+          </label>
+          <label class="field-block full">
+            <span>周目标</span>
+            <select v-model="advancedForm.weekly_goal_id">
+              <option value="">暂不关联</option>
+              <option v-for="goal in weeklyGoals" :key="`advanced-goal-${goal.id}`" :value="String(goal.id)">
+                {{ goal.title }}
+              </option>
+            </select>
           </label>
 
           <div class="field-block full">
