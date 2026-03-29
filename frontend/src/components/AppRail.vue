@@ -30,6 +30,7 @@ const emit = defineEmits(['navigate-home', 'open-today', 'open-planning', 'open-
         @click="emit('navigate-home')"
       >
         <AppIcon name="home-color" :size="24" :stroke-width="1.7" />
+        <span class="rail-label">任务</span>
       </button>
       <button
         type="button"
@@ -39,6 +40,7 @@ const emit = defineEmits(['navigate-home', 'open-today', 'open-planning', 'open-
         @click="emit('open-today')"
       >
         <AppIcon name="today-color" :size="24" :stroke-width="1.7" />
+        <span class="rail-label">Today</span>
       </button>
       <button
         type="button"
@@ -48,6 +50,7 @@ const emit = defineEmits(['navigate-home', 'open-today', 'open-planning', 'open-
         @click="emit('open-planning')"
       >
         <AppIcon name="planning-color" :size="24" :stroke-width="1.6" />
+        <span class="rail-label">规划</span>
       </button>
       <button
         type="button"
@@ -57,6 +60,7 @@ const emit = defineEmits(['navigate-home', 'open-today', 'open-planning', 'open-
         @click="emit('open-settings')"
       >
         <AppIcon name="settings-color" :size="24" :stroke-width="1.55" />
+        <span class="rail-label">设置</span>
       </button>
       <button
         type="button"
@@ -65,6 +69,7 @@ const emit = defineEmits(['navigate-home', 'open-today', 'open-planning', 'open-
         @click="emit('logout')"
       >
         <AppIcon name="logout" :size="16" />
+        <span class="rail-label">退出</span>
       </button>
     </div>
   </aside>
