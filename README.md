@@ -2,7 +2,7 @@
 
 TimeAssistant 是一个面向个人任务管理的时间助手，支持任务收集、日历视图、提醒通知、外部任务源接入，以及基于 LLM 的周报和规划预案。
 
-当前版本：`1.6.16`
+当前版本：`1.6.17`
 
 ## 适合谁
 
@@ -95,6 +95,8 @@ SQLite 数据默认保存在本地 `instance/` 目录。
 
 - 开发与部署说明：[docs/development.md](docs/development.md)
 - 发布流程说明：[docs/release-process.md](docs/release-process.md)
+- MR 提交检查清单：[docs/mr-checklist.md](docs/mr-checklist.md)
+- 补丁发布流程：[docs/patch-release-process.md](docs/patch-release-process.md)
 - API 描述：[docs/openapi.yaml](docs/openapi.yaml)
 - Postman 集合：[docs/postman/TimeAssistant.postman_collection.json](docs/postman/TimeAssistant.postman_collection.json)
 - 本地 Postman 环境：[docs/postman/TimeAssistant.local.postman_environment.json](docs/postman/TimeAssistant.local.postman_environment.json)

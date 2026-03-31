@@ -10,7 +10,7 @@ TimeAssistant 使用单仓库结构：
 - 鉴权：JWT
 - 容器部署：单个 Flask 容器同时提供前端静态资源和 `/api/*`
 
-当前版本：`1.6.16`
+当前版本：`1.6.17`
 
 ## Repository Layout
 
@@ -73,7 +73,12 @@ cd frontend
 npm run build
 ```
 
-当前仓库没有独立的前端测试框架，主要依赖构建与后端 Pytest 回归。
+### Frontend Tests
+
+```bash
+cd frontend
+npm test
+```
 
 ## Docker
 
@@ -94,19 +99,24 @@ docker compose up --build -d
 
 发布流程说明见：[release-process.md](release-process.md)
 
+补充文档：
+
+- [MR Checklist](mr-checklist.md)
+- [Patch Release Process](patch-release-process.md)
+
 推荐发布命令：
 
 ```bash
-./scripts/release_version.sh 1.6.16
+./scripts/release_version.sh 1.6.17
 ```
 
 然后提交版本变更并创建 annotated tag：
 
 ```bash
-git commit -m "Release v1.6.16"
-git tag -a v1.6.16 -m "Release v1.6.16"
+git commit -m "Release v1.6.17"
+git tag -a v1.6.17 -m "Release v1.6.17"
 git push origin <branch>
-git push origin v1.6.16
+git push origin v1.6.17
 ```
 
 ## Runtime Notes

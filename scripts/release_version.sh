@@ -58,9 +58,11 @@ files = [
 
 for path in files:
     text = path.read_text(encoding="utf-8")
+    if new in text and old not in text:
+        continue
     updated = text.replace(old, new)
     if text == updated:
-        raise SystemExit(f"version string {old} not found in {path}")
+        raise SystemExit(f"neither version string {old} nor {new} found in {path}")
     path.write_text(updated, encoding="utf-8")
 PY
 
