@@ -246,6 +246,7 @@ def build_next_recurring_task(task):
         description=task.description,
         status="pending",
         priority=task.priority,
+        estimated_duration_minutes=task.estimated_duration_minutes,
         recurrence_rule=task.recurrence_rule,
         recurrence_interval=interval,
         recurrence_end_at=task.recurrence_end_at,
@@ -256,6 +257,7 @@ def build_next_recurring_task(task):
         notify_offset_minutes=task.notify_offset_minutes,
         user_id=task.user_id,
         list_id=task.list_id,
+        weekly_goal_id=task.weekly_goal_id,
     )
     next_task.set_tags(task.tags)
     next_task.set_notify_channels(task.notify_channels)
