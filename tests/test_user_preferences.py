@@ -1,5 +1,7 @@
 import json
+from datetime import timedelta
 
+from app.common.time import local_now_naive
 from app.extensions import db
 from app.models import LLMConfig, Task, User
 from app.services.llm import generate_three_day_schedule
@@ -122,14 +124,22 @@ def test_generate_three_day_schedule_includes_user_preferences(
 def test_updating_week_start_realigns_pending_weekday_recurring_task(
     client, auth_headers, default_list
 ):
+    today = local_now_naive().date()
+    days_until_friday = (4 - today.weekday()) % 7
+    if days_until_friday == 0:
+        days_until_friday = 7
+    friday = today + timedelta(days=days_until_friday)
+    sunday = friday + timedelta(days=2)
+    monday = friday + timedelta(days=3)
+
     create_response = client.post(
         "/api/tasks",
         json={
             "title": "Weekday sync",
             "list_id": default_list,
-            "start_at": "2026-03-27T09:00:00",
-            "due_date": "2026-03-27T10:00:00",
-            "reminder_at": "2026-03-27T08:30:00",
+            "start_at": "{0}T09:00:00".format(friday.isoformat()),
+            "due_date": "{0}T10:00:00".format(friday.isoformat()),
+            "reminder_at": "{0}T08:30:00".format(friday.isoformat()),
             "recurrence_rule": "weekdays",
         },
         headers=auth_headers,
@@ -142,9 +152,9 @@ def test_updating_week_start_realigns_pending_weekday_recurring_task(
     )
     assert complete_response.status_code == 200
     monday_task = complete_response.get_json()["next_task"]
-    assert monday_task["start_at"].startswith("2026-03-30T09:00:00")
-    assert monday_task["due_date"].startswith("2026-03-30T10:00:00")
-    assert monday_task["reminder_at"].startswith("2026-03-30T08:30:00")
+    assert monday_task["start_at"].startswith("{0}T09:00:00".format(monday.isoformat()))
+    assert monday_task["due_date"].startswith("{0}T10:00:00".format(monday.isoformat()))
+    assert monday_task["reminder_at"].startswith("{0}T08:30:00".format(monday.isoformat()))
 
     update_response = client.put(
         "/api/user-preferences",
@@ -176,7 +186,7 @@ def test_updating_week_start_realigns_pending_weekday_recurring_task(
     )
     assert task_response.status_code == 200
     data = task_response.get_json()
-    assert data["start_at"].startswith("2026-03-29T09:00:00")
-    assert data["due_date"].startswith("2026-03-29T10:00:00")
-    assert data["reminder_at"].startswith("2026-03-29T08:30:00")
+    assert data["start_at"].startswith("{0}T09:00:00".format(sunday.isoformat()))
+    assert data["due_date"].startswith("{0}T10:00:00".format(sunday.isoformat()))
+    assert data["reminder_at"].startswith("{0}T08:30:00".format(sunday.isoformat()))
     assert data["reschedule_count"] == 1
