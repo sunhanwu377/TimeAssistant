@@ -53,8 +53,8 @@
 | P0-14 | 发布后自动验证与失败阶段通知 | 维护性 | 未完成 | [#70](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/70) | [P0-14](./p0/p0-14-post-deploy-verification.md) |
 | P0-15 | Secret 管理与安全配置基线 | 安全性 | 未完成 | [#71](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/71) | [P0-15](./p0/p0-15-secrets-and-security-baseline.md) |
 | P0-16 | 登录与敏感接口限流、防滥用保护 | 安全性 | 未完成 | [#72](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/72) | [P0-16](./p0/p0-16-rate-limit-and-abuse-protection.md) |
-| P0-17 | 任务冲突检测算法 | 竞争力特性 | 未完成 | - | [P0-17](./p0/p0-17-task-conflict-detection.md) |
-| P0-18 | 任务紧急度-重要度矩阵 | 竞争力特性 | 未完成 | - | [P0-18](./p0/p0-18-task-urgency-importance-matrix.md) |
+| P0-17 | 任务冲突检测算法 | 竞争力特性 | 未完成 | [#128](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/128) | [P0-17](./p0/p0-17-task-conflict-detection.md) |
+| P0-18 | 任务紧急度-重要度矩阵 | 竞争力特性 | 未完成 | [#129](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/129) | [P0-18](./p0/p0-18-task-urgency-importance-matrix.md) |
 
 ## P1
 
@@ -92,4 +92,4 @@
 | P2-09 | 计划变更审计与回滚 | 竞争力特性 | 未完成 | [#95](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/95) | [P2-09](./p2/p2-09-plan-audit-and-rollback.md) |
 | P2-10 | 面向 AI 的规则引擎抽象 | 架构演进 | 未完成 | [#96](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/96) | [P2-10](./p2/p2-10-planning-rule-engine.md) |
 | P2-11 | 安全审计日志与异常行为检测 | 安全性 | 未完成 | [#97](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/97) | [P2-11](./p2/p2-11-security-audit-and-anomaly-detection.md) |
-| P2-12 | 浏览器扩展 MVP | 竞争力特性 | 未完成 | - | [P2-12](./p2/p2-12-browser-extension-mvp.md) |
+| P2-12 | 浏览器扩展 MVP | 竞争力特性 | 未完成 | [#130](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/130) | [P2-12](./p2/p2-12-browser-extension-mvp.md) |
