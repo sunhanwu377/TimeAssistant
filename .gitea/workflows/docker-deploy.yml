@@ -35,7 +35,10 @@ jobs:
       - name: Verify release tag matches app version
         run: |
           set -eu
-          RELEASE_TAG="$(git tag --points-at HEAD | head -n 1)"
+          RELEASE_TAG="${GITEA_REF_NAME:-}"
+          if [ -z "${RELEASE_TAG}" ]; then
+            RELEASE_TAG="$(git tag --points-at HEAD | head -n 1)"
+          fi
           if [ -z "${RELEASE_TAG}" ]; then
             echo "failed to resolve release tag for current commit"
             exit 1
@@ -47,6 +50,7 @@ jobs:
           fi
           if [ "${RELEASE_TAG}" != "v${APP_VERSION}" ]; then
             echo "release tag ${RELEASE_TAG} does not match app version v${APP_VERSION}"
+            echo "tag commit: $(git rev-parse --short HEAD)"
             exit 1
           fi
           echo "release tag ${RELEASE_TAG} matches app version ${APP_VERSION}"
@@ -117,7 +121,10 @@ jobs:
         run: |
           set -eu
           STATUS="${{ job.status }}"
-          RELEASE_TAG="$(git tag --points-at HEAD | head -n 1 || true)"
+          RELEASE_TAG="${GITEA_REF_NAME:-}"
+          if [ -z "${RELEASE_TAG}" ]; then
+            RELEASE_TAG="$(git tag --points-at HEAD | head -n 1 || true)"
+          fi
           RELEASE_TAG="${RELEASE_TAG:-unknown}"
           if [ "${STATUS}" = "success" ]; then
             TITLE="TimeAssistant 发布成功"

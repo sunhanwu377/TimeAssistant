@@ -19,7 +19,10 @@ jobs:
       - name: Verify release tag matches app version
         run: |
           set -eu
-          RELEASE_TAG="$(git describe --tags --exact-match)"
+          RELEASE_TAG="${GITHUB_REF_NAME:-}"
+          if [ -z "${RELEASE_TAG}" ]; then
+            RELEASE_TAG="$(git describe --tags --exact-match)"
+          fi
           APP_VERSION="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' app/core/version.py)"
           if [ -z "${APP_VERSION}" ]; then
             echo "failed to read app version from app/core/version.py"
@@ -27,6 +30,7 @@ jobs:
           fi
           if [ "${RELEASE_TAG}" != "v${APP_VERSION}" ]; then
             echo "release tag ${RELEASE_TAG} does not match app version v${APP_VERSION}"
+            echo "tag commit: $(git rev-parse --short HEAD)"
             exit 1
           fi
           echo "release tag ${RELEASE_TAG} matches app version ${APP_VERSION}"
