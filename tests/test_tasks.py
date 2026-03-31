@@ -1,10 +1,18 @@
-from app.common.time import parse_iso_datetime
+from datetime import timedelta
+
+from app.common.time import local_now_naive, parse_iso_datetime
 from app.extensions import db
 from app.models import PlanProposal, Task, TaskScheduleSuggestion
 from app.services.tasks import refresh_all_task_statuses
 
 
 def test_create_task(client, auth_headers, default_list):
+    tomorrow = local_now_naive().date() + timedelta(days=1)
+    due_date = "{0}T09:00:00".format(tomorrow.isoformat())
+    reminder_at = "{0}T20:00:00".format(
+        (tomorrow - timedelta(days=1)).isoformat()
+    )
+
     response = client.post(
         "/api/tasks",
         json={
@@ -13,8 +21,8 @@ def test_create_task(client, auth_headers, default_list):
             "list_id": default_list,
             "priority": "high",
             "estimated_duration_minutes": 90,
-            "due_date": "2026-03-30T09:00:00",
-            "reminder_at": "2026-03-29T20:00:00",
+            "due_date": due_date,
+            "reminder_at": reminder_at,
             "is_pinned": True,
             "tags": ["work", "important"],
         },
@@ -28,9 +36,11 @@ def test_create_task(client, auth_headers, default_list):
     assert data["is_pinned"] is True
     assert data["auto_complete_on_overdue"] is False
     assert data["estimated_duration_minutes"] == 90
-    assert data["start_at"].startswith("2026-03-30T07:30:00")
+    assert data["start_at"].startswith(
+        "{0}T07:30:00".format(tomorrow.isoformat())
+    )
     assert data["tags"] == ["work", "important"]
-    assert data["reminder_at"].startswith("2026-03-29T20:00:00")
+    assert data["reminder_at"].startswith(reminder_at)
     assert data["source"]["provider"] == "timeassistant"
     assert data["source"]["label"] == "TimeAssistant"
     assert data["created_via"] == "manual"
