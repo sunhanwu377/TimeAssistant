@@ -1156,7 +1156,7 @@ def test_complete_recurring_daily_task_creates_next_instance(
             "title": "Daily standup",
             "list_id": default_list,
             "start_at": "2026-03-23T09:00:00",
-            "due_date": "2026-03-23T09:30:00",
+            "estimated_duration_minutes": 45,
             "recurrence_rule": "daily",
             "recurrence_interval": 1,
         },
@@ -1174,7 +1174,8 @@ def test_complete_recurring_daily_task_creates_next_instance(
     assert payload["task"]["status"] == "completed"
     assert payload["next_task"]["status"] == "pending"
     assert payload["next_task"]["start_at"].startswith("2026-03-24T09:00:00")
-    assert payload["next_task"]["due_date"].startswith("2026-03-24T09:30:00")
+    assert payload["next_task"]["due_date"].startswith("2026-03-24T09:45:00")
+    assert payload["next_task"]["estimated_duration_minutes"] == 45
 
 
 def test_complete_weekdays_task_skips_weekend(

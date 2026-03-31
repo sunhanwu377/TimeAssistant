@@ -105,3 +105,43 @@ def test_delete_weekly_goal_clears_task_binding(
     with app.app_context():
         task = db.session.get(Task, task_id)
         assert task.weekly_goal_id is None
+
+
+def test_complete_recurring_task_keeps_weekly_goal_binding(
+    client,
+    auth_headers,
+    default_list,
+):
+    goal_response = client.post(
+        "/api/weekly-goals",
+        json={"title": "重复任务目标"},
+        headers=auth_headers,
+    )
+    goal_id = goal_response.get_json()["id"]
+
+    task_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "每日推进目标",
+            "list_id": default_list,
+            "start_at": "2026-03-31T09:00:00",
+            "recurrence_rule": "daily",
+            "recurrence_interval": 1,
+            "weekly_goal_id": goal_id,
+        },
+        headers=auth_headers,
+    )
+
+    assert task_response.status_code == 201
+    task_id = task_response.get_json()["id"]
+
+    complete_response = client.post(
+        f"/api/tasks/{task_id}/complete",
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    payload = complete_response.get_json()
+    assert payload["task"]["weekly_goal_id"] == goal_id
+    assert payload["next_task"]["weekly_goal_id"] == goal_id
+    assert payload["next_task"]["weekly_goal"]["title"] == "重复任务目标"
