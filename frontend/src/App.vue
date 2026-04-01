@@ -7,6 +7,7 @@ import PlanningPage from './components/PlanningPage.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import TodayPage from './components/TodayPage.vue'
 import TasksPage from './components/TasksPage.vue'
+import { normalizeLoggedOutUrl } from './utils/appUrl.js'
 import { pickDefaultListId } from './utils/listSelection.js'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
@@ -552,7 +553,7 @@ function handleQuickCaptureFabClick() {
 }
 
 function syncAuthUrl() {
-  const url = new URL(window.location.href)
+  const url = new URL(normalizeLoggedOutUrl(window.location.href), window.location.origin)
   if (ui.authMode === 'reset' && resetForm.token) {
     url.searchParams.set('auth_mode', 'reset')
     url.searchParams.set('reset_token', resetForm.token)
@@ -566,7 +567,7 @@ function syncAuthUrl() {
 function syncPageUrl() {
   const url = new URL(window.location.href)
   if (!auth.token) {
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+    window.history.replaceState({}, '', normalizeLoggedOutUrl(url.href))
     return
   }
 
