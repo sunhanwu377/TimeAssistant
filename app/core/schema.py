@@ -74,6 +74,20 @@ def ensure_compatible_schema():
         if list_group_ddl_statements:
             db.session.commit()
 
+    if "user_preferences" in tables:
+        user_preference_columns = {
+            column["name"] for column in inspector.get_columns("user_preferences")
+        }
+        user_preference_ddl_statements = []
+        if "onboarding_completed" not in user_preference_columns:
+            user_preference_ddl_statements.append(
+                "ALTER TABLE user_preferences ADD COLUMN onboarding_completed BOOLEAN NOT NULL DEFAULT 1"
+            )
+        for statement in user_preference_ddl_statements:
+            db.session.execute(text(statement))
+        if user_preference_ddl_statements:
+            db.session.commit()
+
     if "task_lists" in tables:
         task_list_columns = {
             column["name"] for column in inspector.get_columns("task_lists")

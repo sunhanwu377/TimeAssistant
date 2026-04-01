@@ -11,8 +11,9 @@ from app.common.auth import (
     verify_password_reset_token,
 )
 from app.extensions import db
-from app.models import NotificationConfig, User
+from app.models import NotificationConfig, User, UserPreference
 from app.services.notifications import _send_email_message
+from app.services.user_preferences import DEFAULT_USER_PREFERENCE
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -102,6 +103,14 @@ def register():
     user = User(username=payload["username"], email=payload["email"])
     user.set_password(payload["password"])
     db.session.add(user)
+    db.session.flush()
+
+    preference = UserPreference(
+        user_id=user.id,
+        onboarding_completed=False,
+    )
+    preference.set_preference(DEFAULT_USER_PREFERENCE)
+    db.session.add(preference)
     db.session.commit()
 
     return (

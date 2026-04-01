@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AuthPage from './components/AuthPage.vue'
 import AppIcon from './components/AppIcon.vue'
+import OnboardingWizard from './components/OnboardingWizard.vue'
 import PlanningPage from './components/PlanningPage.vue'
 import SettingsPage from './components/SettingsPage.vue'
 import TodayPage from './components/TodayPage.vue'
@@ -242,6 +243,7 @@ const ui = reactive({
   weeklyReportId: initialRouteState.weeklyReportId,
   settingsSection: initialRouteState.settingsSection,
   showCompleted: Boolean(initialTaskPageState.showCompleted),
+  showOnboarding: false,
 })
 const taskPageView = ref(initialTaskPageState.taskView || 'list')
 const taskPageCalendarMode = ref(initialTaskPageState.calendarMode || 'log')
@@ -1027,6 +1029,8 @@ async function handleLogin() {
     saveAuth(data.token, data.user)
     applyPageStateFromUrl()
     await hydrateApp()
+    const prefs = await request('/api/user-preferences')
+    ui.showOnboarding = !prefs.onboarding_completed
     setMessage(`已登录：${data.user.username}`)
   } catch (error) {
     setError(error.message)
@@ -1045,6 +1049,8 @@ async function handleRegister() {
     saveAuth(data.token, data.user)
     await ensureStarterList()
     await hydrateApp()
+    const prefs = await request('/api/user-preferences')
+    ui.showOnboarding = !prefs.onboarding_completed
     ui.page = 'tasks'
     setMessage(`注册成功：${data.user.username}`)
   } catch (error) {
@@ -1669,6 +1675,14 @@ function logout() {
   setMessage('已退出登录')
 }
 
+function handleOnboardingComplete() {
+  ui.showOnboarding = false
+}
+
+function handleOnboardingSkip() {
+  ui.showOnboarding = false
+}
+
 function openTaskFromToday(task) {
   if (!task) {
     return
@@ -1753,6 +1767,8 @@ onMounted(async () => {
         await loadPlanningTasks()
       }
       ensureQuickCaptureFabPosition()
+      const prefs = await request('/api/user-preferences')
+      ui.showOnboarding = !prefs.onboarding_completed
     } catch (error) {
       if (error?.status === 401) {
         clearAuth()
@@ -1815,8 +1831,15 @@ watch(
 </script>
 
 <template>
+  <OnboardingWizard
+    v-if="isAuthenticated && ui.showOnboarding"
+    :token="auth.token"
+    @complete="handleOnboardingComplete"
+    @skip="handleOnboardingSkip"
+  />
+
   <AuthPage
-    v-if="!isAuthenticated"
+    v-else-if="!isAuthenticated"
     :auth-mode="ui.authMode"
     :login-form="loginForm"
     :forgot-form="forgotForm"

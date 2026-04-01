@@ -16,6 +16,7 @@ class UserPreference(TimestampMixin, db.Model):
     preference_raw = db.Column(db.Text, nullable=False, default="{}")
     last_learning_summary = db.Column(db.Text, nullable=True)
     last_learned_at = db.Column(db.DateTime, nullable=True)
+    onboarding_completed = db.Column(db.Boolean, nullable=False, default=False)
     user_id = db.Column(
         db.Integer,
         db.ForeignKey("users.id"),
@@ -41,6 +42,7 @@ class UserPreference(TimestampMixin, db.Model):
             "preference": self.preference,
             "last_learning_summary": self.last_learning_summary,
             "last_learned_at": serialize_datetime(self.last_learned_at),
+            "onboarding_completed": self.onboarding_completed,
             "user_id": self.user_id,
             "created_at": serialize_datetime(self.created_at),
             "updated_at": serialize_datetime(self.updated_at),

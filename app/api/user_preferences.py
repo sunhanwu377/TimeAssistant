@@ -52,6 +52,7 @@ def _get_or_create_user_preference():
     if preference is None:
         preference = UserPreference(user_id=g.current_user.id)
         preference.set_preference(DEFAULT_USER_PREFERENCE)
+        preference.onboarding_completed = True
         db.session.add(preference)
         db.session.commit()
     return preference
@@ -93,5 +94,14 @@ def upsert_user_preference():
         previous_week_start_day,
         merged.get("week_start_day"),
     )
+    db.session.commit()
+    return jsonify(preference.to_dict())
+
+
+@user_preferences_bp.route("/user-preferences/onboarding-complete", methods=["POST"])
+@jwt_required
+def complete_onboarding():
+    preference = _get_or_create_user_preference()
+    preference.onboarding_completed = True
     db.session.commit()
     return jsonify(preference.to_dict())

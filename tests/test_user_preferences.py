@@ -12,6 +12,7 @@ def test_get_and_update_user_preferences(client, auth_headers):
     assert get_response.status_code == 200
     assert get_response.get_json()["preference"]["weekday_work_morning_start"] == "09:00"
     assert get_response.get_json()["preference"]["week_start_day"] == "monday"
+    assert get_response.get_json()["onboarding_completed"] is True
 
     update_response = client.put(
         "/api/user-preferences",
@@ -41,6 +42,31 @@ def test_get_and_update_user_preferences(client, auth_headers):
     assert data["preference"]["week_start_day"] == "sunday"
     assert data["preference"]["weekday_work_morning_start"] == "08:30"
     assert data["preference"]["planning_notes"] == "周三晚上适合学习，午休尽量保留。"
+
+
+def test_newly_registered_user_requires_onboarding_until_completed(client):
+    register_response = client.post(
+        "/api/auth/register",
+        json={
+            "username": "bob",
+            "email": "bob@example.com",
+            "password": "secret123",
+        },
+    )
+    assert register_response.status_code == 201
+    token = register_response.get_json()["token"]
+    headers = {"Authorization": "Bearer " + token}
+
+    get_response = client.get("/api/user-preferences", headers=headers)
+    assert get_response.status_code == 200
+    assert get_response.get_json()["onboarding_completed"] is False
+
+    complete_response = client.post(
+        "/api/user-preferences/onboarding-complete",
+        headers=headers,
+    )
+    assert complete_response.status_code == 200
+    assert complete_response.get_json()["onboarding_completed"] is True
 
 
 def test_generate_three_day_schedule_includes_user_preferences(
