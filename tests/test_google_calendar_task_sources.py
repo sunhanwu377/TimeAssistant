@@ -1,3 +1,4 @@
+from datetime import datetime, timezone, timedelta
 from app.services.task_sources import get_task_source_adapter
 
 
@@ -11,6 +12,7 @@ def create_google_calendar_task_source(client, auth_headers, default_list):
             "sync_config": {
                 "feed_url": "https://calendar.google.com/calendar/ical/example/basic.ics",
                 "sync_interval_minutes": 5,
+                "lookback_days": 30,  # Increase lookback to ensure test events are included
             },
         },
         headers=auth_headers,
@@ -69,14 +71,26 @@ def test_sync_google_calendar_task_source_creates_local_tasks(
     task_source = create_google_calendar_task_source(client, auth_headers, default_list)
     adapter = get_task_source_adapter("google_calendar")
 
-    ics_text = """BEGIN:VCALENDAR
+    # Generate dynamic times within lookback_days (30)
+    # Use yesterday's date to ensure it's within the lookback window
+    event_time = datetime.now(timezone.utc) - timedelta(days=1)
+    event_start = event_time.replace(hour=1, minute=0, second=0, microsecond=0)
+    event_end = event_start + timedelta(hours=1)
+    last_modified = event_start - timedelta(hours=13)
+
+    # Format as ICS datetime strings (YYYYMMDDTHHMMSSZ)
+    dtstart = event_start.strftime("%Y%m%dT%H%M%SZ")
+    dtend = event_end.strftime("%Y%m%dT%H%M%SZ")
+    last_modified_str = last_modified.strftime("%Y%m%dT%H%M%SZ")
+
+    ics_text = f"""BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VEVENT
 UID:google-calendar-1
 SUMMARY:周会
-DTSTART:20260325T010000Z
-DTEND:20260325T020000Z
-LAST-MODIFIED:20260324T120000Z
+DTSTART:{dtstart}
+DTEND:{dtend}
+LAST-MODIFIED:{last_modified_str}
 CATEGORIES:meeting,calendar
 BEGIN:VALARM
 TRIGGER:-PT15M
@@ -125,7 +139,23 @@ def test_sync_google_calendar_ignores_items_older_than_one_week(
     default_list,
     monkeypatch,
 ):
-    task_source = create_google_calendar_task_source(client, auth_headers, default_list)
+    # Create task source with default lookback_days (7)
+    response = client.post(
+        "/api/task-sources",
+        json={
+            "provider": "google_calendar",
+            "name": "Google 日历",
+            "list_id": default_list,
+            "sync_config": {
+                "feed_url": "https://calendar.google.com/calendar/ical/example/basic.ics",
+                "sync_interval_minutes": 5,
+                # Use default lookback_days (7) for this test
+            },
+        },
+        headers=auth_headers,
+    )
+    assert response.status_code == 201
+    task_source = response.get_json()
     adapter = get_task_source_adapter("google_calendar")
 
     ics_text = """BEGIN:VCALENDAR
@@ -209,14 +239,26 @@ def test_sync_google_calendar_does_not_reopen_locally_completed_task(
     task_source = create_google_calendar_task_source(client, auth_headers, default_list)
     adapter = get_task_source_adapter("google_calendar")
 
-    ics_text = """BEGIN:VCALENDAR
+    # Generate dynamic times within lookback_days (30)
+    # Use yesterday's date to ensure it's within the lookback window
+    event_time = datetime.now(timezone.utc) - timedelta(days=1)
+    event_start = event_time.replace(hour=1, minute=0, second=0, microsecond=0)
+    event_end = event_start + timedelta(hours=1)
+    last_modified = event_start - timedelta(hours=13)
+
+    # Format as ICS datetime strings (YYYYMMDDTHHMMSSZ)
+    dtstart = event_start.strftime("%Y%m%dT%H%M%SZ")
+    dtend = event_end.strftime("%Y%m%dT%H%M%SZ")
+    last_modified_str = last_modified.strftime("%Y%m%dT%H%M%SZ")
+
+    ics_text = f"""BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VEVENT
 UID:google-calendar-keep-completed
 SUMMARY:已完成的本地谷歌日历任务
-DTSTART:20260325T010000Z
-DTEND:20260325T020000Z
-LAST-MODIFIED:20260324T120000Z
+DTSTART:{dtstart}
+DTEND:{dtend}
+LAST-MODIFIED:{last_modified_str}
 END:VEVENT
 END:VCALENDAR
 """

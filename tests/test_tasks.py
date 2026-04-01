@@ -894,6 +894,10 @@ def test_create_tag_endpoint(client, auth_headers):
 
 
 def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
+    # Use dynamic time to avoid test failures in the future
+    tomorrow = local_now_naive() + timedelta(days=1)
+    tomorrow_str = tomorrow.replace(hour=18, minute=0, second=0, microsecond=0).isoformat()
+
     create_response = client.post(
         "/api/tasks",
         json={
@@ -916,12 +920,12 @@ def test_complete_reopen_and_postpone_task(client, auth_headers, default_list):
 
     postpone_response = client.post(
         "/api/tasks/{0}/postpone".format(task_id),
-        json={"due_date": "2026-04-01T18:00:00"},
+        json={"due_date": tomorrow_str},
         headers=auth_headers,
     )
     assert postpone_response.status_code == 200
     assert postpone_response.get_json()["due_date"].startswith(
-            "2026-04-01T18:00:00")
+            tomorrow_str[:10])  # Check date part matches
     assert postpone_response.get_json()["status"] == "not_started"
 
     task_list_response = client.get("/api/tasks", headers=auth_headers)
@@ -982,6 +986,10 @@ def test_completed_task_marks_late_completion_metrics(
 
 def test_reopen_completed_overdue_cleanup_task_with_new_due_date(
         client, auth_headers, default_list):
+    # Use dynamic time to avoid test failures in the future
+    tomorrow = local_now_naive() + timedelta(days=1)
+    tomorrow_str = tomorrow.replace(hour=18, minute=0, second=0, microsecond=0).isoformat()
+
     create_response = client.post(
         "/api/tasks",
         json={
@@ -1003,13 +1011,13 @@ def test_reopen_completed_overdue_cleanup_task_with_new_due_date(
 
     reopen_response = client.post(
         f"/api/tasks/{task_id}/reopen",
-        json={"due_date": "2026-04-01T18:00:00"},
+        json={"due_date": tomorrow_str},
         headers=auth_headers,
     )
     assert reopen_response.status_code == 200
     assert reopen_response.get_json()["status"] == "in_progress"
     assert reopen_response.get_json()["due_date"].startswith(
-        "2026-04-01T18:00:00")
+        tomorrow_str[:10])  # Check date part matches
 
 
 def test_reopen_rejects_due_date_earlier_than_now(

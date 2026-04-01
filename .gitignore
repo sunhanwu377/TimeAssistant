@@ -17,6 +17,7 @@ env/
 .idea/
 .vscode/
 .ai/
+.claude/
 
 # OS
 .DS_Store
