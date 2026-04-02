@@ -1107,6 +1107,9 @@ async function onTimelineDrop(event) {
 const pendingTasks = computed(() => todayOverview.value?.pending_tasks || [])
 const completedTasks = computed(() => todayOverview.value?.completed_tasks || [])
 const pendingProposal = computed(() => todayOverview.value?.pending_proposal || null)
+const visiblePendingProposal = computed(() => (
+  pendingProposal.value?.status === 'pending' ? pendingProposal.value : null
+))
 const capacity = computed(() => todayOverview.value?.capacity || null)
 const dailyRitual = computed(() => todayOverview.value?.daily_ritual || null)
 const eveningRitual = computed(() => todayOverview.value?.evening_ritual || null)
@@ -1124,7 +1127,7 @@ const tomorrowTop3SeedTasks = computed(() => eveningRitual.value?.tomorrow_top3_
 
 const suggestionMapByTaskId = computed(() => {
   const result = new Map()
-  for (const suggestion of pendingProposal.value?.today_suggestions || []) {
+  for (const suggestion of visiblePendingProposal.value?.today_suggestions || []) {
     if (suggestion.task_id) {
       result.set(String(suggestion.task_id), suggestion)
     }
@@ -1235,7 +1238,7 @@ const timelineItems = computed(() => {
       has_suggestion: suggestionMapByTaskId.value.has(String(task.id)),
     })
   }
-  for (const suggestion of pendingProposal.value?.today_suggestions || []) {
+  for (const suggestion of visiblePendingProposal.value?.today_suggestions || []) {
     items.push({
       key: `suggestion-${suggestion.id}`,
       kind: 'suggestion',
@@ -1298,7 +1301,7 @@ onBeforeUnmount(() => {
       current-page="today"
       @navigate-home="emit('navigate-home')"
       @open-today="loadTodayOverview"
-      @open-planning="emit('open-planning', pendingProposal?.id || '')"
+      @open-planning="emit('open-planning', visiblePendingProposal?.id || '')"
       @open-settings="emit('open-settings')"
       @logout="emit('logout')"
     />
@@ -1312,7 +1315,7 @@ onBeforeUnmount(() => {
       @leading-click="emit('navigate-home')"
       @navigate-home="emit('navigate-home')"
       @open-today="loadTodayOverview"
-      @open-planning="emit('open-planning', pendingProposal?.id || '')"
+      @open-planning="emit('open-planning', visiblePendingProposal?.id || '')"
       @open-settings="emit('open-settings')"
       @logout="emit('logout')"
     />
@@ -1443,21 +1446,21 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <section v-if="visiblePendingProposal" class="today-proposal-strip">
+        <div class="today-proposal-copy">
+          <strong>{{ visiblePendingProposal.title }}</strong>
+          <span>{{ visiblePendingProposal.pending_suggestion_count }} 条建议待确认</span>
+          <small>{{ visiblePendingProposal.summary || 'AI 规划已进入今天时间轴，可直接审核。' }}</small>
+        </div>
+        <div class="today-proposal-actions">
+          <button type="button" class="primary-button compact" :disabled="actionLoading" @click="respondProposal('accept')">接受预案</button>
+          <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="respondProposal('reject')">拒绝</button>
+          <button type="button" class="ghost-button compact" @click="emit('open-planning', visiblePendingProposal.id)">规划页</button>
+        </div>
+      </section>
+
       <section class="today-layout">
         <div class="today-list-column">
-          <section v-if="pendingProposal" class="today-proposal-strip">
-            <div class="today-proposal-copy">
-              <strong>{{ pendingProposal.title }}</strong>
-              <span>{{ pendingProposal.pending_suggestion_count }} 条建议待确认</span>
-              <small>{{ pendingProposal.summary || 'AI 规划已进入今天时间轴，可直接审核。' }}</small>
-            </div>
-            <div class="today-proposal-actions">
-              <button type="button" class="primary-button compact" :disabled="actionLoading" @click="respondProposal('accept')">接受预案</button>
-              <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="respondProposal('reject')">拒绝</button>
-              <button type="button" class="ghost-button compact" @click="emit('open-planning', pendingProposal.id)">规划页</button>
-            </div>
-          </section>
-
           <section class="today-list-panel">
             <div class="group-head">
               <h3>今日任务</h3>
