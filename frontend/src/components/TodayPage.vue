@@ -22,6 +22,13 @@ const message = ref('')
 const error = ref('')
 const selectedDate = ref(formatDateKey(new Date()))
 const todayOverview = ref(null)
+const userPreference = ref(null)
+const nowTimestamp = ref(Date.now())
+let nowTicker = null
+const autoPromptShown = reactive({
+  morning: '',
+  evening: '',
+})
 const timelineStartHour = 6
 const timelineEndHour = 24
 const timelineDrag = reactive({
@@ -79,6 +86,13 @@ const previewForm = reactive({
   description: '',
   tags_text: '',
 })
+
+const defaultRitualPromptWindow = {
+  daily_ritual_prompt_start: '08:00',
+  daily_ritual_prompt_end: '12:00',
+  evening_ritual_prompt_start: '19:00',
+  evening_ritual_prompt_end: '22:00',
+}
 
 function formatDateKey(value) {
   const year = value.getFullYear()
@@ -394,6 +408,17 @@ async function loadTodayOverview() {
   }
 }
 
+async function loadUserPreference() {
+  if (!props.token) {
+    return
+  }
+  try {
+    userPreference.value = await request('/api/user-preferences')
+  } catch {
+    userPreference.value = null
+  }
+}
+
 function shiftDate(offset) {
   selectedDate.value = shiftDateKey(selectedDate.value, offset)
 }
@@ -580,10 +605,10 @@ function buildInitialRitualForm(mode = 'morning') {
     ? payload.candidate_tasks.map((item) => Number(item.id)).filter(Boolean)
     : []
   const carryoverDecisions = Array.isArray(payload?.carryover_tasks)
-    ? payload.carryover_tasks.map((item, index) => ({
+    ? payload.carryover_tasks.map((item) => ({
         task_id: Number(item.id),
         decision_type: 'carryover',
-        target_date: shiftDateKey(selectedDate.value, index === 0 ? 0 : 1),
+        target_date: selectedDate.value,
       }))
     : []
   ritualForm.top3TaskIds = Array.isArray(run?.top3_task_ids) && run.top3_task_ids.length
@@ -1174,6 +1199,41 @@ const dailyRitual = computed(() => todayOverview.value?.daily_ritual || null)
 const eveningRitual = computed(() => todayOverview.value?.evening_ritual || null)
 const ritualRun = computed(() => dailyRitual.value?.run || null)
 const eveningRitualRun = computed(() => eveningRitual.value?.run || null)
+const ritualPromptPreference = computed(() => ({
+  ...defaultRitualPromptWindow,
+  ...(userPreference.value?.preference || {}),
+}))
+const isViewingToday = computed(() => selectedDate.value === formatDateKey(new Date(nowTimestamp.value)))
+const currentClockMinutes = computed(() => {
+  const now = new Date(nowTimestamp.value)
+  return (now.getHours() * 60) + now.getMinutes()
+})
+const morningPromptInWindow = computed(() => {
+  if (!isViewingToday.value) {
+    return false
+  }
+  const start = parseClockMinutes(ritualPromptPreference.value.daily_ritual_prompt_start)
+  const end = parseClockMinutes(ritualPromptPreference.value.daily_ritual_prompt_end)
+  if (start <= end) {
+    return currentClockMinutes.value >= start && currentClockMinutes.value <= end
+  }
+  return currentClockMinutes.value >= start || currentClockMinutes.value <= end
+})
+const eveningPromptInWindow = computed(() => {
+  if (!isViewingToday.value) {
+    return false
+  }
+  const start = parseClockMinutes(ritualPromptPreference.value.evening_ritual_prompt_start)
+  const end = parseClockMinutes(ritualPromptPreference.value.evening_ritual_prompt_end)
+  if (start <= end) {
+    return currentClockMinutes.value >= start && currentClockMinutes.value <= end
+  }
+  return currentClockMinutes.value >= start || currentClockMinutes.value <= end
+})
+const morningRitualNeedsConfirm = computed(() => ritualRun.value?.status !== 'completed')
+const eveningRitualNeedsConfirm = computed(() => eveningRitualRun.value?.status !== 'completed')
+const showMorningButtonOnly = computed(() => morningRitualNeedsConfirm.value && !morningPromptInWindow.value)
+const showEveningButtonOnly = computed(() => eveningRitualNeedsConfirm.value && !eveningPromptInWindow.value)
 const shouldCollapseMorningRitual = computed(() => ritualRun.value?.status === 'completed')
 const shouldCollapseEveningRitual = computed(() => eveningRitualRun.value?.status === 'completed')
 const ritualTop3Ids = computed(() => new Set((dailyRitual.value?.top3_tasks || []).map((item) => String(item.id))))
@@ -1336,6 +1396,25 @@ const timelineItems = computed(() => {
   })
 })
 
+function maybeAutoOpenRitualModal() {
+  if (ritualOpen.value || actionLoading.value || !isViewingToday.value) {
+    return
+  }
+  if (dailyRitual.value && morningRitualNeedsConfirm.value && morningPromptInWindow.value) {
+    if (autoPromptShown.morning !== selectedDate.value) {
+      autoPromptShown.morning = selectedDate.value
+      openRitualModal('morning')
+    }
+    return
+  }
+  if (eveningRitual.value && eveningRitualNeedsConfirm.value && eveningPromptInWindow.value) {
+    if (autoPromptShown.evening !== selectedDate.value) {
+      autoPromptShown.evening = selectedDate.value
+      openRitualModal('evening')
+    }
+  }
+}
+
 watch(selectedDate, () => {
   loadTodayOverview()
 })
@@ -1356,14 +1435,35 @@ watch(
   },
 )
 
+watch(
+  () => [
+    selectedDate.value,
+    morningPromptInWindow.value,
+    eveningPromptInWindow.value,
+    ritualRun.value?.status || '',
+    eveningRitualRun.value?.status || '',
+  ].join('|'),
+  () => {
+    maybeAutoOpenRitualModal()
+  },
+)
+
 onMounted(() => {
   loadTodayOverview()
+  loadUserPreference()
+  nowTicker = window.setInterval(() => {
+    nowTimestamp.value = Date.now()
+  }, 60000)
   window.addEventListener('pointermove', handleTimelinePointerMove)
   window.addEventListener('pointerup', finishTimelineDrag)
   window.addEventListener('pointercancel', finishTimelineDrag)
 })
 
 onBeforeUnmount(() => {
+  if (nowTicker) {
+    window.clearInterval(nowTicker)
+    nowTicker = null
+  }
   window.removeEventListener('pointermove', handleTimelinePointerMove)
   window.removeEventListener('pointerup', finishTimelineDrag)
   window.removeEventListener('pointercancel', finishTimelineDrag)
@@ -1518,24 +1618,26 @@ onBeforeUnmount(() => {
 
       <section v-if="dailyRitual || eveningRitual" class="ritual-collapsed-toolbar">
         <button
-          v-if="dailyRitual && shouldCollapseMorningRitual && !ritualCardVisibility.morning"
+          v-if="dailyRitual && ((shouldCollapseMorningRitual && !ritualCardVisibility.morning) || showMorningButtonOnly)"
           type="button"
           class="ritual-collapsed-button"
-          @click="openCollapsedRitual('morning')"
+          :class="{ attention: showMorningButtonOnly && morningRitualNeedsConfirm }"
+          @click="showMorningButtonOnly ? openRitualModal('morning') : openCollapsedRitual('morning')"
         >
-          今日计划
+          {{ showMorningButtonOnly && morningRitualNeedsConfirm ? '今日计划待确认' : '今日计划' }}
         </button>
         <button
-          v-if="eveningRitual && shouldCollapseEveningRitual && !ritualCardVisibility.evening"
+          v-if="eveningRitual && ((shouldCollapseEveningRitual && !ritualCardVisibility.evening) || showEveningButtonOnly)"
           type="button"
           class="ritual-collapsed-button"
-          @click="openCollapsedRitual('evening')"
+          :class="{ attention: showEveningButtonOnly && eveningRitualNeedsConfirm }"
+          @click="showEveningButtonOnly ? openRitualModal('evening') : openCollapsedRitual('evening')"
         >
-          晚间收尾
+          {{ showEveningButtonOnly && eveningRitualNeedsConfirm ? '晚间收尾待确认' : '晚间收尾' }}
         </button>
       </section>
 
-      <section v-if="dailyRitual && ritualCardVisibility.morning" class="ritual-summary-card" :class="{ completed: ritualRun?.status === 'completed' }">
+      <section v-if="dailyRitual && ritualCardVisibility.morning && !showMorningButtonOnly" class="ritual-summary-card" :class="{ completed: ritualRun?.status === 'completed' }">
         <div class="ritual-summary-copy">
           <p class="board-caption">Daily Ritual</p>
           <strong v-if="ritualRun?.status === 'completed'">{{ ritualRun?.summary || '今日计划已确认' }}</strong>
@@ -1568,7 +1670,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section v-if="eveningRitual && ritualCardVisibility.evening" class="ritual-summary-card evening" :class="{ completed: eveningRitualRun?.status === 'completed' }">
+      <section v-if="eveningRitual && ritualCardVisibility.evening && !showEveningButtonOnly" class="ritual-summary-card evening" :class="{ completed: eveningRitualRun?.status === 'completed' }">
         <div class="ritual-summary-copy">
           <p class="board-caption">Evening Shutdown</p>
           <strong v-if="eveningRitualRun?.status === 'completed'">{{ eveningRitualRun?.summary || '今日收尾已完成' }}</strong>
@@ -2382,6 +2484,26 @@ onBeforeUnmount(() => {
 .ritual-collapsed-button:hover {
   background: rgba(241, 245, 249, 0.92);
   border-color: rgba(148, 163, 184, 0.86);
+}
+
+.ritual-collapsed-button.attention {
+  color: #9f1239;
+  border-color: rgba(244, 114, 182, 0.6);
+  background: rgba(255, 241, 242, 0.96);
+  box-shadow: 0 0 0 0 rgba(244, 114, 182, 0.35);
+  animation: ritualAttentionPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes ritualAttentionPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(244, 114, 182, 0.35);
+  }
+  70% {
+    box-shadow: 0 0 0 8px rgba(244, 114, 182, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 114, 182, 0);
+  }
 }
 
 .ritual-summary-card {

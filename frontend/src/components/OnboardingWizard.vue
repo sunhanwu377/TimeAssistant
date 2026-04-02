@@ -21,6 +21,10 @@ const error = ref('')
 
 const form = reactive({
   week_start_day: 'monday',
+  daily_ritual_prompt_start: '08:00',
+  daily_ritual_prompt_end: '12:00',
+  evening_ritual_prompt_start: '19:00',
+  evening_ritual_prompt_end: '22:00',
   weekday_work_morning_start: '09:00',
   weekday_work_morning_end: '12:00',
   weekday_work_afternoon_start: '14:00',
@@ -112,6 +116,10 @@ async function handleComplete() {
         preference: {
           planning_horizon_days: 3,
           week_start_day: form.week_start_day,
+          daily_ritual_prompt_start: form.daily_ritual_prompt_start,
+          daily_ritual_prompt_end: form.daily_ritual_prompt_end,
+          evening_ritual_prompt_start: form.evening_ritual_prompt_start,
+          evening_ritual_prompt_end: form.evening_ritual_prompt_end,
           weekday_work_morning_start: form.weekday_work_morning_start,
           weekday_work_morning_end: form.weekday_work_morning_end,
           weekday_work_afternoon_start: form.weekday_work_afternoon_start,
@@ -240,6 +248,26 @@ async function handleSkip() {
             </div>
             <div class="time-range-row">
               <label class="field-block">
+                <span>今日计划弹窗开始</span>
+                <input v-model="form.daily_ritual_prompt_start" type="time" />
+              </label>
+              <label class="field-block">
+                <span>今日计划弹窗结束</span>
+                <input v-model="form.daily_ritual_prompt_end" type="time" />
+              </label>
+            </div>
+            <div class="time-range-row">
+              <label class="field-block">
+                <span>晚间收尾弹窗开始</span>
+                <input v-model="form.evening_ritual_prompt_start" type="time" />
+              </label>
+              <label class="field-block">
+                <span>晚间收尾弹窗结束</span>
+                <input v-model="form.evening_ritual_prompt_end" type="time" />
+              </label>
+            </div>
+            <div class="time-range-row">
+              <label class="field-block">
                 <span>学习开始</span>
                 <input v-model="form.weekday_study_start" type="time" />
               </label>
@@ -297,6 +325,14 @@ async function handleSkip() {
               <div class="summary-item">
                 <span class="summary-label">下午工作</span>
                 <span class="summary-value">{{ form.weekday_work_afternoon_start }} - {{ form.weekday_work_afternoon_end }}</span>
+              </div>
+              <div class="summary-item">
+                <span class="summary-label">今日计划弹窗</span>
+                <span class="summary-value">{{ form.daily_ritual_prompt_start }} - {{ form.daily_ritual_prompt_end }}</span>
+              </div>
+              <div class="summary-item">
+                <span class="summary-label">晚间收尾弹窗</span>
+                <span class="summary-value">{{ form.evening_ritual_prompt_start }} - {{ form.evening_ritual_prompt_end }}</span>
               </div>
               <div class="summary-item">
                 <span class="summary-label">学习时段</span>

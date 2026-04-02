@@ -6,6 +6,10 @@ from app.models import UserPreference
 DEFAULT_USER_PREFERENCE = {
     "planning_horizon_days": 3,
     "week_start_day": "monday",
+    "daily_ritual_prompt_start": "08:00",
+    "daily_ritual_prompt_end": "12:00",
+    "evening_ritual_prompt_start": "19:00",
+    "evening_ritual_prompt_end": "22:00",
     "weekday_work_morning_start": "09:00",
     "weekday_work_morning_end": "12:00",
     "weekday_work_afternoon_start": "14:00",

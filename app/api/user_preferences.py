@@ -30,6 +30,10 @@ def _validate_preference(payload):
     if payload.get("week_start_day") not in VALID_WEEK_START_DAYS:
         raise ValueError("week_start_day must be one of monday, sunday")
     for key in (
+        "daily_ritual_prompt_start",
+        "daily_ritual_prompt_end",
+        "evening_ritual_prompt_start",
+        "evening_ritual_prompt_end",
         "weekday_work_morning_start",
         "weekday_work_morning_end",
         "weekday_work_afternoon_start",

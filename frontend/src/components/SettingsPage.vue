@@ -212,6 +212,10 @@ const planningForm = reactive({
   learning_enabled: false,
   planning_horizon_days: 3,
   week_start_day: 'monday',
+  daily_ritual_prompt_start: '08:00',
+  daily_ritual_prompt_end: '12:00',
+  evening_ritual_prompt_start: '19:00',
+  evening_ritual_prompt_end: '22:00',
   weekday_work_morning_start: '09:00',
   weekday_work_morning_end: '12:00',
   weekday_work_afternoon_start: '14:00',
@@ -398,6 +402,8 @@ const planningOverview = computed(() => ([
   { label: '学习', value: planningForm.learning_enabled ? '已开启' : '未开启' },
   { label: '规划周期', value: `${planningForm.planning_horizon_days || 3} 天` },
   { label: '每周开始', value: planningForm.week_start_day === 'sunday' ? '周日' : '周一' },
+  { label: '今日计划弹窗', value: `${planningForm.daily_ritual_prompt_start} - ${planningForm.daily_ritual_prompt_end}` },
+  { label: '晚间收尾弹窗', value: `${planningForm.evening_ritual_prompt_start} - ${planningForm.evening_ritual_prompt_end}` },
   { label: '上午工作', value: `${planningForm.weekday_work_morning_start} - ${planningForm.weekday_work_morning_end}` },
   { label: '下午工作', value: `${planningForm.weekday_work_afternoon_start} - ${planningForm.weekday_work_afternoon_end}` },
   { label: '学习核心时段', value: `${planningForm.weekday_study_start} - ${planningForm.weekday_study_end}` },
@@ -686,6 +692,10 @@ async function loadUserPreferences() {
   planningForm.learning_enabled = Boolean(data.learning_enabled)
   planningForm.planning_horizon_days = Number(data.preference.planning_horizon_days || 3)
   planningForm.week_start_day = data.preference.week_start_day === 'sunday' ? 'sunday' : 'monday'
+  planningForm.daily_ritual_prompt_start = data.preference.daily_ritual_prompt_start || '08:00'
+  planningForm.daily_ritual_prompt_end = data.preference.daily_ritual_prompt_end || '12:00'
+  planningForm.evening_ritual_prompt_start = data.preference.evening_ritual_prompt_start || '19:00'
+  planningForm.evening_ritual_prompt_end = data.preference.evening_ritual_prompt_end || '22:00'
   planningForm.weekday_work_morning_start = data.preference.weekday_work_morning_start || data.preference.weekday_work_start || '09:00'
   planningForm.weekday_work_morning_end = data.preference.weekday_work_morning_end || data.preference.weekday_work_end || '12:00'
   planningForm.weekday_work_afternoon_start = data.preference.weekday_work_afternoon_start || '14:00'
@@ -1093,6 +1103,10 @@ async function saveUserPreferences() {
         preference: {
           planning_horizon_days: Number(planningForm.planning_horizon_days || 3),
           week_start_day: planningForm.week_start_day,
+          daily_ritual_prompt_start: planningForm.daily_ritual_prompt_start,
+          daily_ritual_prompt_end: planningForm.daily_ritual_prompt_end,
+          evening_ritual_prompt_start: planningForm.evening_ritual_prompt_start,
+          evening_ritual_prompt_end: planningForm.evening_ritual_prompt_end,
           weekday_work_morning_start: planningForm.weekday_work_morning_start,
           weekday_work_morning_end: planningForm.weekday_work_morning_end,
           weekday_work_afternoon_start: planningForm.weekday_work_afternoon_start,
@@ -2047,6 +2061,22 @@ function getNextSyncTime(form) {
               <option value="monday">周一</option>
               <option value="sunday">周日</option>
             </select>
+          </label>
+          <label class="settings-field">
+            <span>今日计划弹窗开始</span>
+            <input v-model="planningForm.daily_ritual_prompt_start" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>今日计划弹窗结束</span>
+            <input v-model="planningForm.daily_ritual_prompt_end" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>晚间收尾弹窗开始</span>
+            <input v-model="planningForm.evening_ritual_prompt_start" type="time" />
+          </label>
+          <label class="settings-field">
+            <span>晚间收尾弹窗结束</span>
+            <input v-model="planningForm.evening_ritual_prompt_end" type="time" />
           </label>
           <label class="settings-field">
             <span>上午工作开始</span>

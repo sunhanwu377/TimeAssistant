@@ -150,7 +150,10 @@ def _normalize_decisions(user_id, raw_decisions):
 
 def _apply_task_decision(task, decision, fallback_date):
     decision_type = decision["decision_type"]
-    target_date = decision["target_date"] or fallback_date
+    if decision_type == "carryover":
+        target_date = fallback_date
+    else:
+        target_date = decision["target_date"] or fallback_date
 
     if decision_type in {"carryover", "defer"}:
         next_due = datetime.combine(target_date, time(hour=18, minute=0))

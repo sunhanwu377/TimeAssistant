@@ -572,6 +572,48 @@ def test_complete_daily_ritual_creates_summary_and_updates_today_payload(
         assert local_date(carryover_task.due_date).isoformat() == "2026-03-28"
 
 
+def test_morning_carryover_ignores_future_target_date(
+        app, client, auth_headers, default_list):
+    carryover_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Carryover should stay today",
+            "list_id": default_list,
+            "priority": "high",
+            "estimated_duration_minutes": 60,
+            "due_date": "2026-03-26T17:00:00",
+        },
+        headers=auth_headers,
+    )
+    carryover_task_id = carryover_response.get_json()["id"]
+
+    response = client.post(
+        "/api/tasks/daily-ritual/complete",
+        json={
+            "date": "2026-03-27",
+            "mode": "morning",
+            "top3_task_ids": [carryover_task_id],
+            "committed_task_ids": [carryover_task_id],
+            "candidate_task_ids": [carryover_task_id],
+            "carryover_decisions": [
+                {
+                    "task_id": carryover_task_id,
+                    "decision_type": "carryover",
+                    "target_date": "2026-03-28",
+                }
+            ],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+
+    with app.app_context():
+        carryover_task = db.session.get(Task, carryover_task_id)
+        assert carryover_task is not None
+        assert local_date(carryover_task.due_date).isoformat() == "2026-03-27"
+
+
 def test_complete_evening_ritual_prepares_next_morning_candidates(
         app, client, auth_headers, user, default_list):
     today_focus_response = client.post(

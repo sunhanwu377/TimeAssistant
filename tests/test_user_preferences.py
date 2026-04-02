@@ -12,6 +12,8 @@ def test_get_and_update_user_preferences(client, auth_headers):
     assert get_response.status_code == 200
     assert get_response.get_json()["preference"]["weekday_work_morning_start"] == "09:00"
     assert get_response.get_json()["preference"]["week_start_day"] == "monday"
+    assert get_response.get_json()["preference"]["daily_ritual_prompt_start"] == "08:00"
+    assert get_response.get_json()["preference"]["evening_ritual_prompt_start"] == "19:00"
     assert get_response.get_json()["onboarding_completed"] is True
 
     update_response = client.put(
@@ -20,6 +22,10 @@ def test_get_and_update_user_preferences(client, auth_headers):
                 "learning_enabled": True,
                 "preference": {
                 "week_start_day": "sunday",
+                "daily_ritual_prompt_start": "07:30",
+                "daily_ritual_prompt_end": "11:30",
+                "evening_ritual_prompt_start": "18:30",
+                "evening_ritual_prompt_end": "21:30",
                 "weekday_work_morning_start": "08:30",
                 "weekday_work_morning_end": "11:30",
                 "weekday_work_afternoon_start": "14:00",
@@ -40,6 +46,8 @@ def test_get_and_update_user_preferences(client, auth_headers):
     assert data["learning_enabled"] is True
     assert data["preference"]["planning_horizon_days"] == 3
     assert data["preference"]["week_start_day"] == "sunday"
+    assert data["preference"]["daily_ritual_prompt_start"] == "07:30"
+    assert data["preference"]["evening_ritual_prompt_end"] == "21:30"
     assert data["preference"]["weekday_work_morning_start"] == "08:30"
     assert data["preference"]["planning_notes"] == "周三晚上适合学习，午休尽量保留。"
 
