@@ -1,3 +1,5 @@
+from app.models.daily_ritual_run import DailyRitualRun
+from app.models.daily_ritual_task_decision import DailyRitualTaskDecision
 from app.models.llm_config import LLMConfig
 from app.models.list_group import ListGroup
 from app.models.mixins import TimestampMixin
@@ -18,6 +20,8 @@ from app.models.weekly_goal import WeeklyGoal
 from app.models.weekly_summary_report import WeeklySummaryReport
 
 __all__ = [
+    "DailyRitualRun",
+    "DailyRitualTaskDecision",
     "LLMConfig",
     "ListGroup",
     "NotificationConfig",

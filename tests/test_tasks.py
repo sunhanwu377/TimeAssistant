@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from app.common.time import local_now_naive, parse_iso_datetime
+from app.common.time import local_date, local_now_naive, parse_iso_datetime
 from app.extensions import db
 from app.models import PlanProposal, Task, TaskScheduleSuggestion
 from app.services.tasks import refresh_all_task_statuses
@@ -400,6 +400,101 @@ def test_get_today_overview_groups_today_tasks_completed_and_pending_proposal(
     assert data["pending_proposal"]["pending_suggestion_count"] == 1
     assert len(data["pending_proposal"]["today_suggestions"]) == 1
     assert data["pending_proposal"]["today_suggestions"][0]["task_id"] == pending_task_id
+
+
+def test_complete_daily_ritual_creates_summary_and_updates_today_payload(
+        app, client, auth_headers, user, default_list):
+    carryover_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Yesterday carryover",
+            "list_id": default_list,
+            "priority": "high",
+            "estimated_duration_minutes": 60,
+            "due_date": "2026-03-26T17:00:00",
+        },
+        headers=auth_headers,
+    )
+    today_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Today focus",
+            "list_id": default_list,
+            "priority": "high",
+            "estimated_duration_minutes": 90,
+            "due_date": "2026-03-27T15:00:00",
+        },
+        headers=auth_headers,
+    )
+    inbox_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Inbox candidate",
+            "list_id": default_list,
+            "priority": "medium",
+            "estimated_duration_minutes": 45,
+        },
+        headers=auth_headers,
+    )
+
+    carryover_task_id = carryover_response.get_json()["id"]
+    today_task_id = today_response.get_json()["id"]
+    inbox_task_id = inbox_response.get_json()["id"]
+
+    ritual_preview = client.get(
+        "/api/tasks/daily-ritual?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert ritual_preview.status_code == 200
+    preview_data = ritual_preview.get_json()
+    assert preview_data["plan_date"] == "2026-03-27"
+    assert carryover_task_id in [item["id"] for item in preview_data["carryover_tasks"]]
+    assert today_task_id in [item["id"] for item in preview_data["candidate_tasks"]]
+    assert inbox_task_id in [item["id"] for item in preview_data["candidate_tasks"]]
+
+    complete_response = client.post(
+        "/api/tasks/daily-ritual/complete",
+        json={
+            "date": "2026-03-27",
+            "top3_task_ids": [today_task_id, carryover_task_id, inbox_task_id],
+            "committed_task_ids": [today_task_id, carryover_task_id, inbox_task_id],
+            "candidate_task_ids": [today_task_id, carryover_task_id, inbox_task_id],
+            "carryover_decisions": [
+                {
+                    "task_id": carryover_task_id,
+                    "decision_type": "defer",
+                    "target_date": "2026-03-28",
+                }
+            ],
+        },
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    ritual_data = complete_response.get_json()
+    assert ritual_data["status"] == "completed"
+    assert ritual_data["run"]["status"] == "completed"
+    assert [item["id"] for item in ritual_data["top3_tasks"]] == [
+        today_task_id,
+        carryover_task_id,
+        inbox_task_id,
+    ]
+    assert "Today focus" in ritual_data["summary"]
+
+    today_overview_response = client.get(
+        "/api/tasks/today?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert today_overview_response.status_code == 200
+    today_overview = today_overview_response.get_json()
+    assert today_overview["daily_ritual"]["status"] == "completed"
+    assert len(today_overview["daily_ritual"]["top3_tasks"]) == 3
+
+    with app.app_context():
+        carryover_task = db.session.get(Task, carryover_task_id)
+        assert local_date(carryover_task.due_date).isoformat() == "2026-03-28"
 
 
 def test_create_external_task_requires_source(client, auth_headers, default_list):

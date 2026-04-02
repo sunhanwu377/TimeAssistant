@@ -13,6 +13,7 @@ from app.services.daily_capacity import (
     build_daily_capacity_payload,
     parse_capacity_date,
 )
+from app.services.daily_rituals import build_daily_ritual_payload, save_daily_ritual
 from app.services.llm import (
     get_llm_config_for_user,
     parse_natural_language_task_with_llm,
@@ -515,6 +516,50 @@ def get_today_overview():
     except ValueError:
         return jsonify({"message": "Invalid date format"}), 400
     return jsonify(build_today_overview_payload(g.current_user.id, target_date))
+
+
+@tasks_bp.route("/tasks/daily-ritual", methods=["GET"])
+@jwt_required
+def get_daily_ritual():
+    try:
+        target_date = parse_capacity_date(request.args.get("date"))
+    except ValueError:
+        return jsonify({"message": "Invalid date format"}), 400
+    return jsonify(build_daily_ritual_payload(g.current_user.id, target_date))
+
+
+@tasks_bp.route("/tasks/daily-ritual", methods=["PUT"])
+@jwt_required
+def save_daily_ritual_route():
+    payload = request.get_json(silent=True) or {}
+    try:
+        target_date = parse_capacity_date(payload.get("date") or request.args.get("date"))
+        result = save_daily_ritual(
+            g.current_user.id,
+            target_date,
+            payload,
+            mark_completed=False,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    return jsonify(result)
+
+
+@tasks_bp.route("/tasks/daily-ritual/complete", methods=["POST"])
+@jwt_required
+def complete_daily_ritual():
+    payload = request.get_json(silent=True) or {}
+    try:
+        target_date = parse_capacity_date(payload.get("date") or request.args.get("date"))
+        result = save_daily_ritual(
+            g.current_user.id,
+            target_date,
+            payload,
+            mark_completed=True,
+        )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    return jsonify(result)
 
 
 @tasks_bp.route("/tasks", methods=["POST"])
