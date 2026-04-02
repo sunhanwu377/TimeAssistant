@@ -430,10 +430,19 @@ def _build_drift_payload(
 ):
     top3_tasks_any = _collect_any_tasks_by_ids(user_id, top3_task_ids)
     committed_tasks_any = _collect_any_tasks_by_ids(user_id, committed_task_ids)
-    pending_committed_tasks = [item for item in committed_tasks_any if item.status != "completed"]
+    relevant_top3_tasks = [
+        item for item in top3_tasks_any
+        if _task_matches_date(item, plan_date) or _task_is_carryover(item, plan_date)
+    ]
+    relevant_committed_tasks = [
+        item for item in committed_tasks_any
+        if _task_matches_date(item, plan_date) or _task_is_carryover(item, plan_date)
+    ]
+    pending_committed_tasks = [item for item in relevant_committed_tasks if item.status != "completed"]
+    relevant_top3_ids = {int(item.id) for item in relevant_top3_tasks}
     pending_non_top3 = [
         item for item in pending_committed_tasks
-        if int(item.id) not in {int(task_id) for task_id in top3_task_ids}
+        if int(item.id) not in relevant_top3_ids
     ]
     pending_non_top3 = sorted(
         pending_non_top3,
@@ -442,16 +451,16 @@ def _build_drift_payload(
 
     top3_progress_count = 0
     committed_progress_count = 0
-    for task in top3_tasks_any:
+    for task in relevant_top3_tasks:
         completed_date = local_date(task.completed_at) if task.completed_at is not None else None
         if task.status == "completed" and completed_date == plan_date:
             top3_progress_count += 1
-    for task in committed_tasks_any:
+    for task in relevant_committed_tasks:
         completed_date = local_date(task.completed_at) if task.completed_at is not None else None
         if task.status == "completed" and completed_date == plan_date:
             committed_progress_count += 1
 
-    selected_work_minutes = _sum_task_minutes(committed_tasks_any)
+    selected_work_minutes = _sum_task_minutes(pending_committed_tasks)
     remaining_capacity_minutes = max(0, int(capacity_payload.get("remaining_minutes") or 0))
     remaining_committed_minutes = _sum_task_minutes(pending_committed_tasks)
 
@@ -473,16 +482,16 @@ def _build_drift_payload(
         if selected_work_minutes > 0 else 0.0
     )
     committed_completion_ratio = (
-        float(committed_progress_count) / float(len(committed_tasks_any))
-        if committed_tasks_any else 0.0
+        float(committed_progress_count) / float(len(relevant_committed_tasks))
+        if relevant_committed_tasks else 0.0
     )
 
     drift_types = []
-    if committed_tasks_any and selected_work_minutes > remaining_capacity_minutes:
+    if relevant_committed_tasks and selected_work_minutes > remaining_capacity_minutes:
         drift_types.append("overload")
-    if top3_tasks_any and (
+    if relevant_top3_tasks and (
         (day_progress_ratio >= 0.5 and top3_progress_count == 0)
-        or (day_progress_ratio >= 0.8 and committed_completion_ratio < 0.4 and len(committed_tasks_any) >= 2)
+        or (day_progress_ratio >= 0.8 and committed_completion_ratio < 0.4 and len(relevant_committed_tasks) >= 2)
     ):
         drift_types.append("lagging")
     if pending_committed_tasks and remaining_focus_minutes > 0 and remaining_committed_minutes > remaining_focus_minutes:
@@ -550,9 +559,9 @@ def _build_drift_payload(
         "remaining_capacity_minutes": remaining_capacity_minutes,
         "selected_work_minutes": selected_work_minutes,
         "top3_progress_count": top3_progress_count,
-        "top3_total_count": len(top3_tasks_any),
+        "top3_total_count": len(relevant_top3_tasks),
         "committed_progress_count": committed_progress_count,
-        "committed_total_count": len(committed_tasks_any),
+        "committed_total_count": len(relevant_committed_tasks),
         "remaining_focus_minutes": remaining_focus_minutes,
         "remaining_buffer_minutes": remaining_buffer_minutes,
         "day_progress_ratio": round(day_progress_ratio, 4),

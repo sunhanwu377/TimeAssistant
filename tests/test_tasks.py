@@ -188,6 +188,40 @@ def test_create_task_supports_recurrence_fields(
     assert data["recurrence_end_at"].startswith("2026-04-30T23:59:59")
 
 
+def test_update_task_reschedules_recurring_task_past_recurrence_end_at(
+        client, auth_headers, default_list):
+    create_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Old recurring task",
+            "list_id": default_list,
+            "start_at": "2026-03-23T09:00:00",
+            "due_date": "2026-03-23T10:00:00",
+            "recurrence_rule": "weekly",
+            "recurrence_interval": 1,
+            "recurrence_days": [0],
+            "recurrence_end_at": "2026-03-24T00:00:00",
+        },
+        headers=auth_headers,
+    )
+    assert create_response.status_code == 201
+    task_id = create_response.get_json()["id"]
+
+    update_response = client.patch(
+        f"/api/tasks/{task_id}",
+        json={
+            "start_at": "2026-04-02T09:00:00",
+            "due_date": "2026-04-02T10:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    assert update_response.status_code == 200
+    data = update_response.get_json()
+    assert data["start_at"].startswith("2026-04-02T09:00:00")
+    assert data["recurrence_end_at"].startswith("2026-04-02T09:00:00")
+
+
 def test_create_task_validates_estimated_duration_minutes(
         client, auth_headers, default_list):
     response = client.post(
@@ -901,6 +935,61 @@ def test_today_overview_exposes_drift_card_and_supports_mark_complete(
     completed_data = complete_drift_response.get_json()
     assert completed_data["drift"]["card_visible"] is False
     assert completed_data["run"]["drift_card_completed_at"] is not None
+
+
+def test_drift_selected_work_minutes_only_counts_today_relevant_committed_tasks(
+        client, auth_headers, default_list):
+    today_task = client.post(
+        "/api/tasks",
+        json={
+            "title": "Today task",
+            "list_id": default_list,
+            "priority": "high",
+            "estimated_duration_minutes": 100,
+            "start_at": "2026-03-27T10:00:00",
+            "due_date": "2026-03-27T12:00:00",
+        },
+        headers=auth_headers,
+    )
+    future_task = client.post(
+        "/api/tasks",
+        json={
+            "title": "Future long task",
+            "list_id": default_list,
+            "priority": "medium",
+            "estimated_duration_minutes": 1500,
+            "start_at": "2026-04-03T09:00:00",
+            "due_date": "2026-04-03T20:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    today_task_id = today_task.get_json()["id"]
+    future_task_id = future_task.get_json()["id"]
+
+    complete_response = client.post(
+        "/api/tasks/daily-ritual/complete",
+        json={
+            "date": "2026-03-27",
+            "mode": "morning",
+            "top3_task_ids": [today_task_id],
+            "committed_task_ids": [today_task_id, future_task_id],
+            "candidate_task_ids": [today_task_id, future_task_id],
+        },
+        headers=auth_headers,
+    )
+    assert complete_response.status_code == 200
+
+    today_response = client.get(
+        "/api/tasks/today?date=2026-03-27",
+        headers=auth_headers,
+    )
+    assert today_response.status_code == 200
+    today_data = today_response.get_json()
+    snapshot = today_data["daily_ritual"]["drift"]["snapshot"]
+
+    assert snapshot["selected_work_minutes"] < 1000
+    assert "overload" not in (snapshot["drift_types"] or [])
 
 
 def test_create_external_task_requires_source(client, auth_headers, default_list):

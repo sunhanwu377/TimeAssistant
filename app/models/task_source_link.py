@@ -1,4 +1,5 @@
 import json
+from datetime import date, datetime
 
 from app.common.time import serialize_datetime
 from app.extensions import db
@@ -74,7 +75,11 @@ class TaskSourceLink(TimestampMixin, db.Model):
         return parsed if isinstance(parsed, dict) else {}
 
     def set_payload(self, payload):
-        self.payload_raw = json.dumps(payload or {}, ensure_ascii=True)
+        self.payload_raw = json.dumps(
+            payload or {},
+            ensure_ascii=True,
+            default=_serialize_payload_value,
+        )
 
     def to_dict(self):
         return {
@@ -92,3 +97,15 @@ class TaskSourceLink(TimestampMixin, db.Model):
             "created_at": serialize_datetime(self.created_at),
             "updated_at": serialize_datetime(self.updated_at),
         }
+
+
+def _serialize_payload_value(value):
+    if isinstance(value, datetime):
+        return serialize_datetime(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    raise TypeError(
+        "Object of type {0} is not JSON serializable".format(
+            value.__class__.__name__
+        )
+    )
