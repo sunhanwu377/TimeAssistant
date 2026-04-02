@@ -129,6 +129,7 @@ def build_today_overview_payload(user_id, target_date=None):
         "date": target_date.isoformat(),
         "capacity": build_daily_capacity_display_payload(user_id, target_date),
         "daily_ritual": build_daily_ritual_payload(user_id, target_date),
+        "evening_ritual": build_daily_ritual_payload(user_id, target_date, mode="evening"),
         "pending_tasks": [
             _serialize_task(item, list_name_map, target_date) for item in pending_tasks
         ],

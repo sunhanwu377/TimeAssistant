@@ -523,9 +523,13 @@ def get_today_overview():
 def get_daily_ritual():
     try:
         target_date = parse_capacity_date(request.args.get("date"))
+        mode = request.args.get("mode") or "morning"
     except ValueError:
         return jsonify({"message": "Invalid date format"}), 400
-    return jsonify(build_daily_ritual_payload(g.current_user.id, target_date))
+    try:
+        return jsonify(build_daily_ritual_payload(g.current_user.id, target_date, mode=mode))
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
 
 
 @tasks_bp.route("/tasks/daily-ritual", methods=["PUT"])

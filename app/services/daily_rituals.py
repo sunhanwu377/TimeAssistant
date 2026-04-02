@@ -6,9 +6,11 @@ from app.common.time import local_date, parse_iso_datetime, to_local_datetime, u
 from app.extensions import db
 from app.models import DailyRitualRun, DailyRitualTaskDecision, Task, TaskList
 from app.services.daily_capacity import build_daily_capacity_display_payload, parse_capacity_date
+from app.services.tasks.statuses import derive_task_status
 
-DECISION_TYPES = {"carryover", "defer", "backlog"}
+DECISION_TYPES = {"carryover", "defer", "backlog", "split", "drop"}
 RUN_STATUSES = {"draft", "completed", "abandoned"}
+RITUAL_MODES = {"morning", "evening"}
 
 PRIORITY_ORDER = {
     "high": 0,
@@ -70,6 +72,13 @@ def _serialize_task(task, list_name_map):
     return payload
 
 
+def _normalize_mode(raw_mode):
+    mode = str(raw_mode or "morning").strip().lower()
+    if mode not in RITUAL_MODES:
+        raise ValueError("unsupported ritual mode")
+    return mode
+
+
 def _normalize_task_ids(user_id, raw_ids, allow_empty=True):
     if raw_ids in (None, ""):
         return [] if allow_empty else None
@@ -98,16 +107,16 @@ def _normalize_decisions(user_id, raw_decisions):
     if raw_decisions in (None, ""):
         return []
     if not isinstance(raw_decisions, list):
-        raise ValueError("carryover_decisions must be a list")
+        raise ValueError("task_decisions must be a list")
     normalized = []
     seen = set()
     for item in raw_decisions:
         if not isinstance(item, dict):
-            raise ValueError("carryover_decisions items must be objects")
+            raise ValueError("task_decisions items must be objects")
         try:
             task_id = int(item.get("task_id"))
         except (TypeError, ValueError):
-            raise ValueError("carryover_decisions.task_id must be an integer")
+            raise ValueError("task_decisions.task_id must be an integer")
         if task_id in seen:
             continue
         task = db.session.get(Task, task_id)
@@ -115,7 +124,7 @@ def _normalize_decisions(user_id, raw_decisions):
             raise ValueError("task not found")
         decision_type = str(item.get("decision_type") or "carryover").strip().lower()
         if decision_type not in DECISION_TYPES:
-            raise ValueError("unsupported carryover decision")
+            raise ValueError("unsupported task decision")
         target_date = None
         if item.get("target_date") not in (None, ""):
             target_date = parse_capacity_date(item.get("target_date"))
@@ -135,7 +144,7 @@ def _apply_task_decision(task, decision, fallback_date):
     decision_type = decision["decision_type"]
     target_date = decision["target_date"] or fallback_date
 
-    if decision_type == "defer":
+    if decision_type in {"carryover", "defer"}:
         next_due = datetime.combine(target_date, time(hour=18, minute=0))
         task.due_date = parse_iso_datetime(next_due.isoformat())
         if task.start_at is not None:
@@ -143,11 +152,11 @@ def _apply_task_decision(task, decision, fallback_date):
             next_start = datetime.combine(target_date, local_start.timetz().replace(tzinfo=None))
             task.start_at = parse_iso_datetime(next_start.isoformat())
         task.reschedule_count = int(task.reschedule_count or 0) + 1
-    elif decision_type == "backlog":
+    elif decision_type in {"backlog", "split", "drop"}:
         task.start_at = None
         task.due_date = None
-    else:
-        task.status = "pending"
+    task.completed_at = None
+    task.status = derive_task_status(task)
 
 
 def _get_or_create_run(user_id, plan_date, mode="morning"):
@@ -183,6 +192,19 @@ def _get_yesterday_run(user_id, plan_date):
             user_id=user_id,
             plan_date=plan_date - timedelta(days=1),
             mode="morning",
+            status="completed",
+        )
+        .order_by(DailyRitualRun.completed_at.desc(), DailyRitualRun.id.desc())
+        .first()
+    )
+
+
+def _get_evening_run(user_id, plan_date):
+    return (
+        DailyRitualRun.query.filter_by(
+            user_id=user_id,
+            plan_date=plan_date,
+            mode="evening",
             status="completed",
         )
         .order_by(DailyRitualRun.completed_at.desc(), DailyRitualRun.id.desc())
@@ -240,6 +262,102 @@ def _build_candidate_tasks(user_id, plan_date, list_name_map):
     return prioritized[:12]
 
 
+def _build_tomorrow_candidate_tasks(user_id, plan_date):
+    tomorrow = plan_date + timedelta(days=1)
+    tasks = Task.query.filter(Task.user_id == user_id, Task.status != "completed").all()
+    prioritized = []
+    seen = set()
+    for task in sorted(tasks, key=lambda item: _task_sort_key(item, tomorrow)):
+        if task.id in seen:
+            continue
+        if _task_matches_date(task, tomorrow):
+            prioritized.append(task)
+            seen.add(task.id)
+            continue
+        if task.start_at is None and task.due_date is None:
+            prioritized.append(task)
+            seen.add(task.id)
+            continue
+        local_due = to_local_datetime(task.due_date) if task.due_date is not None else None
+        if local_due is not None and 0 <= (local_due.date() - tomorrow).days <= 2:
+            prioritized.append(task)
+            seen.add(task.id)
+    return prioritized[:12]
+
+
+def _collect_tasks_by_ids(user_id, task_ids):
+    tasks = []
+    seen = set()
+    for task_id in task_ids or []:
+        normalized_id = int(task_id)
+        if normalized_id in seen:
+            continue
+        task = db.session.get(Task, normalized_id)
+        if task is None or task.user_id != user_id or task.status == "completed":
+            continue
+        tasks.append(task)
+        seen.add(normalized_id)
+    return tasks
+
+
+def _collect_any_tasks_by_ids(user_id, task_ids):
+    tasks = []
+    seen = set()
+    for task_id in task_ids or []:
+        normalized_id = int(task_id)
+        if normalized_id in seen:
+            continue
+        task = db.session.get(Task, normalized_id)
+        if task is None or task.user_id != user_id:
+            continue
+        tasks.append(task)
+        seen.add(normalized_id)
+    return tasks
+
+
+def _build_completion_snapshot(user_id, plan_date, morning_run):
+    completed_tasks = Task.query.filter(
+        Task.user_id == user_id,
+        Task.status == "completed",
+        Task.completed_at.isnot(None),
+    ).all()
+    completed_today = [
+        item for item in completed_tasks if local_date(item.completed_at) == plan_date
+    ]
+    morning_top3 = _collect_any_tasks_by_ids(user_id, morning_run.top3_task_ids if morning_run else [])
+    morning_committed = _collect_any_tasks_by_ids(user_id, morning_run.committed_task_ids if morning_run else [])
+    top3_completed_count = 0
+    committed_completed_count = 0
+    for task_id in (morning_run.top3_task_ids if morning_run else []):
+        task = db.session.get(Task, task_id)
+        if task is not None and task.user_id == user_id and task.status == "completed" and local_date(task.completed_at) == plan_date:
+            top3_completed_count += 1
+    for task_id in (morning_run.committed_task_ids if morning_run else []):
+        task = db.session.get(Task, task_id)
+        if task is not None and task.user_id == user_id and task.status == "completed" and local_date(task.completed_at) == plan_date:
+            committed_completed_count += 1
+    unfinished_ids = []
+    for collection in (
+        morning_run.top3_task_ids if morning_run else [],
+        morning_run.committed_task_ids if morning_run else [],
+    ):
+        for task_id in collection:
+            task = db.session.get(Task, task_id)
+            if task is None or task.user_id != user_id or task.status == "completed":
+                continue
+            if task.id not in unfinished_ids:
+                unfinished_ids.append(task.id)
+    return {
+        "top3_total_count": len(morning_top3),
+        "top3_completed_count": top3_completed_count,
+        "committed_total_count": len(morning_committed),
+        "committed_completed_count": committed_completed_count,
+        "completed_task_ids": [item.id for item in completed_today],
+        "unfinished_task_ids": unfinished_ids,
+        "completed_task_count": len(completed_today),
+    }
+
+
 def _build_summary(top3_tasks, committed_tasks, capacity_payload):
     if not top3_tasks:
         return "今天还没有确认 Top 3。"
@@ -265,12 +383,36 @@ def _build_summary(top3_tasks, committed_tasks, capacity_payload):
     return summary
 
 
+def _build_evening_summary(completion_snapshot, tomorrow_seed_tasks, reflection_note=None, risk_note=None):
+    summary = "今日 Top 3 完成 {0}/{1}，承诺项完成 {2}/{3}".format(
+        int(completion_snapshot.get("top3_completed_count") or 0),
+        int(completion_snapshot.get("top3_total_count") or 0),
+        int(completion_snapshot.get("committed_completed_count") or 0),
+        int(completion_snapshot.get("committed_total_count") or 0),
+    )
+    if tomorrow_seed_tasks:
+        summary += "；明日预选 {0}".format("、".join(task.title for task in tomorrow_seed_tasks[:3]))
+    elif int(completion_snapshot.get("unfinished_task_ids") and len(completion_snapshot.get("unfinished_task_ids")) or 0):
+        summary += "；仍有未完成事项待处理"
+    if reflection_note:
+        summary += "；复盘：{0}".format(reflection_note)
+    elif risk_note:
+        summary += "；风险：{0}".format(risk_note)
+    return summary
+
+
 def _serialize_run_with_tasks(run, list_name_map):
     if run is None:
         return None
     payload = run.to_dict(include_decisions=True)
     task_ids = []
-    for collection in (run.top3_task_ids, run.committed_task_ids, run.candidate_task_ids):
+    for collection in (
+        run.top3_task_ids,
+        run.committed_task_ids,
+        run.candidate_task_ids,
+        run.tomorrow_candidate_task_ids,
+        run.tomorrow_top3_seed_task_ids,
+    ):
         for task_id in collection:
             if task_id not in task_ids:
                 task_ids.append(task_id)
@@ -284,44 +426,31 @@ def _serialize_run_with_tasks(run, list_name_map):
     return payload
 
 
-def build_daily_ritual_payload(user_id, target_date=None):
-    plan_date = target_date or local_date(utc_now())
-    list_name_map = {
-        item.id: item.name
-        for item in TaskList.query.filter_by(user_id=user_id).all()
-    }
-    current_run = _get_latest_run(user_id, plan_date)
+def _build_morning_ritual_payload(user_id, plan_date, list_name_map):
+    current_run = _get_latest_run(user_id, plan_date, mode="morning")
+    previous_evening_run = _get_evening_run(user_id, plan_date - timedelta(days=1))
     carryover_tasks, yesterday_run = _build_yesterday_carryover_tasks(user_id, plan_date)
     candidate_tasks = _build_candidate_tasks(user_id, plan_date, list_name_map)
     capacity_payload = build_daily_capacity_display_payload(user_id, plan_date)
 
-    selected_ids = set()
-    if current_run is not None:
-        selected_ids.update(current_run.top3_task_ids)
-        selected_ids.update(current_run.committed_task_ids)
-        selected_ids.update(current_run.candidate_task_ids)
+    if previous_evening_run is not None:
+        seeded_tasks = _collect_tasks_by_ids(user_id, previous_evening_run.tomorrow_top3_seed_task_ids)
+        seeded_tasks += _collect_tasks_by_ids(user_id, previous_evening_run.tomorrow_candidate_task_ids)
+        merged = []
+        seen = set()
+        for task in seeded_tasks + candidate_tasks:
+            if task.id in seen:
+                continue
+            merged.append(task)
+            seen.add(task.id)
+        candidate_tasks = merged[:12]
 
-    selected_tasks = []
-    for task_id in selected_ids:
-        task = db.session.get(Task, task_id)
-        if task is None or task.user_id != user_id or task.status == "completed":
-            continue
-        selected_tasks.append(task)
-
-    current_top3_tasks = []
-    current_committed_tasks = []
-    if current_run is not None:
-        for task_id in current_run.top3_task_ids:
-            task = db.session.get(Task, task_id)
-            if task is not None and task.user_id == user_id and task.status != "completed":
-                current_top3_tasks.append(task)
-        for task_id in current_run.committed_task_ids:
-            task = db.session.get(Task, task_id)
-            if task is not None and task.user_id == user_id and task.status != "completed":
-                current_committed_tasks.append(task)
+    current_top3_tasks = _collect_tasks_by_ids(user_id, current_run.top3_task_ids if current_run else [])
+    current_committed_tasks = _collect_tasks_by_ids(user_id, current_run.committed_task_ids if current_run else [])
 
     return {
         "plan_date": plan_date.isoformat(),
+        "mode": "morning",
         "run": _serialize_run_with_tasks(current_run, list_name_map),
         "status": current_run.status if current_run is not None else "idle",
         "summary": current_run.summary if current_run is not None else None,
@@ -331,35 +460,108 @@ def build_daily_ritual_payload(user_id, target_date=None):
         "candidate_tasks": [_serialize_task(item, list_name_map) for item in candidate_tasks],
         "capacity": capacity_payload,
         "yesterday_run": yesterday_run.to_dict(include_decisions=True) if yesterday_run is not None else None,
+        "previous_evening_run": _serialize_run_with_tasks(previous_evening_run, list_name_map),
     }
+
+
+def _build_evening_ritual_payload(user_id, plan_date, list_name_map):
+    current_run = _get_latest_run(user_id, plan_date, mode="evening")
+    morning_run = _get_latest_run(user_id, plan_date, mode="morning")
+    completion_snapshot = current_run.parsed_completion_snapshot if current_run is not None and current_run.parsed_completion_snapshot else _build_completion_snapshot(
+        user_id, plan_date, morning_run
+    )
+    completed_tasks = _collect_any_tasks_by_ids(user_id, completion_snapshot.get("completed_task_ids") or [])
+    unfinished_tasks = _collect_tasks_by_ids(user_id, completion_snapshot.get("unfinished_task_ids") or [])
+    if not unfinished_tasks:
+        pending_today = Task.query.filter(Task.user_id == user_id, Task.status != "completed").all()
+        unfinished_tasks = [
+            item for item in pending_today if _task_matches_date(item, plan_date) or _task_is_carryover(item, plan_date)
+        ][:8]
+    tomorrow_candidate_tasks = _build_tomorrow_candidate_tasks(user_id, plan_date)
+    if current_run is not None and current_run.tomorrow_candidate_task_ids:
+        selected = _collect_tasks_by_ids(user_id, current_run.tomorrow_candidate_task_ids)
+        merged = []
+        seen = set()
+        for task in selected + tomorrow_candidate_tasks:
+            if task.id in seen:
+                continue
+            merged.append(task)
+            seen.add(task.id)
+        tomorrow_candidate_tasks = merged[:12]
+    tomorrow_top3_seed_tasks = _collect_tasks_by_ids(
+        user_id,
+        current_run.tomorrow_top3_seed_task_ids if current_run is not None else [],
+    )
+    return {
+        "plan_date": plan_date.isoformat(),
+        "mode": "evening",
+        "run": _serialize_run_with_tasks(current_run, list_name_map),
+        "status": current_run.status if current_run is not None else "idle",
+        "summary": current_run.summary if current_run is not None else None,
+        "morning_run": _serialize_run_with_tasks(morning_run, list_name_map),
+        "completion_overview": completion_snapshot,
+        "completed_tasks": [_serialize_task(item, list_name_map) for item in completed_tasks],
+        "unfinished_tasks": [_serialize_task(item, list_name_map) for item in unfinished_tasks],
+        "tomorrow_candidate_tasks": [_serialize_task(item, list_name_map) for item in tomorrow_candidate_tasks],
+        "tomorrow_top3_seed_tasks": [_serialize_task(item, list_name_map) for item in tomorrow_top3_seed_tasks],
+        "capacity": build_daily_capacity_display_payload(user_id, plan_date),
+    }
+
+
+def build_daily_ritual_payload(user_id, target_date=None, mode="morning"):
+    plan_date = target_date or local_date(utc_now())
+    normalized_mode = _normalize_mode(mode)
+    list_name_map = {
+        item.id: item.name
+        for item in TaskList.query.filter_by(user_id=user_id).all()
+    }
+    if normalized_mode == "evening":
+        return _build_evening_ritual_payload(user_id, plan_date, list_name_map)
+    return _build_morning_ritual_payload(user_id, plan_date, list_name_map)
 
 
 def save_daily_ritual(user_id, target_date, payload, mark_completed=False):
     if not isinstance(payload, dict):
         raise ValueError("payload must be an object")
 
+    mode = _normalize_mode(payload.get("mode"))
     top3_task_ids = _normalize_task_ids(user_id, payload.get("top3_task_ids"))
     committed_task_ids = _normalize_task_ids(user_id, payload.get("committed_task_ids"))
     candidate_task_ids = _normalize_task_ids(user_id, payload.get("candidate_task_ids"))
-    carryover_decisions = _normalize_decisions(user_id, payload.get("carryover_decisions"))
+    task_decisions = _normalize_decisions(
+        user_id,
+        payload.get("task_decisions", payload.get("carryover_decisions")),
+    )
+    tomorrow_candidate_task_ids = _normalize_task_ids(user_id, payload.get("tomorrow_candidate_task_ids"))
+    tomorrow_top3_seed_task_ids = _normalize_task_ids(user_id, payload.get("tomorrow_top3_seed_task_ids"))
 
     if top3_task_ids and len(top3_task_ids) > 3:
         raise ValueError("top3_task_ids can contain at most 3 tasks")
-    if mark_completed and not top3_task_ids:
+    if tomorrow_top3_seed_task_ids and len(tomorrow_top3_seed_task_ids) > 3:
+        raise ValueError("tomorrow_top3_seed_task_ids can contain at most 3 tasks")
+    if mark_completed and mode == "morning" and not top3_task_ids:
         raise ValueError("top3_task_ids is required to complete ritual")
 
     for task_id in top3_task_ids:
         if task_id not in committed_task_ids:
             committed_task_ids.append(task_id)
+    for task_id in tomorrow_top3_seed_task_ids:
+        if task_id not in tomorrow_candidate_task_ids:
+            tomorrow_candidate_task_ids.append(task_id)
 
-    run = _get_or_create_run(user_id, target_date)
-    run.set_top3_task_ids(top3_task_ids)
-    run.set_committed_task_ids(committed_task_ids)
-    run.set_candidate_task_ids(candidate_task_ids)
+    run = _get_or_create_run(user_id, target_date, mode=mode)
+    if mode == "morning":
+        run.set_top3_task_ids(top3_task_ids)
+        run.set_committed_task_ids(committed_task_ids)
+        run.set_candidate_task_ids(candidate_task_ids)
+    else:
+        run.set_tomorrow_candidate_task_ids(tomorrow_candidate_task_ids)
+        run.set_tomorrow_top3_seed_task_ids(tomorrow_top3_seed_task_ids)
     run.set_capacity_snapshot(build_daily_capacity_display_payload(user_id, target_date))
 
     carryover_snapshot = []
-    for decision in carryover_decisions:
+    decision_fallback_date = target_date if mode == "morning" else target_date + timedelta(days=1)
+    for decision in task_decisions:
         task = db.session.get(Task, decision["task_id"])
         if task is None or task.user_id != user_id:
             continue
@@ -371,13 +573,13 @@ def save_daily_ritual(user_id, target_date, payload, mark_completed=False):
                 "target_date": decision["target_date"].isoformat() if decision["target_date"] else None,
             }
         )
-        _apply_task_decision(task, decision, target_date)
+        _apply_task_decision(task, decision, decision_fallback_date)
     run.set_carryover_snapshot(carryover_snapshot)
 
     for decision in list(run.decisions):
         db.session.delete(decision)
     db.session.flush()
-    for decision in carryover_decisions:
+    for decision in task_decisions:
         db.session.add(
             DailyRitualTaskDecision(
                 ritual_run_id=run.id,
@@ -388,18 +590,35 @@ def save_daily_ritual(user_id, target_date, payload, mark_completed=False):
             )
         )
 
-    top3_tasks = [db.session.get(Task, task_id) for task_id in top3_task_ids]
-    committed_tasks = [db.session.get(Task, task_id) for task_id in committed_task_ids]
-    top3_tasks = [item for item in top3_tasks if item is not None]
-    committed_tasks = [item for item in committed_tasks if item is not None]
-    run.summary = str(payload.get("summary") or "").strip() or _build_summary(
-        top3_tasks,
-        committed_tasks,
-        run.parsed_capacity_snapshot,
-    )
+    if mode == "morning":
+        top3_tasks = [db.session.get(Task, task_id) for task_id in top3_task_ids]
+        committed_tasks = [db.session.get(Task, task_id) for task_id in committed_task_ids]
+        top3_tasks = [item for item in top3_tasks if item is not None]
+        committed_tasks = [item for item in committed_tasks if item is not None]
+        run.summary = str(payload.get("summary") or "").strip() or _build_summary(
+            top3_tasks,
+            committed_tasks,
+            run.parsed_capacity_snapshot,
+        )
+    else:
+        run.reflection_note = str(payload.get("reflection_note") or "").strip() or None
+        run.risk_note = str(payload.get("risk_note") or "").strip() or None
+        morning_run = _get_latest_run(user_id, target_date, mode="morning")
+        completion_snapshot = _build_completion_snapshot(user_id, target_date, morning_run)
+        run.set_completion_snapshot(completion_snapshot)
+        tomorrow_seed_tasks = [
+            db.session.get(Task, task_id) for task_id in tomorrow_top3_seed_task_ids
+        ]
+        tomorrow_seed_tasks = [item for item in tomorrow_seed_tasks if item is not None]
+        run.summary = str(payload.get("summary") or "").strip() or _build_evening_summary(
+            completion_snapshot,
+            tomorrow_seed_tasks,
+            reflection_note=run.reflection_note,
+            risk_note=run.risk_note,
+        )
     run.status = "completed" if mark_completed else str(payload.get("status") or "draft").strip().lower()
     if run.status not in RUN_STATUSES:
         raise ValueError("unsupported ritual status")
     run.completed_at = utc_now() if run.status == "completed" else None
     db.session.commit()
-    return build_daily_ritual_payload(user_id, target_date)
+    return build_daily_ritual_payload(user_id, target_date, mode=mode)
