@@ -50,6 +50,13 @@ const listDrag = reactive({
 const openCapacityMarkerKey = ref('')
 const previewTask = ref(null)
 const previewOpenPanel = ref('schedule')
+const ritualOpen = ref(false)
+const ritualForm = reactive({
+  top3TaskIds: [],
+  committedTaskIds: [],
+  candidateTaskIds: [],
+  carryoverDecisions: [],
+})
 const previewForm = reactive({
   title: '',
   list_id: '',
@@ -491,6 +498,163 @@ async function respondProposal(action) {
   }
 }
 
+function buildInitialRitualForm() {
+  const payload = todayOverview.value?.daily_ritual || {}
+  const run = payload?.run || null
+  const candidateTaskIds = Array.isArray(payload?.candidate_tasks)
+    ? payload.candidate_tasks.map((item) => Number(item.id)).filter(Boolean)
+    : []
+  const carryoverDecisions = Array.isArray(payload?.carryover_tasks)
+    ? payload.carryover_tasks.map((item, index) => ({
+        task_id: Number(item.id),
+        decision_type: 'carryover',
+        target_date: shiftDateKey(selectedDate.value, index === 0 ? 0 : 1),
+      }))
+    : []
+  ritualForm.top3TaskIds = Array.isArray(run?.top3_task_ids) && run.top3_task_ids.length
+    ? run.top3_task_ids.map((item) => Number(item))
+    : candidateTaskIds.slice(0, Math.min(3, candidateTaskIds.length))
+  ritualForm.committedTaskIds = Array.isArray(run?.committed_task_ids) && run.committed_task_ids.length
+    ? run.committed_task_ids.map((item) => Number(item))
+    : [...ritualForm.top3TaskIds]
+  ritualForm.candidateTaskIds = Array.isArray(run?.candidate_task_ids) && run.candidate_task_ids.length
+    ? run.candidate_task_ids.map((item) => Number(item))
+    : candidateTaskIds
+  if (Array.isArray(run?.decisions) && run.decisions.length) {
+    ritualForm.carryoverDecisions = run.decisions.map((item) => ({
+      task_id: Number(item.task_id),
+      decision_type: String(item.decision_type || 'carryover'),
+      target_date: item.target_date || shiftDateKey(selectedDate.value, 1),
+    }))
+    return
+  }
+  ritualForm.carryoverDecisions = carryoverDecisions
+}
+
+function openRitualModal() {
+  buildInitialRitualForm()
+  ritualOpen.value = true
+}
+
+function closeRitualModal() {
+  ritualOpen.value = false
+}
+
+function hasRitualTask(taskId, collection) {
+  return collection.includes(Number(taskId))
+}
+
+function toggleRitualTop3(taskId) {
+  const normalizedId = Number(taskId)
+  if (!normalizedId) {
+    return
+  }
+  if (hasRitualTask(normalizedId, ritualForm.top3TaskIds)) {
+    ritualForm.top3TaskIds = ritualForm.top3TaskIds.filter((item) => item !== normalizedId)
+    return
+  }
+  if (ritualForm.top3TaskIds.length >= 3) {
+    ritualForm.top3TaskIds = [...ritualForm.top3TaskIds.slice(1), normalizedId]
+  } else {
+    ritualForm.top3TaskIds = [...ritualForm.top3TaskIds, normalizedId]
+  }
+  if (!hasRitualTask(normalizedId, ritualForm.committedTaskIds)) {
+    ritualForm.committedTaskIds = [...ritualForm.committedTaskIds, normalizedId]
+  }
+}
+
+function toggleRitualCommitted(taskId) {
+  const normalizedId = Number(taskId)
+  if (!normalizedId) {
+    return
+  }
+  if (hasRitualTask(normalizedId, ritualForm.committedTaskIds)) {
+    ritualForm.committedTaskIds = ritualForm.committedTaskIds.filter((item) => item !== normalizedId)
+    ritualForm.top3TaskIds = ritualForm.top3TaskIds.filter((item) => item !== normalizedId)
+    return
+  }
+  ritualForm.committedTaskIds = [...ritualForm.committedTaskIds, normalizedId]
+}
+
+function updateCarryoverDecision(taskId, decisionType) {
+  const normalizedId = Number(taskId)
+  const nextTargetDate = decisionType === 'defer' ? shiftDateKey(selectedDate.value, 1) : selectedDate.value
+  const current = ritualForm.carryoverDecisions.find((item) => Number(item.task_id) === normalizedId)
+  if (current) {
+    current.decision_type = decisionType
+    current.target_date = nextTargetDate
+    return
+  }
+  ritualForm.carryoverDecisions = [
+    ...ritualForm.carryoverDecisions,
+    {
+      task_id: normalizedId,
+      decision_type: decisionType,
+      target_date: nextTargetDate,
+    },
+  ]
+}
+
+function getCarryoverDecision(taskId) {
+  return ritualForm.carryoverDecisions.find((item) => Number(item.task_id) === Number(taskId)) || {
+    task_id: Number(taskId),
+    decision_type: 'carryover',
+    target_date: selectedDate.value,
+  }
+}
+
+function buildRitualPayload() {
+  return {
+    date: selectedDate.value,
+    top3_task_ids: ritualForm.top3TaskIds,
+    committed_task_ids: ritualForm.committedTaskIds,
+    candidate_task_ids: ritualForm.candidateTaskIds,
+    carryover_decisions: ritualForm.carryoverDecisions.map((item) => ({
+      task_id: Number(item.task_id),
+      decision_type: String(item.decision_type || 'carryover'),
+      target_date: item.target_date || selectedDate.value,
+    })),
+  }
+}
+
+async function saveRitualDraft() {
+  actionLoading.value = true
+  message.value = ''
+  error.value = ''
+  try {
+    await request('/api/tasks/daily-ritual', {
+      method: 'PUT',
+      body: JSON.stringify(buildRitualPayload()),
+    })
+    message.value = '今日计划草稿已保存'
+    ritualOpen.value = false
+    await loadTodayOverview()
+  } catch (requestError) {
+    error.value = requestError.message
+  } finally {
+    actionLoading.value = false
+  }
+}
+
+async function completeRitual() {
+  actionLoading.value = true
+  message.value = ''
+  error.value = ''
+  try {
+    await request('/api/tasks/daily-ritual/complete', {
+      method: 'POST',
+      body: JSON.stringify(buildRitualPayload()),
+    })
+    message.value = '今日计划已确认'
+    ritualOpen.value = false
+    await loadTodayOverview()
+  } catch (requestError) {
+    error.value = requestError.message
+  } finally {
+    actionLoading.value = false
+  }
+}
+
 function buildTimeAxisTaskLayouts(items, dayKey) {
   const visibleStartMinutes = timelineStartHour * 60
   const visibleEndMinutes = timelineEndHour * 60
@@ -821,6 +985,12 @@ const pendingTasks = computed(() => todayOverview.value?.pending_tasks || [])
 const completedTasks = computed(() => todayOverview.value?.completed_tasks || [])
 const pendingProposal = computed(() => todayOverview.value?.pending_proposal || null)
 const capacity = computed(() => todayOverview.value?.capacity || null)
+const dailyRitual = computed(() => todayOverview.value?.daily_ritual || null)
+const ritualRun = computed(() => dailyRitual.value?.run || null)
+const ritualTop3Ids = computed(() => new Set((dailyRitual.value?.top3_tasks || []).map((item) => String(item.id))))
+const ritualCommittedIds = computed(() => new Set((dailyRitual.value?.committed_tasks || []).map((item) => String(item.id))))
+const ritualCandidateTasks = computed(() => dailyRitual.value?.candidate_tasks || [])
+const ritualCarryoverTasks = computed(() => dailyRitual.value?.carryover_tasks || [])
 
 const suggestionMapByTaskId = computed(() => {
   const result = new Map()
@@ -841,6 +1011,22 @@ const toolbarStats = computed(() => {
     `延续 ${summary.carryover_task_count || 0}`,
     `剩余 ${formatDuration(capacityPayload.remaining_minutes || 0)}`,
   ]
+})
+
+const ritualSelectionSummary = computed(() => {
+  const candidateMap = new Map(ritualCandidateTasks.value.map((item) => [Number(item.id), item]))
+  const top3Tasks = ritualForm.top3TaskIds
+    .map((item) => candidateMap.get(Number(item)) || pendingTasks.value.find((task) => Number(task.id) === Number(item)))
+    .filter(Boolean)
+  const committedTasks = ritualForm.committedTaskIds
+    .map((item) => candidateMap.get(Number(item)) || pendingTasks.value.find((task) => Number(task.id) === Number(item)))
+    .filter(Boolean)
+  const totalMinutes = committedTasks.reduce((sum, item) => sum + Number(item.estimated_duration_minutes || 0), 0)
+  return {
+    top3Tasks,
+    committedTasks,
+    totalMinutes,
+  }
 })
 
 const previewMetaSummary = computed(() => {
@@ -1067,6 +1253,30 @@ onBeforeUnmount(() => {
       <p v-if="message" class="today-feedback success">{{ message }}</p>
       <p v-if="error" class="today-feedback error">{{ error }}</p>
 
+      <section v-if="dailyRitual" class="ritual-summary-card" :class="{ completed: ritualRun?.status === 'completed' }">
+        <div class="ritual-summary-copy">
+          <p class="board-caption">Daily Ritual</p>
+          <strong v-if="ritualRun?.status === 'completed'">{{ ritualRun?.summary || '今日计划已确认' }}</strong>
+          <strong v-else-if="ritualRun?.status === 'draft'">今日计划已保存为草稿，继续补完 Top 3 和承诺项。</strong>
+          <strong v-else>开始一次晨间规划，先处理昨日遗留，再确认今天的 Top 3。</strong>
+          <div v-if="(dailyRitual.top3_tasks || []).length" class="ritual-chip-row">
+            <span v-for="task in dailyRitual.top3_tasks" :key="`ritual-top3-${task.id}`" class="ritual-chip strong">
+              Top 3 · {{ task.title }}
+            </span>
+          </div>
+          <div v-else class="ritual-chip-row">
+            <span class="ritual-chip">延续 {{ ritualCarryoverTasks.length }}</span>
+            <span class="ritual-chip">候选 {{ ritualCandidateTasks.length }}</span>
+            <span class="ritual-chip">剩余 {{ formatDuration(dailyRitual.capacity?.remaining_minutes || 0) }}</span>
+          </div>
+        </div>
+        <div class="ritual-summary-actions">
+          <button type="button" class="primary-button compact" :disabled="actionLoading" @click="openRitualModal">
+            {{ ritualRun?.status === 'completed' ? '编辑今日计划' : (ritualRun?.status === 'draft' ? '继续规划' : '开始今日计划') }}
+          </button>
+        </div>
+      </section>
+
       <section class="today-layout">
         <div class="today-list-column">
           <section v-if="pendingProposal" class="today-proposal-strip">
@@ -1112,6 +1322,8 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="tick-meta">
                   <span v-if="task.is_overdue_carryover" class="meta-badge today-badge danger">延续事项</span>
+                  <span v-if="ritualTop3Ids.has(String(task.id))" class="meta-badge today-badge top3">Top 3</span>
+                  <span v-else-if="ritualCommittedIds.has(String(task.id))" class="meta-badge today-badge committed">承诺项</span>
                   <span v-if="suggestionMapByTaskId.has(String(task.id))" class="meta-badge today-badge ai">AI 建议</span>
                   <span v-if="formatTaskTimeRange(task)" class="meta-badge">🕒 {{ formatTaskTimeRange(task) }}</span>
                   <span v-if="formatDuration(task.estimated_duration_minutes)" class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
@@ -1447,6 +1659,154 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <div v-if="ritualOpen" class="modal-mask" @click.self="closeRitualModal">
+      <div class="modal-panel daily-ritual-modal">
+        <div class="modal-head">
+          <div class="today-preview-head">
+            <div class="today-preview-head-row">
+              <div class="today-preview-head-inline">
+                <p class="settings-panel-label">Daily Ritual</p>
+                <h2>{{ formatDateLabel(selectedDate) }} 计划确认</h2>
+              </div>
+              <div class="today-preview-head-actions">
+                <button type="button" class="ghost-button compact" @click="closeRitualModal">关闭</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="daily-ritual-body">
+          <section class="daily-ritual-block">
+            <div class="group-head">
+              <h3>Step 1 · 昨日遗留</h3>
+              <span>{{ ritualCarryoverTasks.length }}</span>
+            </div>
+            <p class="daily-ritual-note">先决定昨日没收掉的事项今天怎么处理。</p>
+            <div v-if="!ritualCarryoverTasks.length" class="today-empty-state">没有需要处理的遗留事项。</div>
+            <div v-else class="daily-ritual-list">
+              <article v-for="task in ritualCarryoverTasks" :key="`ritual-carry-${task.id}`" class="daily-ritual-item">
+                <div class="daily-ritual-item-copy">
+                  <strong>{{ getTaskIdLabel(task) }} {{ task.title }}</strong>
+                  <p>{{ task.description || task.list_name || '未填写描述' }}</p>
+                </div>
+                <div class="daily-ritual-item-actions">
+                  <button
+                    type="button"
+                    class="tool-chip"
+                    :class="{ active: getCarryoverDecision(task.id).decision_type === 'carryover' }"
+                    @click="updateCarryoverDecision(task.id, 'carryover')"
+                  >
+                    今天继续
+                  </button>
+                  <button
+                    type="button"
+                    class="tool-chip"
+                    :class="{ active: getCarryoverDecision(task.id).decision_type === 'defer' }"
+                    @click="updateCarryoverDecision(task.id, 'defer')"
+                  >
+                    顺延明天
+                  </button>
+                  <button
+                    type="button"
+                    class="tool-chip"
+                    :class="{ active: getCarryoverDecision(task.id).decision_type === 'backlog' }"
+                    @click="updateCarryoverDecision(task.id, 'backlog')"
+                  >
+                    回收集箱
+                  </button>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="daily-ritual-block">
+            <div class="group-head">
+              <h3>Step 2 · 选择 Top 3 与承诺项</h3>
+              <span>{{ ritualSelectionSummary.top3Tasks.length }}/3</span>
+            </div>
+            <p class="daily-ritual-note">Top 3 是今天必须推进的任务，承诺项表示今天准备做。</p>
+            <div class="daily-ritual-list">
+              <article v-for="task in ritualCandidateTasks" :key="`ritual-candidate-${task.id}`" class="daily-ritual-item">
+                <div class="daily-ritual-item-copy">
+                  <strong>{{ getTaskIdLabel(task) }} {{ task.title }}</strong>
+                  <p>{{ task.weekly_goal?.title || task.description || task.list_name || '未填写描述' }}</p>
+                  <div class="tick-meta">
+                    <span v-if="task.is_overdue_carryover" class="meta-badge today-badge danger">延续事项</span>
+                    <span v-if="task.weekly_goal?.title" class="meta-badge">◎ {{ task.weekly_goal.title }}</span>
+                    <span v-if="formatTaskTimeRange(task)" class="meta-badge">🕒 {{ formatTaskTimeRange(task) }}</span>
+                    <span class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
+                  </div>
+                </div>
+                <div class="daily-ritual-item-actions">
+                  <button
+                    type="button"
+                    class="tool-chip"
+                    :class="{ active: hasRitualTask(task.id, ritualForm.top3TaskIds) }"
+                    @click="toggleRitualTop3(task.id)"
+                  >
+                    Top 3
+                  </button>
+                  <button
+                    type="button"
+                    class="tool-chip"
+                    :class="{ active: hasRitualTask(task.id, ritualForm.committedTaskIds) }"
+                    @click="toggleRitualCommitted(task.id)"
+                  >
+                    承诺项
+                  </button>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="daily-ritual-block review">
+            <div class="group-head">
+              <h3>Step 3 · 审核今日负载</h3>
+              <span>{{ formatDuration(ritualSelectionSummary.totalMinutes) }}</span>
+            </div>
+            <div class="ritual-chip-row">
+              <span class="ritual-chip">总容量 {{ formatDuration(dailyRitual.capacity?.total_capacity_minutes || 0) }}</span>
+              <span class="ritual-chip">剩余 {{ formatDuration(dailyRitual.capacity?.remaining_minutes || 0) }}</span>
+              <span class="ritual-chip" :class="{ danger: dailyRitual.capacity?.has_overload }">
+                {{ dailyRitual.capacity?.has_overload ? '已超载' : '未超载' }}
+              </span>
+            </div>
+            <div class="daily-ritual-review-grid">
+              <div>
+                <p class="settings-panel-label">Top 3</p>
+                <ul class="daily-ritual-picked">
+                  <li v-for="task in ritualSelectionSummary.top3Tasks" :key="`picked-top3-${task.id}`">{{ task.title }}</li>
+                  <li v-if="!ritualSelectionSummary.top3Tasks.length">尚未选择</li>
+                </ul>
+              </div>
+              <div>
+                <p class="settings-panel-label">承诺项</p>
+                <ul class="daily-ritual-picked">
+                  <li v-for="task in ritualSelectionSummary.committedTasks" :key="`picked-commit-${task.id}`">
+                    {{ task.title }} · {{ formatDuration(task.estimated_duration_minutes) }}
+                  </li>
+                  <li v-if="!ritualSelectionSummary.committedTasks.length">尚未选择</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <section class="today-preview-footer">
+          <div class="today-preview-footer-meta"></div>
+          <div class="today-preview-footer-groups">
+            <div class="today-preview-footer-actions today-preview-footer-actions-left"></div>
+            <div class="today-preview-footer-actions today-preview-footer-actions-right">
+              <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="saveRitualDraft">保存草稿</button>
+              <button type="button" class="primary-button compact" :disabled="actionLoading || !ritualSelectionSummary.top3Tasks.length" @click="completeRitual">
+                确认今日计划
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
 </template>
 
@@ -1518,6 +1878,68 @@ onBeforeUnmount(() => {
 
 .today-feedback.error {
   background: rgba(185, 28, 28, 0.12);
+  color: #b91c1c;
+}
+
+.ritual-summary-card {
+  padding: 14px 16px;
+  border: 1px solid rgba(216, 223, 235, 0.76);
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 244, 221, 0.94) 0%, rgba(255, 255, 255, 0.98) 100%);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+
+.ritual-summary-card.completed {
+  background: linear-gradient(135deg, rgba(232, 244, 238, 0.94) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.ritual-summary-copy {
+  display: grid;
+  gap: 8px;
+}
+
+.ritual-summary-copy strong {
+  color: #172033;
+  font-size: 16px;
+}
+
+.ritual-summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ritual-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ritual-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(216, 223, 235, 0.9);
+  color: #465168;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ritual-chip.strong {
+  background: rgba(28, 80, 172, 0.1);
+  border-color: rgba(28, 80, 172, 0.18);
+  color: #1d4f9b;
+}
+
+.ritual-chip.danger {
+  background: rgba(185, 28, 28, 0.1);
+  border-color: rgba(185, 28, 28, 0.18);
   color: #b91c1c;
 }
 
@@ -1718,6 +2140,16 @@ onBeforeUnmount(() => {
   color: #9b5d1a !important;
 }
 
+.today-badge.top3 {
+  background: rgba(28, 80, 172, 0.12) !important;
+  color: #1d4f9b !important;
+}
+
+.today-badge.committed {
+  background: rgba(31, 120, 94, 0.12) !important;
+  color: #12735f !important;
+}
+
 .today-badge.danger {
   background: rgba(220, 38, 38, 0.12) !important;
   color: #b91c1c !important;
@@ -1813,6 +2245,91 @@ onBeforeUnmount(() => {
   border-style: dashed;
 }
 
+.daily-ritual-modal {
+  width: min(960px, calc(100vw - 32px));
+  display: grid;
+  gap: 14px;
+}
+
+.daily-ritual-body {
+  display: grid;
+  gap: 12px;
+  max-height: min(72vh, 760px);
+  overflow: auto;
+}
+
+.daily-ritual-block {
+  padding: 14px;
+  border: 1px solid rgba(216, 223, 235, 0.76);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.96);
+  display: grid;
+  gap: 12px;
+}
+
+.daily-ritual-block.review {
+  background: linear-gradient(180deg, rgba(249, 251, 255, 0.98) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.daily-ritual-note {
+  margin: 0;
+  color: #5c687c;
+  font-size: 13px;
+}
+
+.daily-ritual-list {
+  display: grid;
+  gap: 10px;
+}
+
+.daily-ritual-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: #fbfcfe;
+}
+
+.daily-ritual-item-copy {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.daily-ritual-item-copy strong {
+  color: #182235;
+}
+
+.daily-ritual-item-copy p {
+  margin: 0;
+  color: #5c687c;
+  font-size: 13px;
+}
+
+.daily-ritual-item-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+
+.daily-ritual-review-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.daily-ritual-picked {
+  margin: 0;
+  padding-left: 18px;
+  color: #334155;
+  display: grid;
+  gap: 6px;
+}
+
 .meta-ai-state {
   background: rgba(201, 133, 63, 0.14) !important;
   color: #9b5d1a !important;
@@ -1827,6 +2344,16 @@ onBeforeUnmount(() => {
 
 @media (max-width: 1100px) {
   .today-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .ritual-summary-card,
+  .daily-ritual-item {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
+
+  .daily-ritual-review-grid {
     grid-template-columns: 1fr;
   }
 }

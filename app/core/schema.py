@@ -7,6 +7,48 @@ def ensure_compatible_schema():
     # Keep old SQLite files bootable by patching additive columns in place.
     inspector = inspect(db.engine)
     tables = inspector.get_table_names()
+    if "daily_ritual_runs" not in tables:
+        db.session.execute(text(
+            "CREATE TABLE daily_ritual_runs ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "plan_date DATE NOT NULL, "
+            "mode VARCHAR(20) NOT NULL DEFAULT 'morning', "
+            "status VARCHAR(20) NOT NULL DEFAULT 'draft', "
+            "summary TEXT, "
+            "top3_task_ids_raw TEXT NOT NULL DEFAULT '[]', "
+            "committed_task_ids_raw TEXT NOT NULL DEFAULT '[]', "
+            "candidate_task_ids_raw TEXT NOT NULL DEFAULT '[]', "
+            "carryover_snapshot TEXT NOT NULL DEFAULT '[]', "
+            "capacity_snapshot TEXT NOT NULL DEFAULT '{}', "
+            "completed_at DATETIME, "
+            "user_id INTEGER NOT NULL, "
+            "created_at DATETIME NOT NULL, "
+            "updated_at DATETIME NOT NULL, "
+            "FOREIGN KEY(user_id) REFERENCES users (id)"
+            ")"
+        ))
+        db.session.commit()
+        inspector = inspect(db.engine)
+        tables = inspector.get_table_names()
+
+    if "daily_ritual_task_decisions" not in tables:
+        db.session.execute(text(
+            "CREATE TABLE daily_ritual_task_decisions ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "decision_type VARCHAR(20) NOT NULL, "
+            "target_date DATE, "
+            "note TEXT, "
+            "ritual_run_id INTEGER NOT NULL, "
+            "task_id INTEGER NOT NULL, "
+            "created_at DATETIME NOT NULL, "
+            "updated_at DATETIME NOT NULL, "
+            "FOREIGN KEY(ritual_run_id) REFERENCES daily_ritual_runs (id), "
+            "FOREIGN KEY(task_id) REFERENCES tasks (id)"
+            ")"
+        ))
+        db.session.commit()
+        inspector = inspect(db.engine)
+        tables = inspector.get_table_names()
     if "weekly_goals" not in tables:
         db.session.execute(text(
             "CREATE TABLE weekly_goals ("
