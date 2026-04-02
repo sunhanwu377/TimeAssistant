@@ -453,7 +453,10 @@ def apply_task_payload(user_id, task, payload, partial=True):
         if task.recurrence_end_at:
             anchor = task.start_at or task.due_date or task.reminder_at
             if anchor and task.recurrence_end_at < anchor:
-                return "recurrence_end_at must be later than the task schedule"
+                if partial and "recurrence_end_at" not in payload:
+                    task.recurrence_end_at = anchor
+                else:
+                    return "recurrence_end_at must be later than the task schedule"
 
     if task.status != "completed":
         task.completed_at = None
