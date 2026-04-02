@@ -52,6 +52,10 @@ const previewTask = ref(null)
 const previewOpenPanel = ref('schedule')
 const ritualOpen = ref(false)
 const ritualMode = ref('morning')
+const ritualCardVisibility = reactive({
+  morning: true,
+  evening: true,
+})
 const ritualForm = reactive({
   top3TaskIds: [],
   committedTaskIds: [],
@@ -582,6 +586,22 @@ function buildInitialRitualForm(mode = 'morning') {
 function openRitualModal(mode = 'morning') {
   buildInitialRitualForm(mode)
   ritualOpen.value = true
+}
+
+function openCollapsedRitual(mode = 'morning') {
+  if (mode === 'evening') {
+    ritualCardVisibility.evening = true
+    return
+  }
+  ritualCardVisibility.morning = true
+}
+
+function collapseRitualCard(mode = 'morning') {
+  if (mode === 'evening') {
+    ritualCardVisibility.evening = false
+    return
+  }
+  ritualCardVisibility.morning = false
 }
 
 function closeRitualModal() {
@@ -1115,6 +1135,8 @@ const dailyRitual = computed(() => todayOverview.value?.daily_ritual || null)
 const eveningRitual = computed(() => todayOverview.value?.evening_ritual || null)
 const ritualRun = computed(() => dailyRitual.value?.run || null)
 const eveningRitualRun = computed(() => eveningRitual.value?.run || null)
+const shouldCollapseMorningRitual = computed(() => ritualRun.value?.status === 'completed')
+const shouldCollapseEveningRitual = computed(() => eveningRitualRun.value?.status === 'completed')
 const ritualTop3Ids = computed(() => new Set((dailyRitual.value?.top3_tasks || []).map((item) => String(item.id))))
 const ritualCommittedIds = computed(() => new Set((dailyRitual.value?.committed_tasks || []).map((item) => String(item.id))))
 const ritualCandidateTasks = computed(() => dailyRitual.value?.candidate_tasks || [])
@@ -1274,6 +1296,15 @@ watch(selectedDate, () => {
 })
 
 watch(
+  () => [selectedDate.value, ritualRun.value?.status || '', eveningRitualRun.value?.status || ''].join('|'),
+  () => {
+    ritualCardVisibility.morning = !shouldCollapseMorningRitual.value
+    ritualCardVisibility.evening = !shouldCollapseEveningRitual.value
+  },
+  { immediate: true },
+)
+
+watch(
   () => props.allTasks.map((item) => `${item.id}:${item.status}:${item.updated_at}:${item.start_at}:${item.due_date}`).join('|'),
   () => {
     loadTodayOverview()
@@ -1402,7 +1433,26 @@ onBeforeUnmount(() => {
       <p v-if="message" class="today-feedback success">{{ message }}</p>
       <p v-if="error" class="today-feedback error">{{ error }}</p>
 
-      <section v-if="dailyRitual" class="ritual-summary-card" :class="{ completed: ritualRun?.status === 'completed' }">
+      <section v-if="dailyRitual || eveningRitual" class="ritual-collapsed-toolbar">
+        <button
+          v-if="dailyRitual && shouldCollapseMorningRitual && !ritualCardVisibility.morning"
+          type="button"
+          class="ritual-collapsed-button"
+          @click="openCollapsedRitual('morning')"
+        >
+          今日计划
+        </button>
+        <button
+          v-if="eveningRitual && shouldCollapseEveningRitual && !ritualCardVisibility.evening"
+          type="button"
+          class="ritual-collapsed-button"
+          @click="openCollapsedRitual('evening')"
+        >
+          晚间收尾
+        </button>
+      </section>
+
+      <section v-if="dailyRitual && ritualCardVisibility.morning" class="ritual-summary-card" :class="{ completed: ritualRun?.status === 'completed' }">
         <div class="ritual-summary-copy">
           <p class="board-caption">Daily Ritual</p>
           <strong v-if="ritualRun?.status === 'completed'">{{ ritualRun?.summary || '今日计划已确认' }}</strong>
@@ -1420,13 +1470,22 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="ritual-summary-actions">
+          <button
+            v-if="shouldCollapseMorningRitual"
+            type="button"
+            class="ghost-button compact"
+            :disabled="actionLoading"
+            @click="collapseRitualCard('morning')"
+          >
+            收起
+          </button>
           <button type="button" class="primary-button compact" :disabled="actionLoading" @click="openRitualModal('morning')">
             {{ ritualRun?.status === 'completed' ? '编辑今日计划' : (ritualRun?.status === 'draft' ? '继续规划' : '开始今日计划') }}
           </button>
         </div>
       </section>
 
-      <section v-if="eveningRitual" class="ritual-summary-card evening" :class="{ completed: eveningRitualRun?.status === 'completed' }">
+      <section v-if="eveningRitual && ritualCardVisibility.evening" class="ritual-summary-card evening" :class="{ completed: eveningRitualRun?.status === 'completed' }">
         <div class="ritual-summary-copy">
           <p class="board-caption">Evening Shutdown</p>
           <strong v-if="eveningRitualRun?.status === 'completed'">{{ eveningRitualRun?.summary || '今日收尾已完成' }}</strong>
@@ -1440,6 +1499,15 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="ritual-summary-actions">
+          <button
+            v-if="shouldCollapseEveningRitual"
+            type="button"
+            class="ghost-button compact"
+            :disabled="actionLoading"
+            @click="collapseRitualCard('evening')"
+          >
+            收起
+          </button>
           <button type="button" class="primary-button compact" :disabled="actionLoading" @click="openRitualModal('evening')">
             {{ eveningRitualRun?.status === 'completed' ? '编辑晚间收尾' : (eveningRitualRun?.status === 'draft' ? '继续收尾' : '开始晚间收尾') }}
           </button>
@@ -2149,6 +2217,30 @@ onBeforeUnmount(() => {
   color: #b91c1c;
 }
 
+.ritual-collapsed-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ritual-collapsed-button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid rgba(203, 213, 225, 0.86);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.95);
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.ritual-collapsed-button:hover {
+  background: rgba(241, 245, 249, 0.92);
+  border-color: rgba(148, 163, 184, 0.86);
+}
+
 .ritual-summary-card {
   padding: 14px 16px;
   border: 1px solid rgba(216, 223, 235, 0.76);
@@ -2668,7 +2760,8 @@ onBeforeUnmount(() => {
 
 @media (max-width: 720px) {
   .today-toolbar,
-  .today-proposal-strip {
+  .today-proposal-strip,
+  .ritual-collapsed-toolbar {
     flex-direction: column;
     align-items: flex-start;
   }
@@ -2677,6 +2770,10 @@ onBeforeUnmount(() => {
   .today-proposal-actions {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .ritual-collapsed-button {
+    min-width: auto;
   }
 
   .today-tick-row {
