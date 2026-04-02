@@ -1556,6 +1556,32 @@ def test_status_refresh_recomputes_missing_estimated_duration_from_schedule(
         assert task.estimated_duration_minutes == 150
 
 
+def test_status_refresh_repairs_inverted_schedule_without_crashing(
+        client, auth_headers, app, user, default_list):
+    with app.app_context():
+        task = Task(
+            title="Broken schedule",
+            list_id=default_list,
+            user_id=user,
+            start_at=parse_iso_datetime("2026-03-23T11:00:00"),
+            due_date=parse_iso_datetime("2026-03-23T09:00:00"),
+            estimated_duration_minutes=60,
+            status="pending",
+        )
+        db.session.add(task)
+        db.session.commit()
+        task_id = task.id
+
+    response = client.get("/api/lists", headers=auth_headers)
+
+    assert response.status_code == 200
+
+    with app.app_context():
+        repaired = Task.query.get(task_id)
+        assert repaired is not None
+        assert repaired.due_date >= repaired.start_at
+
+
 def test_overdue_recurring_task_auto_complete_creates_next_instance(
         client, auth_headers, default_list, app):
     create_response = client.post(

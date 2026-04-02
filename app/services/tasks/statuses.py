@@ -41,7 +41,7 @@ def derive_task_status(task, now=None):
 def refresh_task_status(task, now=None):
     """Refresh one task in-place and return whether the status changed."""
     now = now or utc_now()
-    schedule_changed = sync_task_schedule_fields(task)
+    schedule_changed = sync_task_schedule_fields(task, allow_repair=True)
     if task.status == "completed":
         return schedule_changed
 

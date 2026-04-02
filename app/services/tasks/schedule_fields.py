@@ -32,10 +32,25 @@ def resolve_schedule_triplet(
     return start_at, due_date, duration
 
 
-def sync_task_schedule_fields(task):
+def sync_task_schedule_fields(task, allow_repair=False):
     """Apply the resolved schedule back to a task-like object."""
     original_start = getattr(task, "start_at", None)
     original_due = getattr(task, "due_date", None)
+    if (
+        allow_repair
+        and original_start is not None
+        and original_due is not None
+        and original_due < original_start
+    ):
+        start_at_inferred = getattr(task, "start_at_inferred", False)
+        due_date_inferred = getattr(task, "due_date_inferred", False)
+        if due_date_inferred and not start_at_inferred:
+            original_due = None
+        elif start_at_inferred and not due_date_inferred:
+            original_start = None
+        else:
+            original_due = original_start
+
     start_at, due_date, estimated_duration_minutes = resolve_schedule_triplet(
         start_at=original_start,
         due_date=original_due,
