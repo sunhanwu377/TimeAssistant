@@ -497,6 +497,191 @@ def test_complete_daily_ritual_creates_summary_and_updates_today_payload(
         assert local_date(carryover_task.due_date).isoformat() == "2026-03-28"
 
 
+def test_complete_evening_ritual_prepares_next_morning_candidates(
+        app, client, auth_headers, user, default_list):
+    today_focus_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Today focus",
+            "list_id": default_list,
+            "priority": "high",
+            "estimated_duration_minutes": 90,
+            "due_date": "2026-03-27T15:00:00",
+        },
+        headers=auth_headers,
+    )
+    commit_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Another commitment",
+            "list_id": default_list,
+            "priority": "medium",
+            "estimated_duration_minutes": 45,
+            "due_date": "2026-03-27T18:00:00",
+        },
+        headers=auth_headers,
+    )
+    tomorrow_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Tomorrow scheduled",
+            "list_id": default_list,
+            "priority": "high",
+            "estimated_duration_minutes": 60,
+            "due_date": "2026-03-28T11:00:00",
+        },
+        headers=auth_headers,
+    )
+    inbox_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Inbox seed",
+            "list_id": default_list,
+            "priority": "medium",
+            "estimated_duration_minutes": 30,
+        },
+        headers=auth_headers,
+    )
+
+    today_focus_id = today_focus_response.get_json()["id"]
+    commit_task_id = commit_response.get_json()["id"]
+    tomorrow_task_id = tomorrow_response.get_json()["id"]
+    inbox_task_id = inbox_response.get_json()["id"]
+
+    morning_response = client.post(
+        "/api/tasks/daily-ritual/complete",
+        json={
+            "date": "2026-03-27",
+            "mode": "morning",
+            "top3_task_ids": [today_focus_id, commit_task_id],
+            "committed_task_ids": [today_focus_id, commit_task_id],
+            "candidate_task_ids": [today_focus_id, commit_task_id, inbox_task_id],
+        },
+        headers=auth_headers,
+    )
+
+    assert morning_response.status_code == 200
+
+    client.post(
+        f"/api/tasks/{today_focus_id}/complete",
+        json={},
+        headers=auth_headers,
+    )
+    with app.app_context():
+        completed_task = db.session.get(Task, today_focus_id)
+        completed_task.completed_at = parse_iso_datetime("2026-03-27T12:00:00")
+        db.session.commit()
+
+    evening_preview = client.get(
+        "/api/tasks/daily-ritual?date=2026-03-27&mode=evening",
+        headers=auth_headers,
+    )
+
+    assert evening_preview.status_code == 200
+    preview_data = evening_preview.get_json()
+    assert preview_data["mode"] == "evening"
+    assert commit_task_id in [item["id"] for item in preview_data["unfinished_tasks"]]
+
+    complete_response = client.post(
+        "/api/tasks/daily-ritual/complete",
+        json={
+            "date": "2026-03-27",
+            "mode": "evening",
+            "reflection_note": "下午被会议打断",
+            "risk_note": "明早需要先补完遗留",
+            "tomorrow_candidate_task_ids": [commit_task_id, tomorrow_task_id, inbox_task_id],
+            "tomorrow_top3_seed_task_ids": [commit_task_id, tomorrow_task_id],
+            "task_decisions": [
+                {
+                    "task_id": commit_task_id,
+                    "decision_type": "carryover",
+                }
+            ],
+        },
+        headers=auth_headers,
+    )
+
+    assert complete_response.status_code == 200
+    evening_data = complete_response.get_json()
+    assert evening_data["status"] == "completed"
+    assert evening_data["run"]["mode"] == "evening"
+    assert evening_data["run"]["reflection_note"] == "下午被会议打断"
+    assert [item["id"] for item in evening_data["tomorrow_top3_seed_tasks"]] == [
+        commit_task_id,
+        tomorrow_task_id,
+    ]
+
+    today_overview_response = client.get(
+        "/api/tasks/today?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert today_overview_response.status_code == 200
+    today_overview = today_overview_response.get_json()
+    assert today_overview["evening_ritual"]["status"] == "completed"
+    assert today_overview["evening_ritual"]["completion_overview"]["top3_completed_count"] == 1
+
+    next_morning_response = client.get(
+        "/api/tasks/daily-ritual?date=2026-03-28",
+        headers=auth_headers,
+    )
+
+    assert next_morning_response.status_code == 200
+    next_morning_data = next_morning_response.get_json()
+    next_candidate_ids = [item["id"] for item in next_morning_data["candidate_tasks"]]
+    assert next_candidate_ids[:2] == [commit_task_id, tomorrow_task_id]
+
+    with app.app_context():
+        carried_task = db.session.get(Task, commit_task_id)
+        assert local_date(carried_task.due_date).isoformat() == "2026-03-28"
+
+
+def test_evening_ritual_supports_split_and_drop_decisions(client, auth_headers, default_list):
+    split_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Split me later",
+            "list_id": default_list,
+            "estimated_duration_minutes": 60,
+            "due_date": "2026-03-27T17:00:00",
+        },
+        headers=auth_headers,
+    )
+    drop_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Drop me",
+            "list_id": default_list,
+            "estimated_duration_minutes": 30,
+            "due_date": "2026-03-27T18:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    split_task_id = split_response.get_json()["id"]
+    drop_task_id = drop_response.get_json()["id"]
+
+    response = client.post(
+        "/api/tasks/daily-ritual/complete",
+        json={
+            "date": "2026-03-27",
+            "mode": "evening",
+            "task_decisions": [
+                {"task_id": split_task_id, "decision_type": "split"},
+                {"task_id": drop_task_id, "decision_type": "drop"},
+            ],
+            "tomorrow_candidate_task_ids": [],
+            "tomorrow_top3_seed_task_ids": [],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    decision_types = [item["decision_type"] for item in data["run"]["decisions"]]
+    assert decision_types == ["split", "drop"]
+
+
 def test_create_external_task_requires_source(client, auth_headers, default_list):
     response = client.post(
         "/api/external/tasks",

@@ -16,8 +16,13 @@ class DailyRitualRun(TimestampMixin, db.Model):
     top3_task_ids_raw = db.Column(db.Text, nullable=False, default="[]")
     committed_task_ids_raw = db.Column(db.Text, nullable=False, default="[]")
     candidate_task_ids_raw = db.Column(db.Text, nullable=False, default="[]")
+    tomorrow_candidate_task_ids_raw = db.Column(db.Text, nullable=False, default="[]")
+    tomorrow_top3_seed_task_ids_raw = db.Column(db.Text, nullable=False, default="[]")
     carryover_snapshot = db.Column(db.Text, nullable=False, default="[]")
+    completion_snapshot = db.Column(db.Text, nullable=False, default="{}")
     capacity_snapshot = db.Column(db.Text, nullable=False, default="{}")
+    reflection_note = db.Column(db.Text, nullable=True)
+    risk_note = db.Column(db.Text, nullable=True)
     completed_at = db.Column(db.DateTime, nullable=True)
     user_id = db.Column(
         db.Integer,
@@ -72,11 +77,36 @@ class DailyRitualRun(TimestampMixin, db.Model):
         self.candidate_task_ids_raw = json.dumps(task_ids or [], ensure_ascii=True)
 
     @property
+    def tomorrow_candidate_task_ids(self):
+        return [
+            int(item) for item in self._parse_json_array(self.tomorrow_candidate_task_ids_raw) if str(item).isdigit()
+        ]
+
+    def set_tomorrow_candidate_task_ids(self, task_ids):
+        self.tomorrow_candidate_task_ids_raw = json.dumps(task_ids or [], ensure_ascii=True)
+
+    @property
+    def tomorrow_top3_seed_task_ids(self):
+        return [
+            int(item) for item in self._parse_json_array(self.tomorrow_top3_seed_task_ids_raw) if str(item).isdigit()
+        ]
+
+    def set_tomorrow_top3_seed_task_ids(self, task_ids):
+        self.tomorrow_top3_seed_task_ids_raw = json.dumps(task_ids or [], ensure_ascii=True)
+
+    @property
     def parsed_carryover_snapshot(self):
         return self._parse_json_array(self.carryover_snapshot)
 
     def set_carryover_snapshot(self, payload):
         self.carryover_snapshot = json.dumps(payload or [], ensure_ascii=True)
+
+    @property
+    def parsed_completion_snapshot(self):
+        return self._parse_json_object(self.completion_snapshot)
+
+    def set_completion_snapshot(self, payload):
+        self.completion_snapshot = json.dumps(payload or {}, ensure_ascii=True)
 
     @property
     def parsed_capacity_snapshot(self):
@@ -95,8 +125,13 @@ class DailyRitualRun(TimestampMixin, db.Model):
             "top3_task_ids": self.top3_task_ids,
             "committed_task_ids": self.committed_task_ids,
             "candidate_task_ids": self.candidate_task_ids,
+            "tomorrow_candidate_task_ids": self.tomorrow_candidate_task_ids,
+            "tomorrow_top3_seed_task_ids": self.tomorrow_top3_seed_task_ids,
             "carryover_snapshot": self.parsed_carryover_snapshot,
+            "completion_snapshot": self.parsed_completion_snapshot,
             "capacity_snapshot": self.parsed_capacity_snapshot,
+            "reflection_note": self.reflection_note,
+            "risk_note": self.risk_note,
             "completed_at": serialize_datetime(self.completed_at),
             "user_id": self.user_id,
             "created_at": serialize_datetime(self.created_at),

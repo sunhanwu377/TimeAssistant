@@ -18,8 +18,13 @@ def ensure_compatible_schema():
             "top3_task_ids_raw TEXT NOT NULL DEFAULT '[]', "
             "committed_task_ids_raw TEXT NOT NULL DEFAULT '[]', "
             "candidate_task_ids_raw TEXT NOT NULL DEFAULT '[]', "
+            "tomorrow_candidate_task_ids_raw TEXT NOT NULL DEFAULT '[]', "
+            "tomorrow_top3_seed_task_ids_raw TEXT NOT NULL DEFAULT '[]', "
             "carryover_snapshot TEXT NOT NULL DEFAULT '[]', "
+            "completion_snapshot TEXT NOT NULL DEFAULT '{}', "
             "capacity_snapshot TEXT NOT NULL DEFAULT '{}', "
+            "reflection_note TEXT, "
+            "risk_note TEXT, "
             "completed_at DATETIME, "
             "user_id INTEGER NOT NULL, "
             "created_at DATETIME NOT NULL, "
@@ -30,6 +35,35 @@ def ensure_compatible_schema():
         db.session.commit()
         inspector = inspect(db.engine)
         tables = inspector.get_table_names()
+    else:
+        ritual_run_columns = {
+            column["name"] for column in inspector.get_columns("daily_ritual_runs")
+        }
+        ritual_run_ddl_statements = []
+        if "tomorrow_candidate_task_ids_raw" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN tomorrow_candidate_task_ids_raw TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "tomorrow_top3_seed_task_ids_raw" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN tomorrow_top3_seed_task_ids_raw TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "completion_snapshot" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN completion_snapshot TEXT NOT NULL DEFAULT '{}'"
+            )
+        if "reflection_note" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN reflection_note TEXT"
+            )
+        if "risk_note" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN risk_note TEXT"
+            )
+        for statement in ritual_run_ddl_statements:
+            db.session.execute(text(statement))
+        if ritual_run_ddl_statements:
+            db.session.commit()
 
     if "daily_ritual_task_decisions" not in tables:
         db.session.execute(text(
