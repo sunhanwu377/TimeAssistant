@@ -402,6 +402,81 @@ def test_get_today_overview_groups_today_tasks_completed_and_pending_proposal(
     assert data["pending_proposal"]["today_suggestions"][0]["task_id"] == pending_task_id
 
 
+def test_get_today_overview_hides_historical_pending_when_latest_proposal_is_handled(
+        app, client, auth_headers, user, default_list):
+    create_pending_today = client.post(
+        "/api/tasks",
+        json={
+            "title": "Today focus",
+            "list_id": default_list,
+            "start_at": "2026-03-27T09:00:00",
+            "due_date": "2026-03-27T10:00:00",
+        },
+        headers=auth_headers,
+    )
+    pending_task_id = create_pending_today.get_json()["id"]
+
+    with app.app_context():
+        older_pending = PlanProposal(
+            proposal_type="plan_window_batch",
+            status="pending",
+            delivery_kind="manual",
+            window_start_at=parse_iso_datetime("2026-03-27T00:00:00"),
+            window_end_at=parse_iso_datetime("2026-03-29T23:59:59"),
+            title="旧 pending 预案",
+            summary="旧预案",
+            model_name="gpt-test",
+            user_id=user,
+        )
+        db.session.add(older_pending)
+        db.session.flush()
+        db.session.add(
+            TaskScheduleSuggestion(
+                suggestion_type="plan_window",
+                status="pending",
+                proposed_start_at=parse_iso_datetime("2026-03-27T15:00:00"),
+                proposed_due_date=parse_iso_datetime("2026-03-27T16:00:00"),
+                proposed_list_id=default_list,
+                proposed_priority="high",
+                proposed_notify_enabled=False,
+                reasoning="旧建议",
+                model_name="gpt-test",
+                user_id=user,
+                proposal_id=older_pending.id,
+                task_id=pending_task_id,
+            )
+        )
+        db.session.commit()
+        older_pending.created_at = parse_iso_datetime("2026-03-27T08:00:00")
+        older_pending.updated_at = parse_iso_datetime("2026-03-27T08:00:00")
+
+        latest_handled = PlanProposal(
+            proposal_type="plan_window_batch",
+            status="accepted",
+            delivery_kind="manual",
+            window_start_at=parse_iso_datetime("2026-03-27T00:00:00"),
+            window_end_at=parse_iso_datetime("2026-03-29T23:59:59"),
+            title="最新已处理预案",
+            summary="已接受",
+            model_name="gpt-test",
+            user_id=user,
+        )
+        db.session.add(latest_handled)
+        db.session.commit()
+        latest_handled.created_at = parse_iso_datetime("2026-03-27T09:00:00")
+        latest_handled.updated_at = parse_iso_datetime("2026-03-27T09:00:00")
+        db.session.commit()
+
+    response = client.get(
+        "/api/tasks/today?date=2026-03-27",
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["pending_proposal"] is None
+
+
 def test_complete_daily_ritual_creates_summary_and_updates_today_payload(
         app, client, auth_headers, user, default_list):
     carryover_response = client.post(

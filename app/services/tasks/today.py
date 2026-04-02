@@ -105,21 +105,21 @@ def build_today_overview_payload(user_id, target_date=None):
         ),
     )
 
-    pending_proposal = (
-        PlanProposal.query.filter_by(user_id=user_id, status="pending")
+    latest_proposal = (
+        PlanProposal.query.filter_by(user_id=user_id)
         .order_by(PlanProposal.created_at.desc(), PlanProposal.id.desc())
         .first()
     )
     proposal_payload = None
-    if pending_proposal is not None:
+    if latest_proposal is not None and latest_proposal.status == "pending":
         today_suggestions = [
             suggestion
-            for suggestion in pending_proposal.suggestions
+            for suggestion in latest_proposal.suggestions
             if local_date(suggestion.proposed_start_at or suggestion.proposed_due_date) == target_date
         ]
-        proposal_payload = pending_proposal.to_dict(include_suggestions=False)
+        proposal_payload = latest_proposal.to_dict(include_suggestions=False)
         proposal_payload["pending_suggestion_count"] = len(
-            [item for item in pending_proposal.suggestions if item.status == "pending"]
+            [item for item in latest_proposal.suggestions if item.status == "pending"]
         )
         proposal_payload["today_suggestions"] = [
             _serialize_suggestion(item, list_name_map) for item in today_suggestions
