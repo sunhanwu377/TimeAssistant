@@ -13,7 +13,11 @@ from app.services.daily_capacity import (
     build_daily_capacity_payload,
     parse_capacity_date,
 )
-from app.services.daily_rituals import build_daily_ritual_payload, save_daily_ritual
+from app.services.daily_rituals import (
+    build_daily_ritual_payload,
+    complete_drift_card,
+    save_daily_ritual,
+)
 from app.services.llm import (
     get_llm_config_for_user,
     parse_natural_language_task_with_llm,
@@ -561,6 +565,18 @@ def complete_daily_ritual():
             payload,
             mark_completed=True,
         )
+    except ValueError as exc:
+        return jsonify({"message": str(exc)}), 400
+    return jsonify(result)
+
+
+@tasks_bp.route("/tasks/daily-ritual/drift/complete", methods=["POST"])
+@jwt_required
+def complete_daily_ritual_drift_card():
+    payload = request.get_json(silent=True) or {}
+    try:
+        target_date = parse_capacity_date(payload.get("date") or request.args.get("date"))
+        result = complete_drift_card(g.current_user.id, target_date)
     except ValueError as exc:
         return jsonify({"message": str(exc)}), 400
     return jsonify(result)

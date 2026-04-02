@@ -757,6 +757,71 @@ def test_evening_ritual_supports_split_and_drop_decisions(client, auth_headers, 
     assert decision_types == ["split", "drop"]
 
 
+def test_today_overview_exposes_drift_card_and_supports_mark_complete(
+        client, auth_headers, default_list):
+    overloaded_task = client.post(
+        "/api/tasks",
+        json={
+            "title": "Long deep work",
+            "list_id": default_list,
+            "priority": "high",
+            "estimated_duration_minutes": 900,
+            "start_at": "2026-03-27T07:00:00",
+            "due_date": "2026-03-27T22:00:00",
+        },
+        headers=auth_headers,
+    )
+    extra_task = client.post(
+        "/api/tasks",
+        json={
+            "title": "Extra commitment",
+            "list_id": default_list,
+            "priority": "medium",
+            "estimated_duration_minutes": 120,
+            "due_date": "2026-03-27T20:00:00",
+        },
+        headers=auth_headers,
+    )
+
+    overloaded_task_id = overloaded_task.get_json()["id"]
+    extra_task_id = extra_task.get_json()["id"]
+
+    complete_response = client.post(
+        "/api/tasks/daily-ritual/complete",
+        json={
+            "date": "2026-03-27",
+            "mode": "morning",
+            "top3_task_ids": [overloaded_task_id],
+            "committed_task_ids": [overloaded_task_id, extra_task_id],
+            "candidate_task_ids": [overloaded_task_id, extra_task_id],
+        },
+        headers=auth_headers,
+    )
+    assert complete_response.status_code == 200
+
+    today_response = client.get(
+        "/api/tasks/today?date=2026-03-27",
+        headers=auth_headers,
+    )
+    assert today_response.status_code == 200
+    today_data = today_response.get_json()
+    drift = today_data["daily_ritual"]["drift"]
+    assert drift["card_visible"] is True
+    assert drift["snapshot"]["drift_level"] in ("mild", "high")
+    assert "overload" in (drift["snapshot"]["drift_types"] or [])
+    assert len(drift["suggestions"]) >= 1
+
+    complete_drift_response = client.post(
+        "/api/tasks/daily-ritual/drift/complete",
+        json={"date": "2026-03-27"},
+        headers=auth_headers,
+    )
+    assert complete_drift_response.status_code == 200
+    completed_data = complete_drift_response.get_json()
+    assert completed_data["drift"]["card_visible"] is False
+    assert completed_data["run"]["drift_card_completed_at"] is not None
+
+
 def test_create_external_task_requires_source(client, auth_headers, default_list):
     response = client.post(
         "/api/external/tasks",
