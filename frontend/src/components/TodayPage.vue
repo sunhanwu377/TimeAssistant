@@ -169,6 +169,27 @@ function getPrioritySelectClass(value) {
   return `priority-${getPriorityLabel(value)}`
 }
 
+function getDriftLevelLabel(value) {
+  if (value === 'high') return '高风险偏航'
+  if (value === 'mild') return '轻度偏航'
+  return '状态稳定'
+}
+
+function getDriftTypeLabel(value) {
+  if (value === 'overload') return '计划过载'
+  if (value === 'lagging') return '执行滞后'
+  if (value === 'focus_conflict') return '专注时间被挤占'
+  if (value === 'buffer_exhausted') return '缓冲耗尽'
+  return '偏航'
+}
+
+function getRescheduleSuggestionLabel(value) {
+  if (value === 'shrink_today') return '收缩今日承诺'
+  if (value === 'protect_focus') return '保护专注块'
+  if (value === 'create_buffer') return '创建缓冲位'
+  return '重排建议'
+}
+
 function normalizeTagText(value) {
   return String(value || '')
     .split(/[\s,，#]+/)
@@ -798,6 +819,24 @@ async function completeRitual() {
   }
 }
 
+async function completeDriftCard() {
+  actionLoading.value = true
+  message.value = ''
+  error.value = ''
+  try {
+    await request('/api/tasks/daily-ritual/drift/complete', {
+      method: 'POST',
+      body: JSON.stringify({ date: selectedDate.value }),
+    })
+    message.value = '偏航建议已标记为完成'
+    await loadTodayOverview()
+  } catch (requestError) {
+    error.value = requestError.message
+  } finally {
+    actionLoading.value = false
+  }
+}
+
 function buildTimeAxisTaskLayouts(items, dayKey) {
   const visibleStartMinutes = timelineStartHour * 60
   const visibleEndMinutes = timelineEndHour * 60
@@ -1141,6 +1180,12 @@ const ritualTop3Ids = computed(() => new Set((dailyRitual.value?.top3_tasks || [
 const ritualCommittedIds = computed(() => new Set((dailyRitual.value?.committed_tasks || []).map((item) => String(item.id))))
 const ritualCandidateTasks = computed(() => dailyRitual.value?.candidate_tasks || [])
 const ritualCarryoverTasks = computed(() => dailyRitual.value?.carryover_tasks || [])
+const ritualDrift = computed(() => dailyRitual.value?.drift || null)
+const visibleRitualDrift = computed(() => (
+  ritualDrift.value?.card_visible ? ritualDrift.value : null
+))
+const ritualDriftSnapshot = computed(() => visibleRitualDrift.value?.snapshot || {})
+const ritualDriftSuggestions = computed(() => visibleRitualDrift.value?.suggestions || [])
 const eveningCompletionOverview = computed(() => eveningRitual.value?.completion_overview || {})
 const eveningUnfinishedTasks = computed(() => eveningRitual.value?.unfinished_tasks || [])
 const eveningCompletedTasks = computed(() => eveningRitual.value?.completed_tasks || [])
@@ -1432,6 +1477,44 @@ onBeforeUnmount(() => {
 
       <p v-if="message" class="today-feedback success">{{ message }}</p>
       <p v-if="error" class="today-feedback error">{{ error }}</p>
+
+      <section v-if="visibleRitualDrift" class="drift-alert-card" :class="ritualDriftSnapshot.drift_level || 'none'">
+        <div class="drift-alert-copy">
+          <p class="board-caption">偏航提醒</p>
+          <strong>{{ getDriftLevelLabel(ritualDriftSnapshot.drift_level) }}</strong>
+          <div class="ritual-chip-row">
+            <span
+              v-for="driftType in (ritualDriftSnapshot.drift_types || [])"
+              :key="`drift-type-${driftType}`"
+              class="ritual-chip strong"
+            >
+              {{ getDriftTypeLabel(driftType) }}
+            </span>
+            <span class="ritual-chip">容量剩余 {{ formatDuration(ritualDriftSnapshot.remaining_capacity_minutes || 0) }}</span>
+            <span class="ritual-chip">已选工作量 {{ formatDuration(ritualDriftSnapshot.selected_work_minutes || 0) }}</span>
+            <span class="ritual-chip">Top 3 进度 {{ ritualDriftSnapshot.top3_progress_count || 0 }}/{{ ritualDriftSnapshot.top3_total_count || 0 }}</span>
+          </div>
+          <div v-if="ritualDriftSuggestions.length" class="drift-suggestion-list">
+            <article
+              v-for="(suggestion, index) in ritualDriftSuggestions"
+              :key="`drift-suggestion-${index}`"
+              class="drift-suggestion-item"
+            >
+              <strong>{{ getRescheduleSuggestionLabel(suggestion.type) }}</strong>
+              <p>{{ suggestion.reason }}</p>
+              <small>{{ suggestion.suggested_action }}</small>
+            </article>
+          </div>
+        </div>
+        <div class="drift-alert-actions">
+          <button type="button" class="primary-button compact" :disabled="actionLoading" @click="openRitualModal('morning')">
+            查看建议
+          </button>
+          <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="completeDriftCard">
+            标记已处理
+          </button>
+        </div>
+      </section>
 
       <section v-if="dailyRitual || eveningRitual" class="ritual-collapsed-toolbar">
         <button
@@ -2217,6 +2300,66 @@ onBeforeUnmount(() => {
   color: #b91c1c;
 }
 
+.drift-alert-card {
+  padding: 14px 16px;
+  border: 1px solid rgba(226, 198, 116, 0.72);
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 248, 228, 0.96) 0%, rgba(255, 255, 255, 0.98) 100%);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.drift-alert-card.high {
+  border-color: rgba(189, 72, 23, 0.36);
+  background: linear-gradient(135deg, rgba(255, 233, 222, 0.97) 0%, rgba(255, 255, 255, 0.98) 100%);
+}
+
+.drift-alert-copy {
+  display: grid;
+  gap: 8px;
+}
+
+.drift-alert-copy strong {
+  color: #172033;
+  font-size: 16px;
+}
+
+.drift-alert-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.drift-suggestion-list {
+  display: grid;
+  gap: 8px;
+}
+
+.drift-suggestion-item {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  background: rgba(255, 255, 255, 0.86);
+}
+
+.drift-suggestion-item strong {
+  font-size: 13px;
+}
+
+.drift-suggestion-item p {
+  margin: 0;
+  color: #334155;
+  font-size: 13px;
+}
+
+.drift-suggestion-item small {
+  color: #64748b;
+  font-size: 12px;
+}
+
 .ritual-collapsed-toolbar {
   display: flex;
   gap: 8px;
@@ -2737,6 +2880,7 @@ onBeforeUnmount(() => {
     grid-template-columns: 1fr;
   }
 
+  .drift-alert-card,
   .ritual-summary-card,
   .daily-ritual-item {
     grid-template-columns: 1fr;
@@ -2761,6 +2905,7 @@ onBeforeUnmount(() => {
 @media (max-width: 720px) {
   .today-toolbar,
   .today-proposal-strip,
+  .drift-alert-card,
   .ritual-collapsed-toolbar {
     flex-direction: column;
     align-items: flex-start;

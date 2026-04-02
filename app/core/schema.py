@@ -23,6 +23,10 @@ def ensure_compatible_schema():
             "carryover_snapshot TEXT NOT NULL DEFAULT '[]', "
             "completion_snapshot TEXT NOT NULL DEFAULT '{}', "
             "capacity_snapshot TEXT NOT NULL DEFAULT '{}', "
+            "drift_snapshot TEXT NOT NULL DEFAULT '{}', "
+            "reschedule_suggestions TEXT NOT NULL DEFAULT '[]', "
+            "last_drift_detected_at DATETIME, "
+            "drift_card_completed_at DATETIME, "
             "reflection_note TEXT, "
             "risk_note TEXT, "
             "completed_at DATETIME, "
@@ -59,6 +63,22 @@ def ensure_compatible_schema():
         if "risk_note" not in ritual_run_columns:
             ritual_run_ddl_statements.append(
                 "ALTER TABLE daily_ritual_runs ADD COLUMN risk_note TEXT"
+            )
+        if "drift_snapshot" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN drift_snapshot TEXT NOT NULL DEFAULT '{}'"
+            )
+        if "reschedule_suggestions" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN reschedule_suggestions TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "last_drift_detected_at" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN last_drift_detected_at DATETIME"
+            )
+        if "drift_card_completed_at" not in ritual_run_columns:
+            ritual_run_ddl_statements.append(
+                "ALTER TABLE daily_ritual_runs ADD COLUMN drift_card_completed_at DATETIME"
             )
         for statement in ritual_run_ddl_statements:
             db.session.execute(text(statement))

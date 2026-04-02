@@ -21,6 +21,10 @@ class DailyRitualRun(TimestampMixin, db.Model):
     carryover_snapshot = db.Column(db.Text, nullable=False, default="[]")
     completion_snapshot = db.Column(db.Text, nullable=False, default="{}")
     capacity_snapshot = db.Column(db.Text, nullable=False, default="{}")
+    drift_snapshot = db.Column(db.Text, nullable=False, default="{}")
+    reschedule_suggestions = db.Column(db.Text, nullable=False, default="[]")
+    last_drift_detected_at = db.Column(db.DateTime, nullable=True)
+    drift_card_completed_at = db.Column(db.DateTime, nullable=True)
     reflection_note = db.Column(db.Text, nullable=True)
     risk_note = db.Column(db.Text, nullable=True)
     completed_at = db.Column(db.DateTime, nullable=True)
@@ -115,6 +119,20 @@ class DailyRitualRun(TimestampMixin, db.Model):
     def set_capacity_snapshot(self, payload):
         self.capacity_snapshot = json.dumps(payload or {}, ensure_ascii=True)
 
+    @property
+    def parsed_drift_snapshot(self):
+        return self._parse_json_object(self.drift_snapshot)
+
+    def set_drift_snapshot(self, payload):
+        self.drift_snapshot = json.dumps(payload or {}, ensure_ascii=True)
+
+    @property
+    def parsed_reschedule_suggestions(self):
+        return self._parse_json_array(self.reschedule_suggestions)
+
+    def set_reschedule_suggestions(self, payload):
+        self.reschedule_suggestions = json.dumps(payload or [], ensure_ascii=True)
+
     def to_dict(self, include_decisions=False):
         payload = {
             "id": self.id,
@@ -130,6 +148,10 @@ class DailyRitualRun(TimestampMixin, db.Model):
             "carryover_snapshot": self.parsed_carryover_snapshot,
             "completion_snapshot": self.parsed_completion_snapshot,
             "capacity_snapshot": self.parsed_capacity_snapshot,
+            "drift_snapshot": self.parsed_drift_snapshot,
+            "reschedule_suggestions": self.parsed_reschedule_suggestions,
+            "last_drift_detected_at": serialize_datetime(self.last_drift_detected_at),
+            "drift_card_completed_at": serialize_datetime(self.drift_card_completed_at),
             "reflection_note": self.reflection_note,
             "risk_note": self.risk_note,
             "completed_at": serialize_datetime(self.completed_at),

@@ -2,7 +2,14 @@ from datetime import datetime, time, timedelta
 
 from sqlalchemy import or_
 
-from app.common.time import local_date, parse_iso_datetime, to_local_datetime, utc_now
+from app.common.time import (
+    local_date,
+    local_now_naive,
+    parse_iso_datetime,
+    serialize_datetime,
+    to_local_datetime,
+    utc_now,
+)
 from app.extensions import db
 from app.models import DailyRitualRun, DailyRitualTaskDecision, Task, TaskList
 from app.services.daily_capacity import build_daily_capacity_display_payload, parse_capacity_date
@@ -17,6 +24,7 @@ PRIORITY_ORDER = {
     "medium": 1,
     "low": 2,
 }
+DRIFT_LEVELS = {"none", "mild", "high"}
 
 
 def _get_task_anchor_local_datetime(task):
@@ -358,6 +366,225 @@ def _build_completion_snapshot(user_id, plan_date, morning_run):
     }
 
 
+def _sum_task_minutes(tasks):
+    return sum(max(0, int(item.estimated_duration_minutes or 0)) for item in tasks)
+
+
+def _minutes_since_midnight(value):
+    return (value.hour * 60) + value.minute
+
+
+def _remaining_minutes_from_windows(plan_date, windows):
+    if not isinstance(windows, list) or not windows:
+        return {"focus": 0, "buffer": 0}
+    today = local_date(utc_now())
+    if plan_date > today:
+        focus_total = 0
+        buffer_total = 0
+        for item in windows:
+            window_remaining = max(0, int(item.get("duration_minutes") or 0))
+            kind = str(item.get("kind") or "")
+            if kind in ("core_work", "study"):
+                focus_total += window_remaining
+            elif kind == "rest":
+                buffer_total += window_remaining
+        return {"focus": focus_total, "buffer": buffer_total}
+    if plan_date < today:
+        return {"focus": 0, "buffer": 0}
+
+    now_minutes = _minutes_since_midnight(local_now_naive())
+    focus_total = 0
+    buffer_total = 0
+    for item in windows:
+        try:
+            start_text = str(item.get("start") or "00:00")
+            end_text = str(item.get("end") or "00:00")
+            start_minutes = (int(start_text[:2]) * 60) + int(start_text[3:5])
+            end_minutes = (int(end_text[:2]) * 60) + int(end_text[3:5])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if end_minutes <= start_minutes:
+            continue
+        remaining = max(0, end_minutes - max(now_minutes, start_minutes))
+        kind = str(item.get("kind") or "")
+        if kind in ("core_work", "study"):
+            focus_total += remaining
+        elif kind == "rest":
+            buffer_total += remaining
+    return {"focus": focus_total, "buffer": buffer_total}
+
+
+def _build_drift_payload(
+    user_id,
+    plan_date,
+    run,
+    top3_task_ids,
+    committed_task_ids,
+    capacity_payload,
+):
+    top3_tasks_any = _collect_any_tasks_by_ids(user_id, top3_task_ids)
+    committed_tasks_any = _collect_any_tasks_by_ids(user_id, committed_task_ids)
+    pending_committed_tasks = [item for item in committed_tasks_any if item.status != "completed"]
+    pending_non_top3 = [
+        item for item in pending_committed_tasks
+        if int(item.id) not in {int(task_id) for task_id in top3_task_ids}
+    ]
+    pending_non_top3 = sorted(
+        pending_non_top3,
+        key=lambda item: _task_sort_key(item, plan_date),
+    )
+
+    top3_progress_count = 0
+    committed_progress_count = 0
+    for task in top3_tasks_any:
+        completed_date = local_date(task.completed_at) if task.completed_at is not None else None
+        if task.status == "completed" and completed_date == plan_date:
+            top3_progress_count += 1
+    for task in committed_tasks_any:
+        completed_date = local_date(task.completed_at) if task.completed_at is not None else None
+        if task.status == "completed" and completed_date == plan_date:
+            committed_progress_count += 1
+
+    selected_work_minutes = _sum_task_minutes(committed_tasks_any)
+    remaining_capacity_minutes = max(0, int(capacity_payload.get("remaining_minutes") or 0))
+    remaining_committed_minutes = _sum_task_minutes(pending_committed_tasks)
+
+    now_date = local_date(utc_now())
+    if plan_date > now_date:
+        day_progress_ratio = 0.0
+    elif plan_date < now_date:
+        day_progress_ratio = 1.0
+    else:
+        total_capacity_minutes = max(1, int(capacity_payload.get("total_capacity_minutes") or 0))
+        occupied_minutes = max(0, int(capacity_payload.get("occupied_minutes") or 0))
+        day_progress_ratio = min(1.0, float(occupied_minutes) / float(total_capacity_minutes))
+
+    remaining_by_windows = _remaining_minutes_from_windows(plan_date, capacity_payload.get("time_windows") or [])
+    remaining_focus_minutes = int(remaining_by_windows.get("focus") or 0)
+    remaining_buffer_minutes = int(remaining_by_windows.get("buffer") or 0)
+    overload_ratio = (
+        float(selected_work_minutes) / float(max(1, remaining_capacity_minutes))
+        if selected_work_minutes > 0 else 0.0
+    )
+    committed_completion_ratio = (
+        float(committed_progress_count) / float(len(committed_tasks_any))
+        if committed_tasks_any else 0.0
+    )
+
+    drift_types = []
+    if committed_tasks_any and selected_work_minutes > remaining_capacity_minutes:
+        drift_types.append("overload")
+    if top3_tasks_any and (
+        (day_progress_ratio >= 0.5 and top3_progress_count == 0)
+        or (day_progress_ratio >= 0.8 and committed_completion_ratio < 0.4 and len(committed_tasks_any) >= 2)
+    ):
+        drift_types.append("lagging")
+    if pending_committed_tasks and remaining_focus_minutes > 0 and remaining_committed_minutes > remaining_focus_minutes:
+        drift_types.append("focus_conflict")
+    if pending_committed_tasks and (
+        (remaining_buffer_minutes <= 15 and remaining_committed_minutes > remaining_capacity_minutes)
+        or (remaining_capacity_minutes <= 30 and remaining_committed_minutes > remaining_capacity_minutes)
+    ):
+        drift_types.append("buffer_exhausted")
+
+    drift_level = "none"
+    if drift_types:
+        drift_level = "high" if (len(drift_types) >= 2 or overload_ratio >= 1.2 or day_progress_ratio >= 0.8) else "mild"
+    if drift_level not in DRIFT_LEVELS:
+        drift_level = "none"
+
+    suggestions = []
+    if "overload" in drift_types:
+        affected = [int(item.id) for item in pending_non_top3[:2]]
+        if not affected and len(top3_task_ids) > 1:
+            affected = [int(item) for item in top3_task_ids[1:3]]
+        suggestions.append(
+            {
+                "type": "shrink_today",
+                "reason": "今天计划已超出可用容量，继续硬撑会导致后续任务整体滑动",
+                "affected_task_ids": affected,
+                "suggested_action": "将 1-2 个非核心任务移出今日，转入 tomorrow candidate",
+            }
+        )
+    if "lagging" in drift_types:
+        affected = [int(item.id) for item in pending_non_top3[:2]]
+        suggestions.append(
+            {
+                "type": "shrink_today",
+                "reason": "今日重点推进明显滞后，建议收缩范围，优先保住最重要事项",
+                "affected_task_ids": affected,
+                "suggested_action": "保留最高优先级 Top 3，其余任务转为 tomorrow candidate / postpone 候选",
+            }
+        )
+    if "focus_conflict" in drift_types:
+        affected = [int(item.id) for item in pending_non_top3[:2]]
+        suggestions.append(
+            {
+                "type": "protect_focus",
+                "reason": "当前计划会侵占专注块，执行质量会明显下降",
+                "affected_task_ids": affected,
+                "suggested_action": "优先把 Top 3 绑定剩余专注时段，非核心任务后移",
+            }
+        )
+    if "buffer_exhausted" in drift_types:
+        affected = [int(item.id) for item in pending_non_top3[:1]]
+        suggestions.append(
+            {
+                "type": "create_buffer",
+                "reason": "当前安排几乎没有缓冲空间，建议主动释放一个缓冲位",
+                "affected_task_ids": affected,
+                "suggested_action": "移出 1 个低优先级任务，留出缓冲空档",
+            }
+        )
+
+    detected_at = None
+    snapshot = {
+        "drift_level": drift_level,
+        "drift_types": drift_types,
+        "remaining_capacity_minutes": remaining_capacity_minutes,
+        "selected_work_minutes": selected_work_minutes,
+        "top3_progress_count": top3_progress_count,
+        "top3_total_count": len(top3_tasks_any),
+        "committed_progress_count": committed_progress_count,
+        "committed_total_count": len(committed_tasks_any),
+        "remaining_focus_minutes": remaining_focus_minutes,
+        "remaining_buffer_minutes": remaining_buffer_minutes,
+        "day_progress_ratio": round(day_progress_ratio, 4),
+    }
+    if drift_types:
+        if (
+            run is not None
+            and run.last_drift_detected_at is not None
+            and run.parsed_drift_snapshot == snapshot
+            and run.parsed_reschedule_suggestions == suggestions
+        ):
+            detected_at = run.last_drift_detected_at
+        else:
+            detected_at = utc_now()
+
+    if run is not None and not drift_types and run.parsed_drift_snapshot:
+        snapshot = run.parsed_drift_snapshot
+        suggestions = run.parsed_reschedule_suggestions
+        detected_at = run.last_drift_detected_at
+        drift_level = str(snapshot.get("drift_level") or "none")
+        drift_types = snapshot.get("drift_types") or []
+
+    card_visible = bool(drift_types)
+    if card_visible and run is not None:
+        completed_at = run.drift_card_completed_at
+        detected_value = detected_at or run.last_drift_detected_at
+        if completed_at is not None and detected_value is not None and completed_at >= detected_value:
+            card_visible = False
+
+    return {
+        "snapshot": snapshot,
+        "suggestions": suggestions,
+        "last_detected_at": detected_at,
+        "card_visible": card_visible,
+        "card_completed_at": run.drift_card_completed_at if run is not None else None,
+    }
+
+
 def _build_summary(top3_tasks, committed_tasks, capacity_payload):
     if not top3_tasks:
         return "今天还没有确认 Top 3。"
@@ -447,6 +674,16 @@ def _build_morning_ritual_payload(user_id, plan_date, list_name_map):
 
     current_top3_tasks = _collect_tasks_by_ids(user_id, current_run.top3_task_ids if current_run else [])
     current_committed_tasks = _collect_tasks_by_ids(user_id, current_run.committed_task_ids if current_run else [])
+    drift_payload = _build_drift_payload(
+        user_id,
+        plan_date,
+        current_run,
+        current_run.top3_task_ids if current_run is not None else [],
+        current_run.committed_task_ids if current_run is not None else [],
+        capacity_payload,
+    )
+    drift_snapshot = drift_payload["snapshot"]
+    reschedule_suggestions = drift_payload["suggestions"]
 
     return {
         "plan_date": plan_date.isoformat(),
@@ -459,6 +696,15 @@ def _build_morning_ritual_payload(user_id, plan_date, list_name_map):
         "carryover_tasks": [_serialize_task(item, list_name_map) for item in carryover_tasks],
         "candidate_tasks": [_serialize_task(item, list_name_map) for item in candidate_tasks],
         "capacity": capacity_payload,
+        "drift_snapshot": drift_snapshot,
+        "reschedule_suggestions": reschedule_suggestions,
+        "drift": {
+            "snapshot": drift_snapshot,
+            "suggestions": reschedule_suggestions,
+            "last_detected_at": serialize_datetime(drift_payload["last_detected_at"]),
+            "card_completed_at": serialize_datetime(drift_payload["card_completed_at"]),
+            "card_visible": bool(drift_payload["card_visible"]),
+        },
         "yesterday_run": yesterday_run.to_dict(include_decisions=True) if yesterday_run is not None else None,
         "previous_evening_run": _serialize_run_with_tasks(previous_evening_run, list_name_map),
     }
@@ -600,6 +846,17 @@ def save_daily_ritual(user_id, target_date, payload, mark_completed=False):
             committed_tasks,
             run.parsed_capacity_snapshot,
         )
+        drift_payload = _build_drift_payload(
+            user_id,
+            target_date,
+            run,
+            run.top3_task_ids,
+            run.committed_task_ids,
+            run.parsed_capacity_snapshot,
+        )
+        run.set_drift_snapshot(drift_payload["snapshot"])
+        run.set_reschedule_suggestions(drift_payload["suggestions"])
+        run.last_drift_detected_at = drift_payload["last_detected_at"]
     else:
         run.reflection_note = str(payload.get("reflection_note") or "").strip() or None
         run.risk_note = str(payload.get("risk_note") or "").strip() or None
@@ -622,3 +879,23 @@ def save_daily_ritual(user_id, target_date, payload, mark_completed=False):
     run.completed_at = utc_now() if run.status == "completed" else None
     db.session.commit()
     return build_daily_ritual_payload(user_id, target_date, mode=mode)
+
+
+def complete_drift_card(user_id, target_date):
+    run = _get_or_create_run(user_id, target_date, mode="morning")
+    capacity_payload = build_daily_capacity_display_payload(user_id, target_date)
+    drift_payload = _build_drift_payload(
+        user_id,
+        target_date,
+        run,
+        run.top3_task_ids,
+        run.committed_task_ids,
+        capacity_payload,
+    )
+    run.set_capacity_snapshot(capacity_payload)
+    run.set_drift_snapshot(drift_payload["snapshot"])
+    run.set_reschedule_suggestions(drift_payload["suggestions"])
+    run.last_drift_detected_at = drift_payload["last_detected_at"]
+    run.drift_card_completed_at = utc_now()
+    db.session.commit()
+    return build_daily_ritual_payload(user_id, target_date, mode="morning")
