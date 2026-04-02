@@ -49,7 +49,7 @@ def sync_task_schedule_fields(task, allow_repair=False):
         elif start_at_inferred and not due_date_inferred:
             original_start = None
         else:
-            original_due = original_start
+            original_start = None
 
     start_at, due_date, estimated_duration_minutes = resolve_schedule_triplet(
         start_at=original_start,

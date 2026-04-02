@@ -757,6 +757,45 @@ def test_evening_ritual_supports_split_and_drop_decisions(client, auth_headers, 
     assert decision_types == ["split", "drop"]
 
 
+def test_evening_carryover_keeps_due_after_late_start(
+        app, client, auth_headers, default_list):
+    late_task_response = client.post(
+        "/api/tasks",
+        json={
+            "title": "Late evening task",
+            "list_id": default_list,
+            "estimated_duration_minutes": 90,
+            "start_at": "2026-03-27T21:00:00",
+        },
+        headers=auth_headers,
+    )
+    late_task_id = late_task_response.get_json()["id"]
+
+    response = client.post(
+        "/api/tasks/daily-ritual/complete",
+        json={
+            "date": "2026-03-27",
+            "mode": "evening",
+            "task_decisions": [
+                {"task_id": late_task_id, "decision_type": "carryover"},
+            ],
+            "tomorrow_candidate_task_ids": [late_task_id],
+            "tomorrow_top3_seed_task_ids": [],
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200
+
+    with app.app_context():
+        task = db.session.get(Task, late_task_id)
+        assert task is not None
+        assert task.start_at is not None
+        assert task.due_date is not None
+        assert task.due_date > task.start_at
+        assert local_date(task.start_at).isoformat() == "2026-03-28"
+
+
 def test_today_overview_exposes_drift_card_and_supports_mark_complete(
         client, auth_headers, default_list):
     overloaded_task = client.post(
@@ -1580,6 +1619,28 @@ def test_status_refresh_repairs_inverted_schedule_without_crashing(
         repaired = Task.query.get(task_id)
         assert repaired is not None
         assert repaired.due_date >= repaired.start_at
+
+
+def test_status_refresh_repairs_ambiguous_inverted_schedule_using_due_anchor(
+        app, user, default_list):
+    with app.app_context():
+        task = Task(
+            title="Ambiguous inversion",
+            list_id=default_list,
+            user_id=user,
+            start_at=parse_iso_datetime("2026-03-24T09:00:00"),
+            due_date=parse_iso_datetime("2026-03-23T18:00:00"),
+            estimated_duration_minutes=60,
+            status="pending",
+        )
+        db.session.add(task)
+        db.session.commit()
+
+        refresh_all_task_statuses(now=parse_iso_datetime("2026-03-23T10:00:00"))
+        db.session.refresh(task)
+
+        assert task.start_at == parse_iso_datetime("2026-03-23T17:00:00")
+        assert task.due_date == parse_iso_datetime("2026-03-23T18:00:00")
 
 
 def test_overdue_recurring_task_auto_complete_creates_next_instance(

@@ -154,11 +154,14 @@ def _apply_task_decision(task, decision, fallback_date):
 
     if decision_type in {"carryover", "defer"}:
         next_due = datetime.combine(target_date, time(hour=18, minute=0))
-        task.due_date = parse_iso_datetime(next_due.isoformat())
+        normalized_duration = max(1, int(task.estimated_duration_minutes or 30))
         if task.start_at is not None:
             local_start = to_local_datetime(task.start_at)
             next_start = datetime.combine(target_date, local_start.timetz().replace(tzinfo=None))
+            if next_due <= next_start:
+                next_due = next_start + timedelta(minutes=normalized_duration)
             task.start_at = parse_iso_datetime(next_start.isoformat())
+        task.due_date = parse_iso_datetime(next_due.isoformat())
         task.reschedule_count = int(task.reschedule_count or 0) + 1
     elif decision_type in {"backlog", "split", "drop"}:
         task.start_at = None
