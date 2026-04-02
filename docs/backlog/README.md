@@ -1,6 +1,6 @@
 # TimeAssistant Backlog
 
-更新时间：2026-03-29
+更新时间：2026-04-01
 
 本目录用于把以下两份规划文档拆成可执行的 issue backlog，并按优先级整理：
 
@@ -76,6 +76,7 @@
 | P1-14 | 依赖、镜像与工作流供应链安全扫描 | 安全性 | 未完成 | [#86](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/86) | [P1-14](./p1/p1-14-dependency-and-supply-chain-scanning.md) |
 | P1-15 | 支持 HTTP 格式的 MCP 协议 | 架构演进 | 未完成 | [#98](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/98) | [P1-15](./p1/p1-15-http-mcp-support.md) |
 | P1-16 | 新用户规划偏好引导 | 竞争力特性 | 未完成 | [#116](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/116) | [P1-16](./p1/p1-16-onboarding-planning-preferences.md) |
+| P1-17 | 支持 MySQL 等常见数据库 | 架构演进 | 未完成 | [#137](https://gitea.sunhanwu.top/sunhanwu/TimeAssistant/issues/137) | [P1-17](./p1/p1-17-multi-database-support.md) |
 
 ## P2
 
