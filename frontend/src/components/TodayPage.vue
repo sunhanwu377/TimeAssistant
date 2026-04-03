@@ -77,6 +77,11 @@ const ritualForm = reactive({
   reflectionNote: '',
   riskNote: '',
 })
+const ritualNextHintState = reactive({
+  message: '',
+  at: 0,
+})
+const ritualInlineHint = ref('')
 const previewForm = reactive({
   title: '',
   list_id: '',
@@ -723,6 +728,7 @@ function buildInitialRitualForm(mode = 'morning') {
 
 function openRitualModal(mode = 'morning') {
   buildInitialRitualForm(mode)
+  ritualInlineHint.value = ''
   ritualOpen.value = true
 }
 
@@ -754,17 +760,56 @@ function collapseRitualCard(mode = 'morning') {
 function closeRitualModal() {
   ritualOpen.value = false
   openRitualTaskMenuKey.value = ''
+  ritualInlineHint.value = ''
+}
+
+function getRitualNextStepBlockReason() {
+  if (ritualMode.value === 'morning') {
+    if (ritualStep.value === 1 && ritualCarryoverGroups.value.length > 0) {
+      return '还有历史遗留任务未处理，请先处理后再继续。'
+    }
+    if (ritualStep.value === 2) {
+      const hasTop3Tasks = ritualSelectionSummary.value.top3Tasks.length > 0
+      if (!hasTop3Tasks) {
+        return '请先选择 Top 3 任务后再继续。'
+      }
+    }
+    return ''
+  }
+  if (ritualMode.value === 'evening') {
+    if (ritualStep.value === 2 && eveningUnfinishedTasks.value.length > 0) {
+      return '还有未收尾任务，请先处理后再继续。'
+    }
+  }
+  return ''
+}
+
+function showRitualNextStepBlockHint(reason) {
+  if (!reason) {
+    return
+  }
+  const now = Date.now()
+  if (ritualNextHintState.message === reason && now - ritualNextHintState.at < 1000) {
+    return
+  }
+  ritualNextHintState.message = reason
+  ritualNextHintState.at = now
+  ritualInlineHint.value = reason
 }
 
 function goToNextRitualStep() {
-  if (!ritualCanMoveNext.value) {
+  const blockReason = getRitualNextStepBlockReason()
+  if (blockReason) {
+    showRitualNextStepBlockHint(blockReason)
     return
   }
+  ritualInlineHint.value = ''
   ritualStep.value = Math.min(ritualStepCount.value, ritualStep.value + 1)
   closeRitualTaskMenu()
 }
 
 function goToPreviousRitualStep() {
+  ritualInlineHint.value = ''
   ritualStep.value = Math.max(1, ritualStep.value - 1)
   closeRitualTaskMenu()
 }
@@ -1502,20 +1547,6 @@ const ritualSteps = computed(() => (
       ]
 ))
 const ritualStepCount = computed(() => ritualSteps.value.length)
-const morningStepOneReady = computed(() => !ritualCarryoverGroups.value.length)
-const morningStepTwoReady = computed(() => ritualSelectionSummary.value.top3Tasks.length > 0)
-const eveningStepTwoReady = computed(() => !eveningUnfinishedTasks.value.length)
-const ritualCanMoveNext = computed(() => {
-  if (ritualMode.value === 'morning') {
-    if (ritualStep.value === 1) return morningStepOneReady.value
-    if (ritualStep.value === 2) return morningStepTwoReady.value
-    return false
-  }
-  if (ritualStep.value === 1) return true
-  if (ritualStep.value === 2) return eveningStepTwoReady.value
-  if (ritualStep.value === 3) return true
-  return false
-})
 
 const suggestionMapByTaskId = computed(() => {
   const result = new Map()
@@ -2775,6 +2806,8 @@ onBeforeUnmount(() => {
           </template>
         </div>
 
+        <p v-if="ritualInlineHint" class="ritual-inline-hint">{{ ritualInlineHint }}</p>
+
         <section class="today-preview-footer ritual-footer">
           <div class="today-preview-footer-groups">
             <div class="today-preview-footer-actions today-preview-footer-actions-left">
@@ -2782,7 +2815,7 @@ onBeforeUnmount(() => {
             </div>
             <div class="today-preview-footer-actions today-preview-footer-actions-right">
               <template v-if="ritualStep < ritualStepCount">
-                <button type="button" class="primary-button compact" :disabled="actionLoading || !ritualCanMoveNext" @click="goToNextRitualStep">下一步</button>
+                <button type="button" class="primary-button compact" :disabled="actionLoading" @click="goToNextRitualStep">下一步</button>
               </template>
               <template v-else>
                 <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="saveRitualDraft">保存草稿</button>
@@ -3745,6 +3778,17 @@ onBeforeUnmount(() => {
 .ritual-footer {
   border-top: 1px solid rgba(226, 232, 240, 0.86);
   padding-top: 14px;
+}
+
+.ritual-inline-hint {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(254, 243, 199, 0.65);
+  color: #92400e;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .daily-ritual-review-grid {
