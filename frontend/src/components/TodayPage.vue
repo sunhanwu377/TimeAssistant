@@ -700,15 +700,24 @@ function buildInitialRitualForm(mode = 'morning') {
   const candidateTaskIds = Array.isArray(payload?.candidate_tasks)
     ? payload.candidate_tasks.map((item) => Number(item.id)).filter(Boolean)
     : []
+  const visibleCandidateSet = new Set(candidateTaskIds)
+  const normalizeVisibleIds = (items) => Array.from(new Set((Array.isArray(items) ? items : [])
+    .map((item) => Number(item))
+    .filter((id) => id > 0 && visibleCandidateSet.has(id))))
   ritualForm.top3TaskIds = Array.isArray(run?.top3_task_ids) && run.top3_task_ids.length
-    ? run.top3_task_ids.map((item) => Number(item))
+    ? normalizeVisibleIds(run.top3_task_ids)
     : []
   ritualForm.committedTaskIds = Array.isArray(run?.committed_task_ids) && run.committed_task_ids.length
-    ? run.committed_task_ids.map((item) => Number(item))
+    ? normalizeVisibleIds(run.committed_task_ids)
     : []
   ritualForm.candidateTaskIds = Array.isArray(run?.candidate_task_ids) && run.candidate_task_ids.length
-    ? run.candidate_task_ids.map((item) => Number(item))
+    ? normalizeVisibleIds(run.candidate_task_ids)
     : candidateTaskIds
+  for (const top3TaskId of ritualForm.top3TaskIds) {
+    if (!ritualForm.committedTaskIds.includes(top3TaskId)) {
+      ritualForm.committedTaskIds = [...ritualForm.committedTaskIds, top3TaskId]
+    }
+  }
   ritualForm.carryoverDecisions = []
 }
 
@@ -916,6 +925,27 @@ function getTaskDecision(taskId, fallbackDate = shiftDateKey(selectedDate.value,
 }
 
 function buildRitualPayload() {
+  const visibleMorningTaskIds = new Set(
+    ritualCandidateTasks.value
+      .map((item) => Number(item?.id))
+      .filter((item) => item > 0),
+  )
+  const buildMorningCommittedTaskIds = () => {
+    const result = []
+    for (const taskId of ritualForm.committedTaskIds) {
+      const normalizedId = Number(taskId)
+      if (normalizedId > 0 && visibleMorningTaskIds.has(normalizedId) && !result.includes(normalizedId)) {
+        result.push(normalizedId)
+      }
+    }
+    for (const taskId of ritualForm.top3TaskIds) {
+      const normalizedId = Number(taskId)
+      if (normalizedId > 0 && !result.includes(normalizedId)) {
+        result.push(normalizedId)
+      }
+    }
+    return result
+  }
   if (ritualMode.value === 'evening') {
     return {
       date: selectedDate.value,
@@ -935,7 +965,7 @@ function buildRitualPayload() {
     date: selectedDate.value,
     mode: 'morning',
     top3_task_ids: ritualForm.top3TaskIds,
-    committed_task_ids: ritualForm.committedTaskIds,
+    committed_task_ids: buildMorningCommittedTaskIds(),
     candidate_task_ids: ritualForm.candidateTaskIds,
     carryover_decisions: ritualForm.carryoverDecisions.map((item) => ({
       task_id: Number(item.task_id),

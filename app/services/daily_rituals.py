@@ -53,6 +53,26 @@ def _task_is_carryover(task, target_date):
     return local_due is not None and local_due.date() < target_date and task.status != "completed"
 
 
+def _task_is_unscheduled(task):
+    return task.start_at is None and task.due_date is None
+
+
+def _task_is_today_relevant(task, target_date):
+    return _task_matches_date(task, target_date) or _task_is_carryover(task, target_date)
+
+
+def _filter_morning_selection_task_ids(user_id, plan_date, task_ids, include_unscheduled=False):
+    filtered = []
+    seen = set()
+    for task in _collect_any_tasks_by_ids(user_id, task_ids):
+        if _task_is_today_relevant(task, plan_date) or (include_unscheduled and _task_is_unscheduled(task)):
+            if task.id in seen:
+                continue
+            filtered.append(task.id)
+            seen.add(task.id)
+    return filtered
+
+
 def _task_sort_key(task, target_date):
     priority_rank = PRIORITY_ORDER.get(str(task.priority or "medium").lower(), 1)
     anchor = _get_task_anchor_local_datetime(task)
@@ -265,12 +285,7 @@ def _build_candidate_tasks(user_id, plan_date, list_name_map):
             prioritized.append(task)
             seen.add(task.id)
             continue
-        if task.start_at is None and task.due_date is None:
-            prioritized.append(task)
-            seen.add(task.id)
-            continue
-        local_due = to_local_datetime(task.due_date) if task.due_date is not None else None
-        if local_due is not None and 0 <= (local_due.date() - plan_date).days <= 2:
+        if _task_is_unscheduled(task):
             prioritized.append(task)
             seen.add(task.id)
     return prioritized[:12]
@@ -802,6 +817,18 @@ def save_daily_ritual(user_id, target_date, payload, mark_completed=False):
         raise ValueError("tomorrow_top3_seed_task_ids can contain at most 3 tasks")
     if mark_completed and mode == "morning" and not top3_task_ids:
         raise ValueError("top3_task_ids is required to complete ritual")
+
+    if mode == "morning":
+        top3_task_ids = _filter_morning_selection_task_ids(user_id, target_date, top3_task_ids)
+        committed_task_ids = _filter_morning_selection_task_ids(user_id, target_date, committed_task_ids)
+        candidate_task_ids = _filter_morning_selection_task_ids(
+            user_id,
+            target_date,
+            candidate_task_ids,
+            include_unscheduled=True,
+        )
+        if mark_completed and not top3_task_ids:
+            raise ValueError("top3_task_ids is required to complete ritual")
 
     for task_id in top3_task_ids:
         if task_id not in committed_task_ids:

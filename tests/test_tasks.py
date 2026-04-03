@@ -566,8 +566,8 @@ def test_complete_daily_ritual_creates_summary_and_updates_today_payload(
         "/api/tasks/daily-ritual/complete",
         json={
             "date": "2026-03-27",
-            "top3_task_ids": [today_task_id, carryover_task_id, inbox_task_id],
-            "committed_task_ids": [today_task_id, carryover_task_id, inbox_task_id],
+            "top3_task_ids": [today_task_id, carryover_task_id],
+            "committed_task_ids": [today_task_id, carryover_task_id],
             "candidate_task_ids": [today_task_id, carryover_task_id, inbox_task_id],
             "carryover_decisions": [
                 {
@@ -587,7 +587,6 @@ def test_complete_daily_ritual_creates_summary_and_updates_today_payload(
     assert [item["id"] for item in ritual_data["top3_tasks"]] == [
         today_task_id,
         carryover_task_id,
-        inbox_task_id,
     ]
     assert "Today focus" in ritual_data["summary"]
 
@@ -599,7 +598,7 @@ def test_complete_daily_ritual_creates_summary_and_updates_today_payload(
     assert today_overview_response.status_code == 200
     today_overview = today_overview_response.get_json()
     assert today_overview["daily_ritual"]["status"] == "completed"
-    assert len(today_overview["daily_ritual"]["top3_tasks"]) == 3
+    assert len(today_overview["daily_ritual"]["top3_tasks"]) == 2
 
     with app.app_context():
         carryover_task = db.session.get(Task, carryover_task_id)
@@ -966,6 +965,7 @@ def test_drift_selected_work_minutes_only_counts_today_relevant_committed_tasks(
 
     today_task_id = today_task.get_json()["id"]
     future_task_id = future_task.get_json()["id"]
+    expected_today_minutes = int(today_task.get_json()["estimated_duration_minutes"] or 0)
 
     complete_response = client.post(
         "/api/tasks/daily-ritual/complete",
@@ -979,6 +979,9 @@ def test_drift_selected_work_minutes_only_counts_today_relevant_committed_tasks(
         headers=auth_headers,
     )
     assert complete_response.status_code == 200
+    ritual_data = complete_response.get_json()
+    assert ritual_data["run"]["committed_task_ids"] == [today_task_id]
+    assert future_task_id not in [item["id"] for item in ritual_data["candidate_tasks"]]
 
     today_response = client.get(
         "/api/tasks/today?date=2026-03-27",
@@ -988,7 +991,7 @@ def test_drift_selected_work_minutes_only_counts_today_relevant_committed_tasks(
     today_data = today_response.get_json()
     snapshot = today_data["daily_ritual"]["drift"]["snapshot"]
 
-    assert snapshot["selected_work_minutes"] < 1000
+    assert snapshot["selected_work_minutes"] == expected_today_minutes
     assert "overload" not in (snapshot["drift_types"] or [])
 
 
