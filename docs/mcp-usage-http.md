@@ -14,9 +14,9 @@
 
 Scope 约定：
 
-- `tasks.read`：`tasks.list`、`tasks.get`
-- `tasks.write`：`tasks.create`、`tasks.update`
-- `tasks.manage`：`tasks.complete`、`tasks.reopen`、`tasks.reorder`
+- `tasks.read`：`tasks.list`、`tasks.get`、`tasks.calendar`、`tasks.daily_capacity`、`tasks.today`、`tasks.daily_ritual.get`
+- `tasks.write`：`tasks.create`、`tasks.update`、`tasks.daily_ritual.save`
+- `tasks.manage`：`tasks.complete`、`tasks.reopen`、`tasks.reorder`、`tasks.postpone`、`tasks.daily_ritual.complete`、`tasks.daily_ritual.drift_complete`
 - `tasks.delete`：`tasks.delete`
 
 ## 3. 请求格式
@@ -51,6 +51,41 @@ Scope 约定：
 }
 ```
 
+### 3.3 读取日历视图
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "3",
+  "method": "tools/call",
+  "params": {
+    "name": "tasks.calendar",
+    "arguments": {
+      "view": "week",
+      "date": "2030-01-01",
+      "include_unscheduled": "false"
+    }
+  }
+}
+```
+
+### 3.4 延后任务
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "4",
+  "method": "tools/call",
+  "params": {
+    "name": "tasks.postpone",
+    "arguments": {
+      "task_id": 123,
+      "due_date": "2030-01-01T10:00:00"
+    }
+  }
+}
+```
+
 ## 4. 错误语义
 
 服务端统一返回 JSON-RPC error，`error.data.code` 用于机器侧分支判断。
@@ -69,6 +104,7 @@ Scope 约定：
 
 - 本期仅开放任务域 MCP 工具
 - 未包含写操作幂等 key 持久化
+- 自然语言解析与 AI 规划相关接口未开放到 MCP
 
 ## 6. Token 管理（用户自助）
 
@@ -88,16 +124,41 @@ Scope 约定：
 
 最小连通性验证：
 
-1. `tools/list` 成功返回工具清单
-2. 依次执行 `tasks.create -> tasks.get -> tasks.update -> tasks.complete -> tasks.reopen -> tasks.delete`
-3. 使用缺失 scope token 调用写工具，确认得到 `forbidden`
-4. 使用过期 token 调用，确认得到 `token_expired`
+1. `initialize` 成功返回协议信息
+2. `tools/list` 成功返回工具清单
+3. 依次执行 `tasks.create -> tasks.get -> tasks.update -> tasks.complete -> tasks.reopen -> tasks.delete`
+4. 验证 `tasks.calendar`、`tasks.daily_capacity`、`tasks.today`、`tasks.daily_ritual.get`
+5. 验证 `tasks.daily_ritual.save`、`tasks.daily_ritual.complete`、`tasks.daily_ritual.drift_complete`、`tasks.postpone`
+6. 使用缺失 scope token 调用写工具，确认得到 `forbidden`
+7. 使用过期 token 调用，确认得到 `token_expired`
 
-## 8. MCP 客户端配置示例（JSON）
+## 8. MCP 客户端配置示例
 
 以下示例使用 HTTP 方式接入本服务：`POST /mcp/http`。
 
-### 8.1 通用 JSON 示例
+### 8.1 OpenCode 配置示例
+
+OpenCode 使用 `"type": "remote"` 接入远程 HTTP MCP 服务器。
+
+在 `opencode.json` 中配置：
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "timeassistant": {
+      "type": "remote",
+      "url": "http://127.0.0.1:5001/mcp/http",
+      "headers": {
+        "Authorization": "Bearer <YOUR_MCP_MACHINE_TOKEN>"
+      },
+      "enabled": true
+    }
+  }
+}
+```
+
+### 8.2 通用 JSON 示例
 
 ```json
 {
@@ -113,7 +174,7 @@ Scope 约定：
 }
 ```
 
-### 8.2 OpenAI Agents/SDK 风格（概念示例）
+### 8.3 OpenAI Agents/SDK 风格（概念示例）
 
 ```json
 {
@@ -128,5 +189,7 @@ Scope 约定：
 
 说明：
 
+- OpenCode 使用 `"type": "remote"`，不是 `"type": "http"`
 - 若你的客户端配置字段名不同，请保留三要素：`url`、`Bearer token`、`HTTP transport`
+- 服务端支持 MCP Streamable HTTP，会根据 `Accept` 头返回 JSON 或 SSE
 - 生产环境建议使用 HTTPS 地址并定期轮换 Token
