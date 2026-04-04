@@ -800,3 +800,17 @@ def test_mcp_daily_ritual_tools_reject_malformed_string_fields(client, app, user
         payload = response.get_json()
         assert payload["error"]["data"]["code"] == "bad_request"
         assert payload["error"]["message"] == expected_message
+
+
+def test_mcp_accepts_standard_initialized_notification(client):
+    response = client.post(
+        "/mcp/http",
+        json={
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+            "params": {},
+        },
+    )
+
+    assert response.status_code == 202
+    assert response.get_data(as_text=True) == ""

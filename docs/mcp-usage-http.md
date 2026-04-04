@@ -120,7 +120,37 @@ Scope 约定：
 - `POST /api/mcp/tokens`
 - `POST /api/mcp/tokens/<id>/revoke`
 
-## 7. 验证建议
+## 7. 协议说明
+
+本服务端支持 MCP Streamable HTTP 协议（MCP 2024-11-05）。
+
+### 7.1 握手流程
+
+OpenCode 等标准 MCP 客户端会按以下顺序发起请求：
+
+1. `POST /mcp/http` — `initialize`：客户端发送协议版本和客户端信息，服务端返回 `protocolVersion`、`capabilities`、`serverInfo`
+2. `POST /mcp/http` — `notifications/initialized`：客户端发送空通知，确认握手完成
+3. `POST /mcp/http` — `tools/list`：客户端请求可用工具清单
+
+### 7.2 响应格式
+
+服务端根据客户端 `Accept` 头自动选择响应格式：
+
+- 包含 `text/event-stream`：返回 SSE 格式（`event: message\ndata: {...}\n\n`）
+- 否则：返回标准 JSON（`application/json`）
+
+OpenCode 的 remote MCP 使用 Streamable HTTP 传输，会发送 `Accept: application/json, text/event-stream`，服务端会自动返回 SSE 格式。
+
+### 7.3 支持的方法
+
+| 方法 | 说明 | 认证 |
+|------|------|------|
+| `initialize` | MCP 握手初始化 | 不需要 |
+| `notifications/initialized` | MCP 握手确认（通知） | 不需要 |
+| `tools/list` | 列出可用工具 | 需要 Bearer Token |
+| `tools/call` | 调用指定工具 | 需要 Bearer Token（含对应 scope） |
+
+## 8. 验证建议
 
 最小连通性验证：
 
@@ -132,11 +162,11 @@ Scope 约定：
 6. 使用缺失 scope token 调用写工具，确认得到 `forbidden`
 7. 使用过期 token 调用，确认得到 `token_expired`
 
-## 8. MCP 客户端配置示例
+## 9. MCP 客户端配置示例
 
 以下示例使用 HTTP 方式接入本服务：`POST /mcp/http`。
 
-### 8.1 OpenCode 配置示例
+### 9.1 OpenCode 配置示例
 
 OpenCode 使用 `"type": "remote"` 接入远程 HTTP MCP 服务器。
 
@@ -158,7 +188,18 @@ OpenCode 使用 `"type": "remote"` 接入远程 HTTP MCP 服务器。
 }
 ```
 
-### 8.2 通用 JSON 示例
+注意：如果通过 Vite 开发服务器代理访问，需要确保 `vite.config.js` 中包含 `/mcp` 代理规则：
+
+```js
+proxy: {
+  '/mcp': {
+    target: 'http://localhost:5002',
+    changeOrigin: true,
+  },
+}
+```
+
+### 9.2 通用 JSON 示例（其他客户端）
 
 ```json
 {
@@ -174,7 +215,7 @@ OpenCode 使用 `"type": "remote"` 接入远程 HTTP MCP 服务器。
 }
 ```
 
-### 8.3 OpenAI Agents/SDK 风格（概念示例）
+### 9.3 OpenAI Agents/SDK 风格（概念示例）
 
 ```json
 {
@@ -189,7 +230,7 @@ OpenCode 使用 `"type": "remote"` 接入远程 HTTP MCP 服务器。
 
 说明：
 
-- OpenCode 使用 `"type": "remote"`，不是 `"type": "http"`
-- 若你的客户端配置字段名不同，请保留三要素：`url`、`Bearer token`、`HTTP transport`
-- 服务端支持 MCP Streamable HTTP，会根据 `Accept` 头返回 JSON 或 SSE
+- OpenCode 必须使用 `"type": "remote"`（不支持 `"type": "http"`）
+- 服务端支持 MCP Streamable HTTP 协议，会根据 `Accept` 头自动返回 SSE 或 JSON 格式
+- 其他客户端配置字段名可能不同，保留三要素：`url`、`Bearer token`、`HTTP transport`
 - 生产环境建议使用 HTTPS 地址并定期轮换 Token
