@@ -33,7 +33,7 @@ def mcp_http_endpoint():
             result = {"tools": list_tools()}
         else:
             tool_name = params.get("name")
-            arguments = params.get("arguments") or {}
+            arguments = params.get("arguments")
             output = call_tool(tool_name, arguments, token.user_id)
             result = {
                 "tool_name": tool_name,
