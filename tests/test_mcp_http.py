@@ -177,3 +177,17 @@ def test_revoked_machine_token_cannot_access_mcp_tools(client, app, user, auth_h
     second_response = _call_mcp(client, headers=headers, method="tools/list", params={}, request_id="revoked")
     assert second_response.status_code == 401
     assert second_response.get_json()["error"]["data"]["code"] == "unauthorized"
+
+
+def test_mcp_accepts_standard_initialized_notification(client):
+    response = client.post(
+        "/mcp/http",
+        json={
+            "jsonrpc": "2.0",
+            "method": "notifications/initialized",
+            "params": {},
+        },
+    )
+
+    assert response.status_code == 202
+    assert response.get_data(as_text=True) == ""

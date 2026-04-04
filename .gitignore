@@ -18,6 +18,7 @@ env/
 .vscode/
 .ai/
 .claude/
+.worktrees/
 
 # OS
 .DS_Store
