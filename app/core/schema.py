@@ -170,6 +170,36 @@ def ensure_compatible_schema():
         if list_group_ddl_statements:
             db.session.commit()
 
+    if "machine_tokens" not in tables:
+        db.session.execute(text(
+            "CREATE TABLE machine_tokens ("
+            "id INTEGER NOT NULL PRIMARY KEY, "
+            "name VARCHAR(120) NOT NULL, "
+            "token_hash VARCHAR(64) NOT NULL, "
+            "scopes_raw TEXT NOT NULL DEFAULT '[]', "
+            "expires_at DATETIME, "
+            "status VARCHAR(20) NOT NULL DEFAULT 'active', "
+            "last_used_at DATETIME, "
+            "user_id INTEGER NOT NULL, "
+            "created_at DATETIME NOT NULL, "
+            "updated_at DATETIME NOT NULL, "
+            "FOREIGN KEY(user_id) REFERENCES users (id)"
+            ")"
+        ))
+        db.session.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_machine_tokens_token_hash ON machine_tokens (token_hash)"
+        ))
+        db.session.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_machine_tokens_status ON machine_tokens (status)"
+        ))
+        db.session.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_machine_tokens_user_id ON machine_tokens (user_id)"
+        ))
+        db.session.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_machine_tokens_expires_at ON machine_tokens (expires_at)"
+        ))
+        db.session.commit()
+
     if "user_preferences" in tables:
         user_preference_columns = {
             column["name"] for column in inspector.get_columns("user_preferences")
