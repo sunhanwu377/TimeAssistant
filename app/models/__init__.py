@@ -2,6 +2,7 @@ from app.models.daily_ritual_run import DailyRitualRun
 from app.models.daily_ritual_task_decision import DailyRitualTaskDecision
 from app.models.llm_config import LLMConfig
 from app.models.list_group import ListGroup
+from app.models.machine_token import MachineToken
 from app.models.mixins import TimestampMixin
 from app.models.notification_config import NotificationConfig
 from app.models.plan_proposal import PlanProposal
@@ -24,6 +25,7 @@ __all__ = [
     "DailyRitualTaskDecision",
     "LLMConfig",
     "ListGroup",
+    "MachineToken",
     "NotificationConfig",
     "PlanProposal",
     "SubTask",

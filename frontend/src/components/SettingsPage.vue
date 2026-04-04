@@ -231,6 +231,21 @@ const planningForm = reactive({
   last_learned_at: '',
 })
 
+const mcpScopeOptions = [
+  { value: 'tasks.read', label: 'tasks.read' },
+  { value: 'tasks.write', label: 'tasks.write' },
+  { value: 'tasks.manage', label: 'tasks.manage' },
+  { value: 'tasks.delete', label: 'tasks.delete' },
+]
+
+const mcpTokenForm = reactive({
+  name: '',
+  scopes: mcpScopeOptions.map((item) => item.value),
+})
+
+const mcpTokens = ref([])
+const createdMcpTokenPlaintext = ref('')
+
 const sourceMeta = {
   todoist: {
     provider: 'todoist',
@@ -392,6 +407,7 @@ const accountOverview = computed(() => ([
   { label: '用户名', value: accountForm.username || '未设置' },
   { label: '邮箱', value: accountForm.email || '未设置' },
   { label: '时区', value: accountForm.timezone || '未设置' },
+  { label: 'MCP Token', value: String(mcpTokens.value.length) },
 ]))
 const llmOverview = computed(() => ([
   { label: '状态', value: llmForm.enabled ? '已启用' : '未启用' },
@@ -711,6 +727,73 @@ async function loadUserPreferences() {
   planningForm.last_learned_at = data.last_learned_at || ''
 }
 
+async function loadMcpTokens() {
+  const data = await request('/api/mcp/tokens')
+  mcpTokens.value = Array.isArray(data.items) ? data.items : []
+}
+
+async function createMcpToken() {
+  const name = mcpTokenForm.name.trim()
+  if (!name) {
+    setError('请输入 Token 名称')
+    return
+  }
+  if (!mcpTokenForm.scopes.length) {
+    setError('至少选择一个 scope')
+    return
+  }
+
+  saving.value = true
+  try {
+    const data = await request('/api/mcp/tokens', {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        scopes: mcpTokenForm.scopes,
+        never_expires: true,
+      }),
+    })
+    createdMcpTokenPlaintext.value = data.token || ''
+    mcpTokenForm.name = ''
+    mcpTokenForm.scopes = mcpScopeOptions.map((item) => item.value)
+    await loadMcpTokens()
+    setMessage('MCP Token 创建成功，请立即复制保存')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function revokeMcpToken(tokenId) {
+  if (!window.confirm('确认要吊销这个 Token 吗？吊销后不可恢复。')) {
+    return
+  }
+
+  saving.value = true
+  try {
+    await request(`/api/mcp/tokens/${tokenId}/revoke`, { method: 'POST' })
+    await loadMcpTokens()
+    setMessage('Token 已吊销')
+  } catch (err) {
+    setError(err.message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function copyCreatedMcpToken() {
+  if (!createdMcpTokenPlaintext.value) {
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(createdMcpTokenPlaintext.value)
+    setMessage('Token 已复制到剪贴板')
+  } catch (err) {
+    setError('复制失败，请手动复制')
+  }
+}
+
 async function hydrateSettings() {
   loading.value = true
   try {
@@ -725,6 +808,7 @@ async function hydrateSettings() {
       loadFeishuConfig(),
       loadLlmConfig(),
       loadUserPreferences(),
+      loadMcpTokens(),
     ])
   } catch (err) {
     setError(err.message)
@@ -2027,6 +2111,77 @@ function getNextSyncTime(form) {
             <span>确认新密码</span>
             <input v-model="passwordForm.confirm_password" type="password" placeholder="再次输入新密码" />
           </label>
+        </div>
+
+        <div class="settings-panel-head settings-subsection-head">
+          <div>
+            <p class="settings-panel-label">MCP</p>
+            <h2>API Token 管理</h2>
+          </div>
+          <button type="button" class="primary-button compact" :disabled="saving" @click="createMcpToken">创建 Token</button>
+        </div>
+
+        <div class="settings-feature-grid single-column">
+          <label class="settings-field full">
+            <span>Token 名称</span>
+            <input v-model="mcpTokenForm.name" type="text" placeholder="例如：agent-http-prod" />
+          </label>
+          <label class="settings-field full">
+            <span>过期策略</span>
+            <input value="永不过期（本期固定）" type="text" readonly />
+          </label>
+          <div class="settings-field full">
+            <span>Scope（默认全选，可取消）</span>
+            <div class="settings-feature-grid">
+              <label v-for="scope in mcpScopeOptions" :key="scope.value" class="settings-toggle-card">
+                <div>
+                  <strong>{{ scope.label }}</strong>
+                </div>
+                <input v-model="mcpTokenForm.scopes" type="checkbox" :value="scope.value" />
+              </label>
+            </div>
+          </div>
+          <label v-if="createdMcpTokenPlaintext" class="settings-field full readonly-field">
+            <span>一次性明文 Token（离开后无法再次查看）</span>
+            <div class="settings-feature-grid single-column">
+              <input :value="createdMcpTokenPlaintext" type="text" readonly />
+              <button type="button" class="ghost-button compact" @click="copyCreatedMcpToken">复制</button>
+              <button type="button" class="ghost-button compact" @click="createdMcpTokenPlaintext = ''">关闭</button>
+            </div>
+          </label>
+        </div>
+
+        <div class="settings-feature-grid single-column">
+          <div class="settings-panel-head settings-subsection-head">
+            <div>
+              <p class="settings-panel-label">列表</p>
+              <h2>已有 Token</h2>
+            </div>
+          </div>
+          <p v-if="!mcpTokens.length" class="settings-inline-note">暂未创建 MCP Token。</p>
+          <div v-for="item in mcpTokens" :key="item.id" class="task-source-card">
+            <div class="source-card-head">
+              <div>
+                <h3>{{ item.name }}</h3>
+                <p class="settings-inline-note">{{ item.token_masked || '已隐藏' }}</p>
+              </div>
+              <button
+                type="button"
+                class="danger-button compact"
+                :disabled="saving || item.status === 'revoked'"
+                @click="revokeMcpToken(item.id)"
+              >
+                {{ item.status === 'revoked' ? '已吊销' : '吊销' }}
+              </button>
+            </div>
+            <div class="settings-overview-pills">
+              <span class="settings-overview-pill">状态：{{ item.status }}</span>
+              <span class="settings-overview-pill">最近使用：{{ formatDateTimeLabel(item.last_used_at) || '暂无' }}</span>
+              <span class="settings-overview-pill">创建时间：{{ formatDateTimeLabel(item.created_at) || '未知' }}</span>
+              <span class="settings-overview-pill">过期：{{ item.expires_at ? formatDateTimeLabel(item.expires_at) : '永不过期' }}</span>
+            </div>
+            <p class="settings-inline-note">Scopes：{{ (item.scopes || []).join(', ') || '无' }}</p>
+          </div>
         </div>
       </article>
 

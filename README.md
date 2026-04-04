@@ -98,6 +98,7 @@ SQLite 数据默认保存在本地 `instance/` 目录。
 - MR 提交检查清单：[docs/mr-checklist.md](docs/mr-checklist.md)
 - 补丁发布流程：[docs/patch-release-process.md](docs/patch-release-process.md)
 - API 描述：[docs/openapi.yaml](docs/openapi.yaml)
+- MCP HTTP 接入说明：[docs/mcp-usage-http.md](docs/mcp-usage-http.md)
 - Postman 集合：[docs/postman/TimeAssistant.postman_collection.json](docs/postman/TimeAssistant.postman_collection.json)
 - 本地 Postman 环境：[docs/postman/TimeAssistant.local.postman_environment.json](docs/postman/TimeAssistant.local.postman_environment.json)
 - 任务源设计记录：[docs/issue-31-task-sources-design.md](docs/issue-31-task-sources-design.md)

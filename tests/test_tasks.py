@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from app.common.time import local_date, local_now_naive, parse_iso_datetime
+from app.common.time import local_date, local_now_naive, parse_iso_datetime, utc_now
 from app.extensions import db
 from app.models import PlanProposal, Task, TaskScheduleSuggestion
 from app.services.tasks import refresh_all_task_statuses
@@ -96,6 +96,10 @@ def test_list_tasks_supports_paginated_payload(client, auth_headers, default_lis
 
 def test_list_tasks_recent_days_and_exclude_recent_days_filters(
         client, auth_headers, default_list, app):
+    now = utc_now()
+    older_timestamp = now - timedelta(days=30)
+    recent_timestamp = now - timedelta(days=1)
+
     with app.app_context():
         older_task = Task(
             title="Older task",
@@ -105,9 +109,9 @@ def test_list_tasks_recent_days_and_exclude_recent_days_filters(
         )
         db.session.add(older_task)
         db.session.commit()
-        older_task.created_at = parse_iso_datetime("2026-03-01T10:00:00")
-        older_task.updated_at = parse_iso_datetime("2026-03-01T10:00:00")
-        older_task.completed_at = parse_iso_datetime("2026-03-01T10:00:00")
+        older_task.created_at = older_timestamp
+        older_task.updated_at = older_timestamp
+        older_task.completed_at = older_timestamp
 
         recent_task = Task(
             title="Recent task",
@@ -117,9 +121,9 @@ def test_list_tasks_recent_days_and_exclude_recent_days_filters(
         )
         db.session.add(recent_task)
         db.session.commit()
-        recent_task.created_at = parse_iso_datetime("2026-03-28T10:00:00")
-        recent_task.updated_at = parse_iso_datetime("2026-03-28T10:00:00")
-        recent_task.completed_at = parse_iso_datetime("2026-03-28T10:00:00")
+        recent_task.created_at = recent_timestamp
+        recent_task.updated_at = recent_timestamp
+        recent_task.completed_at = recent_timestamp
         db.session.commit()
 
     recent_response = client.get(
