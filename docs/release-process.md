@@ -1,6 +1,6 @@
 # Release Process
 
-更新时间：2026-03-27
+更新时间：2026-04-05
 
 ## 结论
 
@@ -103,6 +103,14 @@
 
 ## 标准发布步骤
 
+### 0. 前置检查：确保所有测试通过
+
+```bash
+python -m pytest tests/ -v --tb=short
+```
+
+测试不通过则不允许发布。
+
 ### 1. 更新版本号
 
 使用脚本：
@@ -116,6 +124,9 @@
 - `app/core/version.py`
 - `README.md`
 - `docs/development.md`
+
+> **注意：** `app/mcp/server.py` 中的 `SERVER_INFO` 已改为引用 `app.core.version.APP_VERSION`，
+> 不再需要手动同步版本号。如果未来发现其他文件存在硬编码版本号，应一并改为引用 `APP_VERSION`。
 
 ### 2. 提交版本变更
 
@@ -147,6 +158,79 @@ git push origin v1.6.9
 
 推送 tag 后，Gitea Actions 会自动触发部署。
 
+### 5. 创建 Gitea Release
+
+> **此步骤容易遗漏！** 推送 tag 只会触发 Gitea Actions 部署，不会自动创建 Gitea Release 页面。
+
+推送 tag 后，需要在 Gitea 上创建对应的 Release，用于：
+
+- 在仓库 Releases 页面展示版本说明
+- 提供版本变更记录（changelog）
+- 作为对外发布的正式记录
+
+#### 方式一：通过 Gitea Web 界面
+
+1. 访问仓库页面 → **Releases** → **Draft a new release**
+2. 选择刚推送的 tag（如 `v1.6.9`）
+3. 填写 Release title（如 `v1.6.9`）
+4. 填写 Release 内容（参考下方模板）
+5. 点击 **Publish Release**
+
+#### 方式二：通过 Gitea API
+
+```bash
+curl -X POST "https://gitea.example.com/api/v1/repos/<owner>/<repo>/releases" \
+  -H "Authorization: token <your_token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tag_name": "v1.6.9",
+    "target_commitish": "main",
+    "name": "v1.6.9",
+    "body": "版本说明内容",
+    "draft": false,
+    "prerelease": false
+  }'
+```
+
+#### Release 内容模板
+
+```markdown
+# Release v1.6.9
+
+> 发布日期：YYYY-MM-DD
+> 类型：PATCH / MINOR / MAJOR
+
+## 修复
+
+- 修复项 1
+- 修复项 2
+
+## 新增功能
+
+- 新功能 1
+
+## 改进
+
+- 改进项 1
+
+## 兼容性
+
+- 向后兼容 vX.Y.Z
+- 无破坏性变更
+```
+
+#### 如何生成 Release 内容
+
+```bash
+# 查看上一个版本以来的所有提交
+git log --oneline <上一个tag>..HEAD
+
+# 例如
+git log --oneline v1.6.8..v1.6.9
+```
+
+根据提交内容归类为"修复"、"新增功能"、"改进"等章节。
+
 ## 版本号建议
 
 建议使用语义化版本：
@@ -173,5 +257,19 @@ git push origin v1.6.9
 - 只改 `app/core/version.py` 但不打 tag
 - 直接在任意提交上打 tag，但不更新代码版本
 - 用分支 push 自动部署正式环境
+- 推送 tag 后忘记创建 Gitea Release
 
 这些方式都会让“代码版本、运行版本、发布记录”之间出现漂移。
+
+## 发布检查清单
+
+每次发布前逐项确认：
+
+- [ ] 所有单元测试通过（`python -m pytest tests/`）
+- [ ] 版本号已更新（`./scripts/release_version.sh <version>`）
+- [ ] 版本变更已提交
+- [ ] annotated tag 已创建（`git tag -a v<version>`）
+- [ ] 分支和 tag 已推送到远程（`git push origin main && git push origin v<version>`）
+- [ ] Gitea Actions 部署已触发（检查 Actions 页面）
+- [ ] **Gitea Release 已创建**（检查 Releases 页面）
+- [ ] Release 内容已填写（版本号、日期、变更说明）
