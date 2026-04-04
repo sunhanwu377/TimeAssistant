@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 
 from app.common.time import utc_now
@@ -29,6 +30,12 @@ def _call_mcp(client, headers, method, params, request_id="1"):
         },
         headers=headers,
     )
+
+
+def _mcp_output(response):
+    body = response.get_json()
+    content = body["result"]["content"]
+    return json.loads(content[0]["text"])
 
 
 def test_mcp_tools_list_requires_valid_machine_token(client):
@@ -103,7 +110,7 @@ def test_mcp_task_lifecycle_tools(client, app, user, default_list):
         },
     )
     assert create_response.status_code == 200
-    created = create_response.get_json()["result"]["output"]
+    created = _mcp_output(create_response)
     task_id = created["id"]
 
     get_response = _call_mcp(
@@ -113,7 +120,7 @@ def test_mcp_task_lifecycle_tools(client, app, user, default_list):
         params={"name": "tasks.get", "arguments": {"task_id": task_id}},
     )
     assert get_response.status_code == 200
-    assert get_response.get_json()["result"]["output"]["id"] == task_id
+    assert _mcp_output(get_response)["id"] == task_id
 
     update_response = _call_mcp(
         client,
@@ -128,7 +135,7 @@ def test_mcp_task_lifecycle_tools(client, app, user, default_list):
         },
     )
     assert update_response.status_code == 200
-    assert update_response.get_json()["result"]["output"]["title"] == "From MCP Updated"
+    assert _mcp_output(update_response)["title"] == "From MCP Updated"
 
     complete_response = _call_mcp(
         client,
@@ -137,7 +144,7 @@ def test_mcp_task_lifecycle_tools(client, app, user, default_list):
         params={"name": "tasks.complete", "arguments": {"task_id": task_id}},
     )
     assert complete_response.status_code == 200
-    assert complete_response.get_json()["result"]["output"]["task"]["status"] == "completed"
+    assert _mcp_output(complete_response)["task"]["status"] == "completed"
 
     reopen_response = _call_mcp(
         client,
@@ -146,7 +153,7 @@ def test_mcp_task_lifecycle_tools(client, app, user, default_list):
         params={"name": "tasks.reopen", "arguments": {"task_id": task_id}},
     )
     assert reopen_response.status_code == 200
-    assert reopen_response.get_json()["result"]["output"]["status"] in {
+    assert _mcp_output(reopen_response)["status"] in {
         "pending",
         "not_started",
         "in_progress",
@@ -159,7 +166,7 @@ def test_mcp_task_lifecycle_tools(client, app, user, default_list):
         params={"name": "tasks.delete", "arguments": {"task_id": task_id}},
     )
     assert delete_response.status_code == 200
-    assert delete_response.get_json()["result"]["output"]["message"] == "Task deleted successfully"
+    assert _mcp_output(delete_response)["message"] == "Task deleted successfully"
 
     get_missing_response = _call_mcp(
         client,
@@ -245,7 +252,7 @@ def test_mcp_tasks_list_supports_paginated_filters(client, app, user, default_li
     )
 
     assert response.status_code == 200
-    output = response.get_json()["result"]["output"]
+    output = _mcp_output(response)
     assert [item["title"] for item in output["items"]] == ["Pinned MCP task"]
     assert output["pagination"] == {
         "page": 1,
@@ -291,7 +298,7 @@ def test_mcp_readonly_task_views_work_with_tasks_read_scope(
         },
     )
     assert calendar_response.status_code == 200
-    calendar_output = calendar_response.get_json()["result"]["output"]
+    calendar_output = _mcp_output(calendar_response)
     assert calendar_output["view"] == "week"
     assert calendar_output["summary"]["scheduled_task_count"] == 1
     assert any(
@@ -310,7 +317,7 @@ def test_mcp_readonly_task_views_work_with_tasks_read_scope(
         },
     )
     assert capacity_response.status_code == 200
-    capacity_output = capacity_response.get_json()["result"]["output"]
+    capacity_output = _mcp_output(capacity_response)
     assert capacity_output["date"] == target_date
     assert capacity_output["scheduled_task_count"] == 1
 
@@ -324,7 +331,7 @@ def test_mcp_readonly_task_views_work_with_tasks_read_scope(
         },
     )
     assert today_response.status_code == 200
-    today_output = today_response.get_json()["result"]["output"]
+    today_output = _mcp_output(today_response)
     assert today_output["date"] == target_date
     assert [item["title"] for item in today_output["pending_tasks"]] == [
         "MCP scheduled focus"
@@ -340,7 +347,7 @@ def test_mcp_readonly_task_views_work_with_tasks_read_scope(
         },
     )
     assert ritual_response.status_code == 200
-    ritual_output = ritual_response.get_json()["result"]["output"]
+    ritual_output = _mcp_output(ritual_response)
     assert ritual_output["plan_date"] == target_date
     assert ritual_output["mode"] == "morning"
     assert any(
@@ -537,7 +544,7 @@ def test_mcp_task_manage_tools_support_ritual_and_postpone_flows(
     )
 
     assert save_response.status_code == 200
-    save_output = save_response.get_json()["result"]["output"]
+    save_output = _mcp_output(save_response)
     assert save_output["status"] == "draft"
     assert save_output["run"]["status"] == "draft"
     assert [item["id"] for item in save_output["top3_tasks"]] == [today_task_id]
@@ -566,7 +573,7 @@ def test_mcp_task_manage_tools_support_ritual_and_postpone_flows(
     )
 
     assert complete_response.status_code == 200
-    complete_output = complete_response.get_json()["result"]["output"]
+    complete_output = _mcp_output(complete_response)
     assert complete_output["status"] == "completed"
     assert complete_output["run"]["status"] == "completed"
     assert [item["id"] for item in complete_output["top3_tasks"]] == [
@@ -586,7 +593,7 @@ def test_mcp_task_manage_tools_support_ritual_and_postpone_flows(
     )
 
     assert drift_response.status_code == 200
-    drift_output = drift_response.get_json()["result"]["output"]
+    drift_output = _mcp_output(drift_response)
     assert drift_output["run"]["drift_card_completed_at"] is not None
 
     postpone_response = _call_mcp(
@@ -604,7 +611,7 @@ def test_mcp_task_manage_tools_support_ritual_and_postpone_flows(
     )
 
     assert postpone_response.status_code == 200
-    postpone_output = postpone_response.get_json()["result"]["output"]
+    postpone_output = _mcp_output(postpone_response)
     assert postpone_output["due_date"].startswith(postpone_due_date.date().isoformat())
     assert postpone_output["status"] == "not_started"
 

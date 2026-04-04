@@ -2,8 +2,11 @@ import json
 import time
 import uuid
 
+from typing import Dict
+
 from flask import Blueprint, Response, request, stream_with_context
 
+from app.core.version import VERSION as APP_VERSION
 from app.extensions import db
 from app.mcp.auth.token import authenticate_machine_token
 from app.mcp.errors import McpError, build_jsonrpc_error, build_jsonrpc_result
@@ -11,7 +14,7 @@ from app.mcp.toolkit.tasks import call_tool, get_required_scopes, list_tools
 
 mcp_bp = Blueprint("mcp", __name__)
 
-SESSIONS: dict[str, dict] = {}
+SESSIONS: Dict[str, dict] = {}
 
 SERVER_INFO = {
     "protocolVersion": "2024-11-05",
@@ -22,7 +25,7 @@ SERVER_INFO = {
     },
     "serverInfo": {
         "name": "TimeAssistant",
-        "version": "1.7.5",
+        "version": APP_VERSION,
     },
 }
 
