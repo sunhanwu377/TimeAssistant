@@ -143,8 +143,12 @@ def mcp_http_endpoint():
             arguments = params.get("arguments")
             output = call_tool(tool_name, arguments, token.user_id)
             result = {
-                "tool_name": tool_name,
-                "output": output,
+                "content": [
+                    {
+                        "type": "text",
+                        "text": json.dumps(output, ensure_ascii=False, default=str),
+                    }
+                ],
             }
 
         db.session.commit()
