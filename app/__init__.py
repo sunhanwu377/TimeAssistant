@@ -41,7 +41,7 @@ def create_app(config_object=None):
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         "frontend_dist",
     )
-    app = Flask(__name__, static_folder=static_dir, static_url_path="/")
+    app = Flask(__name__, static_folder=static_dir, static_url_path="/assets")
 
     if config_object is None:
         app.config.from_object("app.core.config.Config")
