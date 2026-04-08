@@ -41,7 +41,9 @@ def create_app(config_object=None):
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         "frontend_dist",
     )
-    app = Flask(__name__, static_folder=static_dir, static_url_path="/assets")
+    # Keep Flask's built-in static route away from Vite's `/assets/*` URLs.
+    # Frontend files are served by `serve_frontend`, which supports nested paths.
+    app = Flask(__name__, static_folder=static_dir, static_url_path="/static")
 
     if config_object is None:
         app.config.from_object("app.core.config.Config")
