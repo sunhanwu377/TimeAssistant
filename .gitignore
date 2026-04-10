@@ -18,6 +18,7 @@ env/
 .vscode/
 .ai/
 .claude/
+.playwright-mcp/
 .worktrees/
 
 # OS

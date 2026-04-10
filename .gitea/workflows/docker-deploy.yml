@@ -117,9 +117,15 @@ jobs:
       - name: Send Bark notification
         if: always()
         env:
-          BARK_URL: https://bark.sunhanwu.cn/27SoTSdJwkS9h6GCsn7CFZ/
+          BARK_BASE_URL: ${{ vars.BARK_BASE_URL }}
+          BARK_TOKEN: ${{ vars.BARK_TOKEN }}
         run: |
           set -eu
+          if [ -z "${BARK_BASE_URL:-}" ] || [ -z "${BARK_TOKEN:-}" ]; then
+            echo "warning: bark notification skipped because BARK_BASE_URL or BARK_TOKEN is not set"
+            exit 0
+          fi
+          BARK_URL="${BARK_BASE_URL%/}/${BARK_TOKEN}/"
           STATUS="${{ job.status }}"
           RELEASE_TAG="${GITEA_REF_NAME:-}"
           if [ -z "${RELEASE_TAG}" ]; then

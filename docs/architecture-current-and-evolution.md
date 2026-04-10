@@ -55,7 +55,7 @@
 
 ### 3.1 组成方式
 
-应用入口在 [app/__init__.py](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/__init__.py)。
+应用入口在 [app/__init__.py](../../app/__init__.py)。
 
 当前后端是单一 Flask 应用，负责：
 
@@ -131,7 +131,7 @@
 
 ### 4.2 AI 域
 
-AI 相关逻辑目前集中在 [app/services/llm.py](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/services/llm.py) 和 [app/api/llm.py](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/api/llm.py)。
+AI 相关逻辑目前集中在 [app/services/llm.py](../../app/services/llm.py) 和 [app/api/llm.py](../../app/api/llm.py)。
 
 目前它同时承担了：
 
@@ -155,7 +155,7 @@ AI 相关逻辑目前集中在 [app/services/llm.py](/Users/sunhanwu/Documents/w
 
 ### 4.3 调度与自动化
 
-调度逻辑在 [app/services/scheduler.py](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/services/scheduler.py)，通过 APScheduler 直接挂在 Flask 进程里。
+调度逻辑在 [app/services/scheduler.py](../../app/services/scheduler.py)，通过 APScheduler 直接挂在 Flask 进程里。
 
 当前调度任务包括：
 
@@ -176,7 +176,7 @@ AI 相关逻辑目前集中在 [app/services/llm.py](/Users/sunhanwu/Documents/w
 
 ### 5.1 形态
 
-前端是一个 Vue 3 单页应用，入口在 [frontend/src/App.vue](/Users/sunhanwu/Documents/work2026/TimeAssistant/frontend/src/App.vue)。
+前端是一个 Vue 3 单页应用，入口在 [frontend/src/App.vue](../../frontend/src/App.vue)。
 
 主要页面：
 
@@ -213,7 +213,7 @@ AI 相关逻辑目前集中在 [app/services/llm.py](/Users/sunhanwu/Documents/w
 
 ### 6.1 数据库
 
-默认数据库是 SQLite，配置在 [app/core/config.py](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/core/config.py)。
+默认数据库是 SQLite，配置在 [app/core/config.py](../../app/core/config.py)。
 
 这对当前场景是合理的：
 
@@ -230,7 +230,7 @@ AI 相关逻辑目前集中在 [app/services/llm.py](/Users/sunhanwu/Documents/w
 
 ### 6.2 Schema 管理方式
 
-当前 schema 兼容逻辑通过 [app/core/schema.py](/Users/sunhanwu/Documents/work2026/TimeAssistant/app/core/schema.py) 在启动时执行“补列式升级”。
+当前 schema 兼容逻辑通过 [app/core/schema.py](../../app/core/schema.py) 在启动时执行“补列式升级”。
 
 优点：
 
