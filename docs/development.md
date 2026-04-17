@@ -35,7 +35,8 @@ TimeAssistant 使用单仓库结构：
 ├── instance/
 ├── docker-compose.yml
 ├── Dockerfile
-├── requirements.txt
+├── pyproject.toml
+├── uv.lock
 └── run.py
 ```
 
@@ -47,6 +48,8 @@ TimeAssistant 使用单仓库结构：
 ./scripts/start_local.sh
 ```
 
+前置依赖：`python3`、`npm`、`uv`。
+
 默认端口：
 
 - 前端：`5001`
@@ -55,7 +58,8 @@ TimeAssistant 使用单仓库结构：
 ### Backend Only
 
 ```bash
-SECRET_KEY=local-dev-secret python run.py
+uv sync --frozen
+SECRET_KEY=local-dev-secret uv run python run.py
 ```
 
 ## Build And Test
@@ -63,7 +67,8 @@ SECRET_KEY=local-dev-secret python run.py
 ### Backend Tests
 
 ```bash
-PYTHONPATH=. pytest -q
+uv sync --frozen
+PYTHONPATH=. uv run pytest -q
 ```
 
 ### Frontend Build

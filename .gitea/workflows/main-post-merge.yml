@@ -19,8 +19,7 @@ jobs:
       PYTHON_BASE_IMAGE: ${{ vars.PYTHON_BASE_IMAGE }}
       APK_MIRROR: ${{ vars.APK_MIRROR }}
       APT_MIRROR: ${{ vars.APT_MIRROR }}
-      PIP_INDEX_URL: ${{ vars.PIP_INDEX_URL }}
-      PIP_TRUSTED_HOST: ${{ vars.PIP_TRUSTED_HOST }}
+      UV_INDEX_URL: ${{ vars.UV_INDEX_URL }}
       NPM_REGISTRY: ${{ vars.NPM_REGISTRY }}
     steps:
       - name: Checkout code
@@ -49,23 +48,21 @@ jobs:
         run: |
           set -eu
           export PYTHON_BASE_IMAGE="${PYTHON_BASE_IMAGE:-docker.m.daocloud.io/library/python:3.10-slim}"
-          export PIP_INDEX_URL="${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
-          export PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-pypi.tuna.tsinghua.edu.cn}"
+          export UV_INDEX_URL="${UV_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
           docker build \
             --build-arg PYTHON_BASE_IMAGE="${PYTHON_BASE_IMAGE}" \
-            --build-arg PIP_INDEX_URL="${PIP_INDEX_URL}" \
-            --build-arg PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST}" \
+            --build-arg UV_INDEX_URL="${UV_INDEX_URL}" \
             -f - . <<'EOF'
           ARG PYTHON_BASE_IMAGE
           FROM ${PYTHON_BASE_IMAGE}
           WORKDIR /workspace
-          ARG PIP_INDEX_URL
-          ARG PIP_TRUSTED_HOST
-          COPY requirements.txt ./
-          RUN pip install --no-cache-dir -i "${PIP_INDEX_URL}" --trusted-host "${PIP_TRUSTED_HOST}" -r requirements.txt
+          ARG UV_INDEX_URL
+          RUN pip install --no-cache-dir -i "${UV_INDEX_URL}" uv
+          COPY pyproject.toml uv.lock ./
+          RUN UV_INDEX_URL="${UV_INDEX_URL}" uv sync --frozen
           COPY . .
           ENV PYTHONPATH=/workspace
-          RUN pytest -q
+          RUN uv run pytest -q
           EOF
 
       - name: Run frontend tests

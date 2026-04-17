@@ -28,8 +28,7 @@ ENV PYTHONUNBUFFERED=1
 ENV TZ=Asia/Shanghai
 
 ARG APT_MIRROR=https://mirrors.tuna.tsinghua.edu.cn
-ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
-ARG PIP_TRUSTED_HOST=pypi.tuna.tsinghua.edu.cn
+ARG UV_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
 
 RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
         sed -i "s|http://deb.debian.org|${APT_MIRROR}|g; s|http://security.debian.org|${APT_MIRROR}|g; s|https://deb.debian.org|${APT_MIRROR}|g; s|https://security.debian.org|${APT_MIRROR}|g" /etc/apt/sources.list.d/debian.sources; \
@@ -42,12 +41,13 @@ RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
     && echo "${TZ}" > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -i "${PIP_INDEX_URL}" --trusted-host "${PIP_TRUSTED_HOST}" -r requirements.txt
+RUN pip install --no-cache-dir -i "${UV_INDEX_URL}" uv
+COPY pyproject.toml uv.lock ./
+RUN UV_INDEX_URL="${UV_INDEX_URL}" uv sync --frozen --no-dev
 
 COPY . .
 COPY --from=frontend-build /web/dist /app/frontend_dist
 
 EXPOSE 5001
 
-CMD ["python", "run.py"]
+CMD ["uv", "run", "python", "run.py"]

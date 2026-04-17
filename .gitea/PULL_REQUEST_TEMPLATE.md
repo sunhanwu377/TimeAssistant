@@ -8,7 +8,7 @@
 - 改动 2
 
 ## 测试结果
-- [ ] PYTHONPATH=. pytest -q
+- [ ] uv sync --frozen && PYTHONPATH=. uv run pytest -q
 - [ ] cd frontend && npm test
 - [ ] cd frontend && npm run build
 - [ ] 最小可用路径验证（如涉及接口/通知/任务源/AI）

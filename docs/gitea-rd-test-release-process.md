@@ -113,7 +113,7 @@
 2. 分支建议：`feature/<issue-id>-<short-desc>`
 3. 提交 PR，并在描述中引用需求单/设计单/任务单
 4. 合入前必须通过：
-   - `PYTHONPATH=. pytest -q`
+   - `uv sync --frozen && PYTHONPATH=. uv run pytest -q`
    - `cd frontend && npm test`
    - `cd frontend && npm run build`
 
@@ -254,7 +254,7 @@
 ## 完成标准（DoD）
 - [ ] 代码实现完成
 - [ ] 自测通过
-- [ ] 后端测试通过（PYTHONPATH=. pytest -q）
+- [ ] 后端测试通过（uv sync --frozen && PYTHONPATH=. uv run pytest -q）
 - [ ] 前端测试通过（cd frontend && npm test）
 - [ ] 前端构建通过（cd frontend && npm run build）
 - [ ] 文档更新（如涉及）
@@ -343,7 +343,7 @@
 - 改动 2
 
 ## 测试结果
-- [ ] PYTHONPATH=. pytest -q
+- [ ] uv sync --frozen && PYTHONPATH=. uv run pytest -q
 - [ ] cd frontend && npm test
 - [ ] cd frontend && npm run build
 - [ ] 最小可用路径验证（如涉及接口/通知/任务源/AI）

@@ -25,16 +25,13 @@ require_cmd() {
 }
 
 ensure_backend_dependencies() {
-  if python3 -c "import flask" >/dev/null 2>&1; then
-    return
-  fi
-
-  echo "installing backend dependencies..."
-  if ! python3 -m pip --version >/dev/null 2>&1; then
-    echo "python3 -m pip is required to install backend dependencies"
+  if [ ! -f "uv.lock" ]; then
+    echo "uv.lock is required"
     exit 1
   fi
-  python3 -m pip install -r requirements.txt
+
+  echo "syncing backend dependencies with uv..."
+  uv sync --frozen
 }
 
 cleanup() {
@@ -45,6 +42,7 @@ cleanup() {
 
 require_cmd python3
 require_cmd npm
+require_cmd uv
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -85,7 +83,7 @@ SECRET_KEY="${SECRET_KEY_VALUE}" \
 APP_TIMEZONE="${APP_TIMEZONE_VALUE}" \
 SCHEDULER_TIMEZONE="${APP_TIMEZONE_VALUE}" \
 TZ="${TZ:-Asia/Shanghai}" \
-python3 run.py &
+uv run python run.py &
 BACKEND_PID=$!
 
 echo "starting frontend on :${FRONTEND_PORT}"
