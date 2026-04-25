@@ -1,17 +1,25 @@
 openapi: 3.0.3
 info:
   title: TimeAssistant API
-  version: 1.5.0
+  version: 1.8.3
   description: Flask + SQLite 时间管理后端接口文档
 servers:
   - url: http://127.0.0.1:5001
 tags:
   - name: Auth
   - name: Lists
+  - name: ListGroups
   - name: Tasks
+  - name: Subtasks
   - name: Tags
+  - name: Notifications
   - name: Webhooks
   - name: LLM
+  - name: MCPTokens
+  - name: MCP
+  - name: TaskSources
+  - name: UserPreferences
+  - name: WeeklyGoals
 components:
   securitySchemes:
     bearerAuth:
@@ -44,6 +52,32 @@ components:
         password:
           type: string
           format: password
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    ResetPasswordRequest:
+      type: object
+      required: [token, new_password]
+      properties:
+        token:
+          type: string
+        new_password:
+          type: string
+          format: password
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+        new_password:
+          type: string
+          format: password
     ListRequest:
       type: object
       required: [name]
@@ -53,6 +87,24 @@ components:
         description:
           type: string
           nullable: true
+        group_id:
+          type: integer
+          nullable: true
+    ListGroupRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        is_pinned:
+          type: boolean
+        list_ids:
+          type: array
+          items:
+            type: integer
     TaskRequest:
       type: object
       required: [title, list_id]
@@ -67,15 +119,26 @@ components:
         priority:
           type: string
           enum: [q1, q2, q3, q4, high, medium, low]
-          description: q1/q2/q3/q4 use the Eisenhower matrix; low/medium/high remain supported for legacy clients.
+          description: q1/q2 map to high; q3 maps to medium; q4 maps to low. high/medium/low are the canonical values.
         status:
           type: string
-          enum: [pending, completed]
-        due_date:
+          enum: [pending, not_started, in_progress, overdue, completed]
+          default: pending
+        estimated_duration_minutes:
+          type: integer
+          minimum: 1
+          default: 30
+        start_at_inferred:
+          type: boolean
+          default: false
+        due_date_inferred:
+          type: boolean
+          default: false
+        start_at:
           type: string
           format: date-time
           nullable: true
-        start_at:
+        due_date:
           type: string
           format: date-time
           nullable: true
@@ -90,6 +153,7 @@ components:
         recurrence_interval:
           type: integer
           minimum: 1
+          default: 1
         recurrence_days:
           type: array
           items:
@@ -112,13 +176,37 @@ components:
             type: string
         notify_enabled:
           type: boolean
+          default: false
         notify_offset_minutes:
           type: integer
           minimum: 0
+          default: 30
         notify_channels:
           type: array
           items:
             type: string
+            enum: [email, feishu, dingtalk, qq, gotify, bark]
+        source_kind:
+          type: string
+          nullable: true
+        source_provider:
+          type: string
+          nullable: true
+        source_label:
+          type: string
+          nullable: true
+        source_external_id:
+          type: string
+          nullable: true
+        source_sync_mode:
+          type: string
+          nullable: true
+        source_task_source_id:
+          type: integer
+          nullable: true
+        weekly_goal_id:
+          type: integer
+          nullable: true
     PostponeRequest:
       type: object
       required: [due_date]
@@ -126,12 +214,59 @@ components:
         due_date:
           type: string
           format: date-time
+    ExternalTaskRequest:
+      type: object
+      required: [title, list_id]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        list_id:
+          type: integer
+        priority:
+          type: string
+          enum: [q1, q2, q3, q4, high, medium, low]
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+        start_at:
+          type: string
+          format: date-time
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
+        source_kind:
+          type: string
+        source_provider:
+          type: string
+        source_label:
+          type: string
+        source_external_id:
+          type: string
+        source_sync_mode:
+          type: string
+        source_task_source_id:
+          type: integer
     NotifyConfigRequest:
       type: object
       required: [config]
       properties:
         enabled:
           type: boolean
+        config:
+          type: object
+          additionalProperties: true
+    TestNotifyRequest:
+      type: object
+      required: [config]
+      properties:
         config:
           type: object
           additionalProperties: true
@@ -158,7 +293,7 @@ components:
         priority:
           type: string
           enum: [q1, q2, q3, q4, high, medium, low]
-          description: q1/q2/q3/q4 use the Eisenhower matrix; low/medium/high remain supported for legacy clients.
+          description: q1/q2 map to high; q3 maps to medium; q4 maps to low.
         reminder_at:
           type: string
           format: date-time
@@ -195,6 +330,7 @@ components:
           type: array
           items:
             type: string
+            enum: [email, feishu, dingtalk, qq, gotify, bark]
     User:
       type: object
       properties:
@@ -226,6 +362,9 @@ components:
           nullable: true
         user_id:
           type: integer
+        group_id:
+          type: integer
+          nullable: true
         task_count:
           type: integer
         completed_task_count:
@@ -235,6 +374,36 @@ components:
         completion_rate:
           type: number
           format: float
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ListGroup:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        is_pinned:
+          type: boolean
+        user_id:
+          type: integer
+        list_ids:
+          type: array
+          items:
+            type: integer
+        task_count:
+          type: integer
+        completed_task_count:
+          type: integer
+        pending_task_count:
+          type: integer
         created_at:
           type: string
           format: date-time
@@ -253,8 +422,16 @@ components:
           nullable: true
         status:
           type: string
+          enum: [pending, not_started, in_progress, overdue, completed]
         priority:
           type: string
+          enum: [high, medium, low]
+        estimated_duration_minutes:
+          type: integer
+        start_at_inferred:
+          type: boolean
+        due_date_inferred:
+          type: boolean
         start_at:
           type: string
           format: date-time
@@ -284,6 +461,10 @@ components:
           type: string
           format: date-time
           nullable: true
+        reschedule_count:
+          type: integer
+        auto_complete_on_overdue:
+          type: boolean
         is_pinned:
           type: boolean
         sort_order:
@@ -308,6 +489,29 @@ components:
           type: string
           format: date-time
           nullable: true
+        source_kind:
+          type: string
+          nullable: true
+        source_provider:
+          type: string
+          nullable: true
+        source_label:
+          type: string
+          nullable: true
+        source_external_id:
+          type: string
+          nullable: true
+        source_sync_mode:
+          type: string
+          nullable: true
+        source_task_source_id:
+          type: integer
+          nullable: true
+        weekly_goal_id:
+          type: integer
+          nullable: true
+        created_via:
+          type: string
         user_id:
           type: integer
         list_id:
@@ -523,12 +727,559 @@ components:
         proposed_due_date:
           type: string
           format: date-time
+        proposed_list_id:
+          type: integer
+          nullable: true
+        proposed_priority:
+          type: string
+          nullable: true
+        proposed_notify_enabled:
+          type: boolean
         reasoning:
           type: string
         model_name:
           type: string
         task_id:
           type: integer
+        proposal_id:
+          type: integer
+          nullable: true
+    PlanProposal:
+      type: object
+      properties:
+        id:
+          type: integer
+        proposal_type:
+          type: string
+        status:
+          type: string
+        delivery_kind:
+          type: string
+        window_start_at:
+          type: string
+          format: date-time
+        window_end_at:
+          type: string
+          format: date-time
+        title:
+          type: string
+        summary:
+          type: string
+          nullable: true
+        model_name:
+          type: string
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+        responded_at:
+          type: string
+          format: date-time
+          nullable: true
+        suggestions:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskScheduleSuggestion'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    PlanProposalAcceptRequest:
+      type: object
+      properties:
+        feedback:
+          type: string
+    PlanProposalRejectRequest:
+      type: object
+      properties:
+        feedback:
+          type: string
+    PlanProposalRespondQuery:
+      type: object
+      properties:
+        token:
+          type: string
+        action:
+          type: string
+          enum: [accept, reject]
+    WeeklySummaryReport:
+      type: object
+      properties:
+        id:
+          type: integer
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        summary:
+          type: string
+        html_summary:
+          type: string
+        model_name:
+          type: string
+        task_count:
+          type: integer
+        prompt_tokens:
+          type: integer
+        completion_tokens:
+          type: integer
+        total_tokens:
+          type: integer
+        user_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    DailyRitual:
+      type: object
+      properties:
+        id:
+          type: integer
+        plan_date:
+          type: string
+          format: date
+        mode:
+          type: string
+          enum: [morning, evening]
+        status:
+          type: string
+          enum: [draft, completed, abandoned]
+        summary:
+          type: string
+          nullable: true
+        top3_task_ids:
+          type: array
+          items:
+            type: integer
+        committed_task_ids:
+          type: array
+          items:
+            type: integer
+        candidate_task_ids:
+          type: array
+          items:
+            type: integer
+        tomorrow_candidate_task_ids:
+          type: array
+          items:
+            type: integer
+        tomorrow_top3_seed_task_ids:
+          type: array
+          items:
+            type: integer
+        reflection_note:
+          type: string
+          nullable: true
+        risk_note:
+          type: string
+          nullable: true
+        task_decisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyRitualTaskDecision'
+        carryover_decisions:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyRitualTaskDecision'
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    DailyRitualSaveRequest:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        mode:
+          type: string
+          enum: [morning, evening]
+        status:
+          type: string
+        summary:
+          type: string
+        reflection_note:
+          type: string
+        risk_note:
+          type: string
+        top3_task_ids:
+          type: array
+          items:
+            type: integer
+        committed_task_ids:
+          type: array
+          items:
+            type: integer
+        candidate_task_ids:
+          type: array
+          items:
+            type: integer
+        tomorrow_candidate_task_ids:
+          type: array
+          items:
+            type: integer
+        tomorrow_top3_seed_task_ids:
+          type: array
+          items:
+            type: integer
+        task_decisions:
+          type: array
+          items:
+            type: object
+            properties:
+              task_id:
+                type: integer
+              decision_type:
+                type: string
+                enum: [carryover, defer, backlog, split, drop]
+              target_date:
+                type: string
+                format: date
+              note:
+                type: string
+        carryover_decisions:
+          type: array
+          items:
+            type: object
+            properties:
+              task_id:
+                type: integer
+              decision_type:
+                type: string
+              target_date:
+                type: string
+                format: date
+              note:
+                type: string
+    DailyRitualTaskDecision:
+      type: object
+      properties:
+        id:
+          type: integer
+        decision_type:
+          type: string
+          enum: [carryover, defer, backlog, split, drop]
+        target_date:
+          type: string
+          format: date
+          nullable: true
+        note:
+          type: string
+          nullable: true
+        ritual_run_id:
+          type: integer
+        task_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    McpToken:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        status:
+          type: string
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+    McpTokenCreated:
+      type: object
+      properties:
+        token:
+          type: string
+          description: The raw token value (only returned once on creation)
+        token_info:
+          $ref: '#/components/schemas/McpToken'
+    McpTokenCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+    TaskSource:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        provider:
+          type: string
+        source_type:
+          type: string
+        sync_mode:
+          type: string
+          enum: [import_only, bidirectional]
+        enabled:
+          type: boolean
+        list_id:
+          type: integer
+        auth_config:
+          type: object
+          additionalProperties: true
+        sync_config:
+          type: object
+          additionalProperties: true
+        capabilities:
+          type: array
+          items:
+            type: string
+        last_synced_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_error:
+          type: string
+          nullable: true
+        user_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    TaskSourceRequest:
+      type: object
+      required: [provider, list_id]
+      properties:
+        name:
+          type: string
+        provider:
+          type: string
+        sync_mode:
+          type: string
+          enum: [import_only, bidirectional]
+        enabled:
+          type: boolean
+        list_id:
+          type: integer
+        auth_config:
+          type: object
+          additionalProperties: true
+        sync_config:
+          type: object
+          additionalProperties: true
+    TaskSourceProvider:
+      type: object
+      properties:
+        provider:
+          type: string
+        source_type:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        auth_schema:
+          type: object
+          additionalProperties: true
+    UserPreferences:
+      type: object
+      properties:
+        id:
+          type: integer
+        learning_enabled:
+          type: boolean
+        preferences:
+          type: object
+          additionalProperties: true
+          description: Planning horizon, week start day, time slots, etc.
+        onboarding_completed:
+          type: boolean
+        user_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    UserPreferencesUpdate:
+      type: object
+      properties:
+        learning_enabled:
+          type: boolean
+        preferences:
+          type: object
+          additionalProperties: true
+    WeeklyGoal:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [active, completed, cancelled]
+        sort_order:
+          type: integer
+        week_start_date:
+          type: string
+          format: date
+        week_end_date:
+          type: string
+          format: date
+        task_count:
+          type: integer
+        completed_task_count:
+          type: integer
+        user_id:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    WeeklyGoalRequest:
+      type: object
+      required: [title, week_start_date, week_end_date]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        week_start_date:
+          type: string
+          format: date
+        week_end_date:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [active, completed, cancelled]
+        sort_order:
+          type: integer
+    DailyCapacityResponse:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        total_hours:
+          type: number
+        utilized_hours:
+          type: number
+        available_hours:
+          type: number
+        utilization_rate:
+          type: number
+        task_count:
+          type: integer
+        completed_count:
+          type: integer
+    TodayOverview:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        capacity:
+          $ref: '#/components/schemas/DailyCapacityResponse'
+        ritual:
+          $ref: '#/components/schemas/DailyRitual'
+        summary:
+          type: string
+    PaginationInfo:
+      type: object
+      properties:
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+        total_pages:
+          type: integer
+    TaskListResponse:
+      type: object
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        pagination:
+          $ref: '#/components/schemas/PaginationInfo'
+    NaturalLanguageParseResponse:
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        priority:
+          type: string
+        start_at:
+          type: string
+          format: date-time
+          nullable: true
+        due_date:
+          type: string
+          format: date-time
+          nullable: true
+        recurrence_rule:
+          type: string
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+    PlanProposalState:
+      type: object
+      properties:
+        has_pending:
+          type: boolean
+        last_generated_at:
+          type: string
+          format: date-time
+          nullable: true
 paths:
   /health:
     get:
@@ -546,7 +1297,15 @@ paths:
                     example: ok
                   version:
                     type: string
-                    example: 1.5.0
+                    example: 1.8.3
+                  hostname:
+                    type: string
+                  uptime:
+                    type: string
+                  cpu:
+                    type: string
+                  memory:
+                    type: string
   /api/auth/register:
     post:
       tags: [Auth]
@@ -587,6 +1346,55 @@ paths:
                 $ref: '#/components/schemas/AuthResponse'
         '401':
           description: Invalid credentials
+  /api/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request password reset email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '200':
+          description: Password reset email sent if account exists
+        '400':
+          description: Validation error
+  /api/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password with reset token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset successful
+        '400':
+          description: Invalid or expired token
+  /api/auth/change-password:
+    post:
+      tags: [Auth]
+      summary: Change password (authenticated)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '200':
+          description: Password changed
+        '400':
+          description: Current password incorrect
+        '401':
+          description: Unauthorized
   /api/lists:
     get:
       tags: [Lists]
@@ -635,6 +1443,10 @@ paths:
       responses:
         '200':
           description: List detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskList'
     patch:
       tags: [Lists]
       summary: Update a list
@@ -655,6 +1467,10 @@ paths:
       responses:
         '200':
           description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskList'
     delete:
       tags: [Lists]
       summary: Delete a list
@@ -669,6 +1485,136 @@ paths:
       responses:
         '200':
           description: Deleted
+  /api/list-groups:
+    get:
+      tags: [ListGroups]
+      summary: Get all list groups
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List group collection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ListGroup'
+    post:
+      tags: [ListGroups]
+      summary: Create a list group
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListGroupRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListGroup'
+  /api/list-groups/{group_id}:
+    get:
+      tags: [ListGroups]
+      summary: Get a list group
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: group_id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: List group detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListGroup'
+    patch:
+      tags: [ListGroups]
+      summary: Update a list group
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: group_id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListGroupRequest'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListGroup'
+    delete:
+      tags: [ListGroups]
+      summary: Delete a list group
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: group_id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Deleted
+  /api/user-preferences:
+    get:
+      tags: [UserPreferences]
+      summary: Get current user preferences
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferences'
+    put:
+      tags: [UserPreferences]
+      summary: Update user preferences
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPreferencesUpdate'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferences'
+  /api/user-preferences/onboarding-complete:
+    post:
+      tags: [UserPreferences]
+      summary: Mark onboarding as completed
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Onboarding marked complete
   /api/tasks:
     get:
       tags: [Tasks]
@@ -681,10 +1627,17 @@ paths:
           schema:
             type: integer
         - in: query
+          name: list_ids
+          schema:
+            type: array
+            items:
+              type: integer
+          description: Filter by multiple list IDs
+        - in: query
           name: status
           schema:
             type: string
-            enum: [pending, completed]
+            enum: [pending, not_started, in_progress, overdue, completed]
         - in: query
           name: priority
           schema:
@@ -694,6 +1647,7 @@ paths:
           name: q
           schema:
             type: string
+          description: Full text search query
         - in: query
           name: tag
           schema:
@@ -742,15 +1696,85 @@ paths:
           schema:
             type: string
             format: date-time
+        - in: query
+          name: paginate
+          schema:
+            type: string
+            enum: ["true", "false"]
+          description: Enable pagination (default false)
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: page_size
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 20
+        - in: query
+          name: recent_days
+          schema:
+            type: integer
+            minimum: 0
+          description: Only return tasks from the last N days
+        - in: query
+          name: exclude_recent_days
+          schema:
+            type: integer
+            minimum: 0
+          description: Exclude tasks from the last N days
       responses:
         '200':
-          description: Task collection
+          description: Task collection (paginated if paginate=true)
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Task'
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+                  - $ref: '#/components/schemas/TaskListResponse'
+    post:
+      tags: [Tasks]
+      summary: Create a task and auto-create missing tags
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+  /api/external/tasks:
+    post:
+      tags: [Tasks]
+      summary: Create a task from an external source
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalTaskRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
   /api/tasks/calendar:
     get:
       tags: [Tasks]
@@ -794,9 +1818,71 @@ paths:
       responses:
         '200':
           description: Calendar view payload
-    post:
+  /api/tasks/daily-capacity:
+    get:
       tags: [Tasks]
-      summary: Create a task and auto-create missing tags
+      summary: Get daily capacity metrics for a date
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: date
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Daily capacity data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyCapacityResponse'
+  /api/tasks/today:
+    get:
+      tags: [Tasks]
+      summary: Get today overview
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: date
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Today overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TodayOverview'
+  /api/tasks/daily-ritual:
+    get:
+      tags: [Tasks]
+      summary: Get daily ritual state (morning/evening) for a date
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: date
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: mode
+          schema:
+            type: string
+            enum: [morning, evening]
+      responses:
+        '200':
+          description: Daily ritual state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyRitual'
+    put:
+      tags: [Tasks]
+      summary: Save daily ritual draft (without completing)
       security:
         - bearerAuth: []
       requestBody:
@@ -804,14 +1890,51 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TaskRequest'
+              $ref: '#/components/schemas/DailyRitualSaveRequest'
       responses:
-        '201':
-          description: Created
+        '200':
+          description: Ritual draft saved
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Task'
+                $ref: '#/components/schemas/DailyRitual'
+  /api/tasks/daily-ritual/complete:
+    post:
+      tags: [Tasks]
+      summary: Complete (finalize) daily ritual
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DailyRitualSaveRequest'
+      responses:
+        '200':
+          description: Ritual completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyRitual'
+  /api/tasks/daily-ritual/drift/complete:
+    post:
+      tags: [Tasks]
+      summary: Complete the drift card within a daily ritual
+      security:
+        - bearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                date:
+                  type: string
+                  format: date
+      responses:
+        '200':
+          description: Drift card completed
   /api/tasks/natural-language:
     post:
       tags: [Tasks]
@@ -827,6 +1950,36 @@ paths:
       responses:
         '201':
           description: Created from natural language
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+  /api/tasks/natural-language/parse:
+    post:
+      tags: [Tasks]
+      summary: Parse natural language to task payload without creating
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text:
+                  type: string
+                  example: 今天下午三点完成代码开发
+                list_id:
+                  type: integer
+      responses:
+        '200':
+          description: Parsed task payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NaturalLanguageParseResponse'
   /api/tags:
     get:
       tags: [Tags]
@@ -892,6 +2045,10 @@ paths:
       responses:
         '200':
           description: Task detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
     patch:
       tags: [Tasks]
       summary: Update a task
@@ -912,6 +2069,10 @@ paths:
       responses:
         '200':
           description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
     delete:
       tags: [Tasks]
       summary: Delete a task
@@ -945,6 +2106,59 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskCompleteResponse'
+  /api/tasks/{task_id}/reopen:
+    post:
+      tags: [Tasks]
+      summary: Reopen a task
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: task_id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                due_date:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Reopened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+  /api/tasks/{task_id}/postpone:
+    post:
+      tags: [Tasks]
+      summary: Postpone a task
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: task_id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostponeRequest'
+      responses:
+        '200':
+          description: Postponed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
   /api/tasks/{task_id}/move:
     post:
       tags: [Tasks]
@@ -968,7 +2182,7 @@ paths:
           description: Reordered
   /api/tasks/{task_id}/subtasks:
     get:
-      tags: [Tasks]
+      tags: [Subtasks]
       summary: List subtasks under one task
       security:
         - bearerAuth: []
@@ -988,7 +2202,7 @@ paths:
                 items:
                   $ref: '#/components/schemas/SubTask'
     post:
-      tags: [Tasks]
+      tags: [Subtasks]
       summary: Create a subtask under one task
       security:
         - bearerAuth: []
@@ -1013,7 +2227,7 @@ paths:
                 $ref: '#/components/schemas/SubTask'
   /api/subtasks/{subtask_id}:
     patch:
-      tags: [Tasks]
+      tags: [Subtasks]
       summary: Update a subtask
       security:
         - bearerAuth: []
@@ -1037,7 +2251,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SubTask'
     delete:
-      tags: [Tasks]
+      tags: [Subtasks]
       summary: Delete a subtask
       security:
         - bearerAuth: []
@@ -1052,7 +2266,7 @@ paths:
           description: Deleted
   /api/subtasks/{subtask_id}/complete:
     post:
-      tags: [Tasks]
+      tags: [Subtasks]
       summary: Mark a subtask as completed
       security:
         - bearerAuth: []
@@ -1071,7 +2285,7 @@ paths:
                 $ref: '#/components/schemas/SubTask'
   /api/subtasks/{subtask_id}/reopen:
     post:
-      tags: [Tasks]
+      tags: [Subtasks]
       summary: Reopen a subtask
       security:
         - bearerAuth: []
@@ -1090,7 +2304,7 @@ paths:
                 $ref: '#/components/schemas/SubTask'
   /api/notify-configs:
     get:
-      tags: [Tasks]
+      tags: [Notifications]
       summary: Get current user's notification configs
       security:
         - bearerAuth: []
@@ -1105,7 +2319,7 @@ paths:
                   $ref: '#/components/schemas/NotificationConfig'
   /api/notify-configs/{provider}:
     get:
-      tags: [Tasks]
+      tags: [Notifications]
       summary: Get one notification config
       security:
         - bearerAuth: []
@@ -1118,8 +2332,12 @@ paths:
       responses:
         '200':
           description: Notification config detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationConfig'
     put:
-      tags: [Tasks]
+      tags: [Notifications]
       summary: Create or update a notification config
       security:
         - bearerAuth: []
@@ -1143,7 +2361,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/NotificationConfig'
     delete:
-      tags: [Tasks]
+      tags: [Notifications]
       summary: Delete a notification config
       security:
         - bearerAuth: []
@@ -1156,9 +2374,30 @@ paths:
       responses:
         '200':
           description: Notification config deleted
+  /api/notify-configs/{provider}/test:
+    post:
+      tags: [Notifications]
+      summary: Send a test notification through the provider
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestNotifyRequest'
+      responses:
+        '200':
+          description: Test notification sent
   /api/notifications/process-due:
     post:
-      tags: [Tasks]
+      tags: [Notifications]
       summary: Process due notifications for the current user
       security:
         - bearerAuth: []
@@ -1242,6 +2481,31 @@ paths:
         '200':
           description: Webhook config deleted
   /webhooks/{provider}/{endpoint_token}:
+    get:
+      tags: [Webhooks]
+      summary: Webhook endpoint verification
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: endpoint_token
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Verification OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
     post:
       tags: [Webhooks]
       summary: Receive an external webhook event
@@ -1310,6 +2574,29 @@ paths:
         '200':
           description: LLM config deleted
   /api/llm/weekly-summary:
+    get:
+      tags: [LLM]
+      summary: Get weekly summary for a date range
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: start_at
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: end_at
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Weekly summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeeklySummaryReport'
     post:
       tags: [LLM]
       summary: Generate a weekly task summary with the LLM
@@ -1318,6 +2605,25 @@ paths:
       responses:
         '200':
           description: Weekly summary generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WeeklySummaryReport'
+  /api/llm/weekly-summaries:
+    get:
+      tags: [LLM]
+      summary: List all weekly summary reports
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Weekly summary collection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WeeklySummaryReport'
   /api/llm/schedule-suggestions/generate:
     post:
       tags: [LLM]
@@ -1327,12 +2633,23 @@ paths:
       responses:
         '200':
           description: Schedule suggestions generated
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TaskScheduleSuggestion'
   /api/llm/schedule-suggestions:
     get:
       tags: [LLM]
       summary: List current user's LLM schedule suggestions
       security:
         - bearerAuth: []
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
       responses:
         '200':
           description: Suggestion collection
@@ -1372,30 +2689,234 @@ paths:
       responses:
         '200':
           description: Suggestion rejected
-  /api/tasks/{task_id}/reopen:
+  /api/llm/plan-proposals:
+    get:
+      tags: [LLM]
+      summary: List plan proposals
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: status
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Plan proposal collection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlanProposal'
+  /api/llm/plan-proposals/state:
+    get:
+      tags: [LLM]
+      summary: Get current plan proposal generation state
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Plan proposal state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanProposalState'
+  /api/llm/plan-proposals/generate:
     post:
-      tags: [Tasks]
-      summary: Reopen a task
+      tags: [LLM]
+      summary: Generate a new AI plan proposal (3-day)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Plan proposal generated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanProposal'
+  /api/llm/plan-proposals/{proposal_id}/accept:
+    post:
+      tags: [LLM]
+      summary: Accept a plan proposal
       security:
         - bearerAuth: []
       parameters:
         - in: path
-          name: task_id
+          name: proposal_id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanProposalAcceptRequest'
+      responses:
+        '200':
+          description: Proposal accepted
+  /api/llm/plan-proposals/{proposal_id}/reject:
+    post:
+      tags: [LLM]
+      summary: Reject a plan proposal
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: proposal_id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlanProposalRejectRequest'
+      responses:
+        '200':
+          description: Proposal rejected
+  /api/llm/plan-proposals/respond:
+    get:
+      tags: [LLM]
+      summary: Accept/reject plan proposal via email link (public)
+      parameters:
+        - in: query
+          name: token
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: action
+          required: true
+          schema:
+            type: string
+            enum: [accept, reject]
+      responses:
+        '200':
+          description: HTML response page
+  /api/mcp/tokens:
+    get:
+      tags: [MCPTokens]
+      summary: List all MCP machine tokens for current user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Token collection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/McpToken'
+    post:
+      tags: [MCPTokens]
+      summary: Create a new MCP machine token
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpTokenCreateRequest'
+      responses:
+        '201':
+          description: Token created (raw token only returned once)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpTokenCreated'
+  /api/mcp/tokens/{token_id}/revoke:
+    post:
+      tags: [MCPTokens]
+      summary: Revoke an MCP machine token
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: token_id
           required: true
           schema:
             type: integer
       responses:
         '200':
-          description: Reopened
-  /api/tasks/{task_id}/postpone:
+          description: Token revoked
+  /api/task-sources/providers:
+    get:
+      tags: [TaskSources]
+      summary: List available task source provider definitions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Provider definitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TaskSourceProvider'
+  /api/task-sources:
+    get:
+      tags: [TaskSources]
+      summary: List all task sources for current user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Task source collection
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TaskSource'
     post:
-      tags: [Tasks]
-      summary: Postpone a task
+      tags: [TaskSources]
+      summary: Create a new task source
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskSourceRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskSource'
+  /api/task-sources/{source_id}:
+    get:
+      tags: [TaskSources]
+      summary: Get one task source
       security:
         - bearerAuth: []
       parameters:
         - in: path
-          name: task_id
+          name: source_id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Task source detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskSource'
+    patch:
+      tags: [TaskSources]
+      summary: Update a task source
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: source_id
           required: true
           schema:
             type: integer
@@ -1404,7 +2925,104 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PostponeRequest'
+              $ref: '#/components/schemas/TaskSourceRequest'
       responses:
         '200':
-          description: Postponed
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskSource'
+    delete:
+      tags: [TaskSources]
+      summary: Delete a task source
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: source_id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Deleted
+  /api/task-sources/{source_id}/sync:
+    post:
+      tags: [TaskSources]
+      summary: Trigger sync for a task source
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: source_id
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Sync triggered
+  /mcp/http:
+    get:
+      tags: [MCP]
+      summary: MCP Streamable HTTP SSE event stream endpoint
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: SSE stream for MCP session
+    delete:
+      tags: [MCP]
+      summary: Terminate MCP session
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Session terminated
+    post:
+      tags: [MCP]
+      summary: MCP JSON-RPC endpoint
+      description: |
+        Handles `initialize`, `initialized`, `tools/list`, `tools/call` JSON-RPC methods.
+        Authenticate via Bearer machine token.
+        Available tools: tasks.list, tasks.get, tasks.create, tasks.update, tasks.complete,
+        tasks.reopen, tasks.delete, tasks.reorder, tasks.calendar, tasks.daily_capacity,
+        tasks.today, tasks.daily_ritual.get, tasks.daily_ritual.save,
+        tasks.daily_ritual.complete, tasks.daily_ritual.drift_complete, tasks.postpone.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jsonrpc, method, id]
+              properties:
+                jsonrpc:
+                  type: string
+                  enum: ["2.0"]
+                method:
+                  type: string
+                params:
+                  type: object
+                  additionalProperties: true
+                id:
+                  type: integer
+      responses:
+        '200':
+          description: JSON-RPC response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jsonrpc:
+                    type: string
+                  id:
+                    type: integer
+                  result:
+                    type: object
+                    additionalProperties: true
+        '401':
+          description: Invalid or missing machine token
