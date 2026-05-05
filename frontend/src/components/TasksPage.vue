@@ -3666,31 +3666,43 @@ onBeforeUnmount(() => {
                       >
                         {{ showCompleted ? '✓' : '' }}
                       </button>
+                      <span
+                        v-if="!showCompleted"
+                        class="task-row-status"
+                        :class="`meta-status-${getTaskStatusMeta(task.status).tone}`"
+                      >
+                        {{ getTaskStatusMeta(task.status).label }}
+                      </span>
                       <div class="tick-main">
                         <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
                         <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
                       </div>
                       <div class="tick-meta">
-                        <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
-                          来源 {{ getTaskSourceLabel(task) }}
+                        <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
+                          🕒 {{ getTaskTimeRangeLabel(task) }}
                         </span>
-                        <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
-                          {{ getTaskListName(task) }}
+                        <span
+                          v-for="tag in (task.tags || []).slice(0, 3)"
+                          :key="`row-tag-${task.id}-${tag}`"
+                          class="meta-badge tag-meta-badge"
+                          :style="getTagStyle(tag)"
+                        >
+                          #{{ tag }}
                         </span>
                         <span v-if="!showCompleted" class="meta-badge">
                           {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
                         </span>
-                        <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
-                          {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
+                        <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">
+                          ⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}
                         </span>
                         <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
                           🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
                         </span>
-                        <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
-                          🕒 {{ getTaskTimeRangeLabel(task) }}
+                        <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
+                          {{ getTaskListName(task) }}
                         </span>
-                        <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">
-                          ⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}
+                        <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
+                          来源 {{ getTaskSourceLabel(task) }}
                         </span>
                         <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                         <div
@@ -3779,31 +3791,43 @@ onBeforeUnmount(() => {
                   >
                     {{ showCompleted ? '✓' : '' }}
                   </button>
+                  <span
+                    v-if="!showCompleted"
+                    class="task-row-status"
+                    :class="`meta-status-${getTaskStatusMeta(task.status).tone}`"
+                  >
+                    {{ getTaskStatusMeta(task.status).label }}
+                  </span>
                   <div class="tick-main">
                     <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
                     <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
                   </div>
                   <div class="tick-meta">
-                    <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
-                      来源 {{ getTaskSourceLabel(task) }}
+                    <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
+                      🕒 {{ getTaskTimeRangeLabel(task) }}
                     </span>
-                    <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
-                      {{ getTaskListName(task) }}
+                    <span
+                      v-for="tag in (task.tags || []).slice(0, 3)"
+                      :key="`row-tag-${task.id}-${tag}`"
+                      class="meta-badge tag-meta-badge"
+                      :style="getTagStyle(tag)"
+                    >
+                      #{{ tag }}
                     </span>
                     <span v-if="!showCompleted" class="meta-badge">
                       {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
                     </span>
-                    <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
-                      {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
+                    <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">
+                      ⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}
                     </span>
                     <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
                       🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
                     </span>
-                    <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
-                      🕒 {{ getTaskTimeRangeLabel(task) }}
+                    <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
+                      {{ getTaskListName(task) }}
                     </span>
-                    <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">
-                      ⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}
+                    <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
+                      来源 {{ getTaskSourceLabel(task) }}
                     </span>
                     <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                     <div

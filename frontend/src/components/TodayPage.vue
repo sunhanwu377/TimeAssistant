@@ -20,6 +20,13 @@ const loading = ref(false)
 const actionLoading = ref(false)
 const message = ref('')
 const error = ref('')
+const scheduleToast = reactive({
+  visible: false,
+  tone: 'success',
+  title: '',
+  detail: '',
+  timer: null,
+})
 const selectedDate = ref(formatDateKey(new Date()))
 const todayOverview = ref(null)
 const userPreference = ref(null)
@@ -312,6 +319,42 @@ function getDailyCapacityMarkers(capacity, tasks) {
     .filter(Boolean)
 }
 
+function showScheduleToast(tone, title, detail = '') {
+  if (scheduleToast.timer) {
+    window.clearTimeout(scheduleToast.timer)
+    scheduleToast.timer = null
+  }
+  scheduleToast.visible = true
+  scheduleToast.tone = tone
+  scheduleToast.title = title
+  scheduleToast.detail = detail
+  scheduleToast.timer = window.setTimeout(() => {
+    scheduleToast.visible = false
+    scheduleToast.timer = null
+  }, 3200)
+}
+
+function hasScheduleConflict(taskId, payload) {
+  const nextRange = getTaskRangeForDay({
+    start_at: payload?.start_at,
+    due_date: payload?.due_date,
+    estimated_duration_minutes: 30,
+  }, selectedDate.value)
+  if (!nextRange) {
+    return false
+  }
+  return pendingTasks.value.some((task) => {
+    if (String(task.id) === String(taskId)) {
+      return false
+    }
+    const range = getTaskRangeForDay(task, selectedDate.value)
+    if (!range) {
+      return false
+    }
+    return nextRange.startMinutes < range.endMinutes && nextRange.endMinutes > range.startMinutes
+  })
+}
+
 function toggleCapacityMarker(key) {
   openCapacityMarkerKey.value = openCapacityMarkerKey.value === key ? '' : key
 }
@@ -581,17 +624,24 @@ async function updateTaskSchedule(taskId, payload, successMessage = '任务时�
   actionLoading.value = true
   message.value = ''
   error.value = ''
+  const hasConflict = hasScheduleConflict(taskId, payload)
   try {
     await request(`/api/tasks/${taskId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     })
-    message.value = successMessage
+    message.value = hasConflict ? '任务时间已更新，但与现有时间块重叠' : successMessage
+    showScheduleToast(
+      hasConflict ? 'warning' : 'success',
+      hasConflict ? '已落位，但存在冲突' : successMessage,
+      hasConflict ? '时间轴中已有重叠任务，请检查是否需要腾挪缓冲。' : formatWallClockRange(payload.start_at, payload.due_date),
+    )
     await loadTodayOverview()
     pruneTaskFromRitualForm(taskId)
     emit('tasks-changed')
   } catch (requestError) {
     error.value = requestError.message
+    showScheduleToast('error', '排程失败', requestError.message)
   } finally {
     actionLoading.value = false
   }
@@ -1770,6 +1820,10 @@ onBeforeUnmount(() => {
     window.clearInterval(nowTicker)
     nowTicker = null
   }
+  if (scheduleToast.timer) {
+    window.clearTimeout(scheduleToast.timer)
+    scheduleToast.timer = null
+  }
   window.removeEventListener('pointermove', handleTimelinePointerMove)
   window.removeEventListener('pointerup', finishTimelineDrag)
   window.removeEventListener('pointercancel', finishTimelineDrag)
@@ -1884,6 +1938,14 @@ onBeforeUnmount(() => {
 
       <p v-if="message" class="today-feedback success">{{ message }}</p>
       <p v-if="error" class="today-feedback error">{{ error }}</p>
+      <div
+        v-if="scheduleToast.visible"
+        class="today-schedule-toast"
+        :class="scheduleToast.tone"
+      >
+        <strong>{{ scheduleToast.title }}</strong>
+        <span v-if="scheduleToast.detail">{{ scheduleToast.detail }}</span>
+      </div>
 
       <section v-if="visibleRitualDrift" class="drift-alert-card" :class="ritualDriftSnapshot.drift_level || 'none'">
         <div class="drift-alert-copy">

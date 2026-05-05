@@ -475,6 +475,72 @@ const deferredTasks = computed(() => {
     .filter((task) => Boolean(task))
 })
 
+const selectedProposalExecutionStats = computed(() => {
+  const proposal = selectedProposal.value
+  if (!proposal) {
+    return []
+  }
+
+  const totalCandidates = Number(proposal.suggestions?.length || 0) + Number(deferredTasks.value.length || 0)
+  const acceptedCount = Number(proposal.suggestions?.length || 0)
+  const completionRate = totalCandidates > 0 ? acceptedCount / totalCandidates : 0
+
+  const overloadedDays = selectedProposalCapacity.value?.overloaded_days || []
+  const overloadMinutes = overloadedDays.reduce((sum, item) => sum + Number(item?.over_capacity_minutes || 0), 0)
+
+  let contextSwitches = Number(proposal?.raw_response?.context_switch_count || 0)
+  if (!contextSwitches) {
+    let previousListName = ''
+    for (const day of proposalDays.value) {
+      for (const item of proposalAgenda.value[day.key] || []) {
+        const listName = String(item?.list_name || '')
+        if (listName && previousListName && listName !== previousListName) {
+          contextSwitches += 1
+        }
+        if (listName) {
+          previousListName = listName
+        }
+      }
+    }
+  }
+
+  return [
+    {
+      label: '完成率预测',
+      value: formatPercent(completionRate),
+      hint: `本周期安排 ${acceptedCount} / 候选 ${totalCandidates}`,
+    },
+    {
+      label: '过载分钟',
+      value: String(overloadMinutes),
+      hint: overloadedDays.length ? `${overloadedDays.length} 天超出容量` : '无容量过载',
+    },
+    {
+      label: '切换次数',
+      value: String(contextSwitches),
+      hint: '按清单切换估算执行上下文成本',
+    },
+  ]
+})
+
+const selectedProposalChangePreview = computed(() => {
+  const proposal = selectedProposal.value
+  if (!proposal) {
+    return []
+  }
+  return (proposal.suggestions || []).map((suggestion) => {
+    const task = resolveTask(suggestion.task_id)
+    const title = task?.title || `任务 #${suggestion.task_id}`
+    return {
+      key: `change-${suggestion.id}`,
+      title,
+      time: formatWallClockRange(suggestion.proposed_start_at, suggestion.proposed_due_date),
+      listName: resolveListName(suggestion.proposed_list_id || task?.list_id),
+      reasoning: suggestion.reasoning || suggestion.raw_response?.reasoning || '',
+    }
+  })
+})
+
 const selectedWeeklyReport = computed(() => {
   return weeklyReports.value.find((item) => String(item.id) === String(selectedWeeklyReportId.value))
     || weeklySummaryMeta.value
@@ -1281,11 +1347,44 @@ onBeforeUnmount(() => {
                 </p>
               </div>
               <div v-if="selectedProposal" class="planning-response-actions">
+                <button type="button" class="primary-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('accept')">接受</button>
                 <button type="button" class="ghost-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('reject')">拒绝</button>
                 <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="openRejectModal">反馈调整</button>
-                <button type="button" class="primary-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('accept')">接受</button>
               </div>
             </div>
+
+            <section v-if="selectedProposal" class="planning-execution-first">
+              <div class="planning-execution-summary">
+                <article
+                  v-for="card in selectedProposalExecutionStats"
+                  :key="`proposal-stat-${card.label}`"
+                  class="planning-quality-card"
+                >
+                  <span class="planning-quality-label">{{ card.label }}</span>
+                  <strong class="planning-quality-value">{{ card.value }}</strong>
+                  <small class="planning-quality-hint">{{ card.hint }}</small>
+                </article>
+              </div>
+              <div class="planning-change-preview">
+                <div class="planning-change-preview-head">
+                  <p class="settings-panel-label">变更预览</p>
+                  <span>{{ selectedProposalChangePreview.length }} 项待应用</span>
+                </div>
+                <div v-if="selectedProposalChangePreview.length" class="planning-change-preview-list">
+                  <article
+                    v-for="item in selectedProposalChangePreview"
+                    :key="item.key"
+                    class="planning-change-row"
+                  >
+                    <strong>{{ item.title }}</strong>
+                    <span>{{ item.time }}</span>
+                    <small>{{ item.listName }}</small>
+                    <small v-if="item.reasoning">{{ item.reasoning }}</small>
+                  </article>
+                </div>
+                <p v-else class="settings-inline-note">当前没有可应用变更。</p>
+              </div>
+            </section>
 
             <div v-if="selectedProposal" class="planning-three-day-grid">
               <section v-for="day in proposalDays" :key="day.key" class="planning-day-column">
