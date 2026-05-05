@@ -22,7 +22,7 @@
 - 后端测试全量通过：
 
 ```bash
-PYTHONPATH=. pytest -q
+uv sync --frozen && PYTHONPATH=. uv run pytest -q
 ```
 
 - 前端测试全量通过：
@@ -63,7 +63,7 @@ npm run build
 
 建议在 MR 描述中显式写明已执行：
 
-- `PYTHONPATH=. pytest -q`
+- `uv sync --frozen && PYTHONPATH=. uv run pytest -q`
 - `cd frontend && npm test`
 - `cd frontend && npm run build`
 
@@ -93,7 +93,7 @@ npm run build
 ## 改动
 
 ## 测试
-- [x] PYTHONPATH=. pytest -q
+- [x] uv sync --frozen && PYTHONPATH=. uv run pytest -q
 - [x] cd frontend && npm test
 - [x] cd frontend && npm run build
 

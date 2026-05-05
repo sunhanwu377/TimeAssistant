@@ -45,10 +45,12 @@ TimeAssistant 是一个面向个人任务管理的时间助手，支持任务收
 
 这个脚本会自动：
 
-- 检查 `python3` 和 `npm`
-- 安装缺失的后端依赖
+- 使用 `uv` 同步后端依赖（基于 `uv.lock`）
+- 检查 `python3`、`npm` 和 `uv`
 - 安装缺失的前端依赖
 - 启动 Flask 后端和 Vite 前端开发服务
+
+请确保本地已安装 `uv`（例如：`python3 -m pip install --user --upgrade uv`）。
 
 ### 方式二：Docker Compose
 

@@ -21,7 +21,7 @@
 ```bash
 git checkout main
 git pull --ff-only origin main
-PYTHONPATH=. pytest -q
+uv sync --frozen && PYTHONPATH=. uv run pytest -q
 cd frontend && npm test
 cd frontend && npm run build
 ```

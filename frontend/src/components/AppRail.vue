@@ -14,53 +14,36 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['navigate-home', 'open-today', 'open-planning', 'open-settings', 'logout'])
+
+const navItems = [
+  { page: 'tasks', label: '任务', icon: 'all', event: 'navigate-home' },
+  { page: 'today', label: '今日', icon: 'completed', event: 'open-today' },
+  { page: 'planning', label: '规划', icon: 'quadrant', event: 'open-planning' },
+  { page: 'settings', label: '设置', icon: 'settings', event: 'open-settings' },
+]
+
+function handleNav(eventName) {
+  emit(eventName)
+}
 </script>
 
 <template>
   <aside :class="['app-rail', railClass]">
     <div class="rail-top">
-      <div class="rail-avatar">
+      <div class="rail-avatar" title="TimeAssistant">
         <BrandLogo :size="24" />
       </div>
       <button
+        v-for="item in navItems"
+        :key="item.page"
         type="button"
-        class="rail-icon rail-icon-home"
-        :class="{ active: currentPage === 'tasks' }"
-        aria-label="任务"
-        @click="emit('navigate-home')"
+        class="rail-icon"
+        :class="{ active: currentPage === item.page }"
+        :aria-label="item.label"
+        @click="handleNav(item.event)"
       >
-        <AppIcon name="home-color" :size="24" :stroke-width="1.7" />
-        <span class="rail-label">任务</span>
-      </button>
-      <button
-        type="button"
-        class="rail-icon rail-icon-today"
-        :class="{ active: currentPage === 'today' }"
-        aria-label="Today"
-        @click="emit('open-today')"
-      >
-        <AppIcon name="today-color" :size="24" :stroke-width="1.7" />
-        <span class="rail-label">Today</span>
-      </button>
-      <button
-        type="button"
-        class="rail-icon rail-icon-planning"
-        :class="{ active: currentPage === 'planning' }"
-        aria-label="智能分析"
-        @click="emit('open-planning')"
-      >
-        <AppIcon name="planning-color" :size="24" :stroke-width="1.6" />
-        <span class="rail-label">规划</span>
-      </button>
-      <button
-        type="button"
-        class="rail-icon rail-icon-settings-home"
-        :class="{ active: currentPage === 'settings' }"
-        aria-label="设置"
-        @click="emit('open-settings')"
-      >
-        <AppIcon name="settings-color" :size="24" :stroke-width="1.55" />
-        <span class="rail-label">设置</span>
+        <AppIcon :name="item.icon" :size="20" :stroke-width="1.8" />
+        <span class="rail-label">{{ item.label }}</span>
       </button>
       <button
         type="button"

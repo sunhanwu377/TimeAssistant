@@ -239,14 +239,20 @@ def test_sync_icloud_calendar_does_not_reopen_locally_completed_task(
     task_source = create_icloud_calendar_task_source(client, auth_headers, default_list)
     adapter = get_task_source_adapter("icloud_calendar")
 
-    ics_text = """BEGIN:VCALENDAR
+    from datetime import datetime, timezone, timedelta as _td
+    event_date = datetime.now(timezone.utc) - _td(days=1)
+    dtstart_str = event_date.replace(hour=1, minute=0, second=0, microsecond=0).strftime("%Y%m%dT%H%M%SZ")
+    dtend_str = event_date.replace(hour=2, minute=0, second=0, microsecond=0).strftime("%Y%m%dT%H%M%SZ")
+    last_modified_str = (event_date - _td(hours=36)).strftime("%Y%m%dT%H%M%SZ")
+
+    ics_text = f"""BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VEVENT
 UID:icloud-calendar-keep-completed
 SUMMARY:已完成的本地 iCloud 日历任务
-DTSTART:20260325T010000Z
-DTEND:20260325T020000Z
-LAST-MODIFIED:20260324T120000Z
+DTSTART:{dtstart_str}
+DTEND:{dtend_str}
+LAST-MODIFIED:{last_modified_str}
 END:VEVENT
 END:VCALENDAR
 """

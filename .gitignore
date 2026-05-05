@@ -13,6 +13,9 @@ venv/
 env/
 .vendor/
 
+# uv local cache (optional local override)
+.uv-cache/
+
 # IDE
 .idea/
 .vscode/
