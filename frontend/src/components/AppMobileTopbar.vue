@@ -25,6 +25,13 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['leading-click', 'navigate-home', 'open-today', 'open-planning', 'open-settings', 'logout'])
+
+const navItems = [
+  { page: 'tasks', label: '任务', icon: 'all', event: 'navigate-home' },
+  { page: 'today', label: '今日', icon: 'completed', event: 'open-today' },
+  { page: 'planning', label: '规划', icon: 'quadrant', event: 'open-planning' },
+  { page: 'settings', label: '设置', icon: 'settings', event: 'open-settings' },
+]
 </script>
 
 <template>
@@ -45,40 +52,16 @@ const emit = defineEmits(['leading-click', 'navigate-home', 'open-today', 'open-
 
     <div class="app-mobile-actions">
       <button
+        v-for="item in navItems"
+        :key="item.page"
         type="button"
         class="app-mobile-action"
-        :class="{ active: currentPage === 'tasks' }"
-        aria-label="任务"
-        @click="emit('navigate-home')"
+        :class="{ active: currentPage === item.page }"
+        :aria-label="item.label"
+        @click="emit(item.event)"
       >
-        <AppIcon name="home-color" :size="18" :stroke-width="1.7" />
-      </button>
-      <button
-        type="button"
-        class="app-mobile-action"
-        :class="{ active: currentPage === 'today' }"
-        aria-label="Today"
-        @click="emit('open-today')"
-      >
-        <AppIcon name="today-color" :size="18" :stroke-width="1.6" />
-      </button>
-      <button
-        type="button"
-        class="app-mobile-action"
-        :class="{ active: currentPage === 'planning' }"
-        aria-label="智能分析"
-        @click="emit('open-planning')"
-      >
-        <AppIcon name="planning-color" :size="18" :stroke-width="1.55" />
-      </button>
-      <button
-        type="button"
-        class="app-mobile-action"
-        :class="{ active: currentPage === 'settings' }"
-        aria-label="设置"
-        @click="emit('open-settings')"
-      >
-        <AppIcon name="settings-color" :size="18" :stroke-width="1.55" />
+        <AppIcon :name="item.icon" :size="17" :stroke-width="1.8" />
+        <span>{{ item.label }}</span>
       </button>
       <button
         type="button"

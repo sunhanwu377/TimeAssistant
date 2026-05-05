@@ -70,6 +70,8 @@ const weeklySummaryMeta = ref(null)
 const dailyCapacity = ref(null)
 const openExplanationKey = ref('')
 const openCapacityMarkerKey = ref('')
+const openCapacitySegmentKey = ref('')
+const capacityDetailsOpen = ref(false)
 const planGenerationState = ref({
   can_generate: true,
   reason: '',
@@ -149,6 +151,11 @@ function formatEstimatedDuration(value) {
 
 function formatCapacityValue(value) {
   return formatEstimatedDuration(value) || '0 分钟'
+}
+
+function formatCapacityUsage(ratio) {
+  const value = Number(ratio || 0)
+  return `${Math.max(0, Math.min(100, Math.round(value * 100)))}%`
 }
 
 function formatPercent(value) {
@@ -379,6 +386,14 @@ function toggleCapacityMarker(key) {
 
 function isCapacityMarkerOpen(key) {
   return openCapacityMarkerKey.value === key
+}
+
+function toggleCapacitySegment(key) {
+  openCapacitySegmentKey.value = openCapacitySegmentKey.value === key ? '' : key
+}
+
+function isCapacitySegmentOpen(key) {
+  return openCapacitySegmentKey.value === key
 }
 
 function getCapacityBarStyle(minutes, ratio, minimumPercent = 10) {
@@ -1229,12 +1244,19 @@ onBeforeUnmount(() => {
                   <button type="button" class="capacity-nav-button" @click="shiftDailyCapacityDate(1)">›</button>
                 </div>
               </div>
+              <button type="button" class="ghost-button compact" @click="capacityDetailsOpen = !capacityDetailsOpen">
+                {{ capacityDetailsOpen ? '隐藏详情' : '查看详情' }}
+              </button>
             </div>
             <div class="planning-capacity-stack">
               <div class="planning-capacity-metrics">
                 <span>总 {{ formatCapacityValue(dailyCapacity.total_capacity_minutes) }}</span>
                 <span>占用 {{ formatCapacityValue(dailyCapacity.occupied_minutes) }}</span>
                 <span>剩余 {{ formatCapacityValue(dailyCapacity.remaining_minutes) }}</span>
+              </div>
+              <div class="capacity-progress-head">
+                <strong>容量使用 {{ formatCapacityUsage(dailyCapacity.usage_ratio) }}</strong>
+                <span>深色表示已占用，浅色表示可用时间</span>
               </div>
               <div class="planning-bar-track compact">
                 <div
@@ -1243,6 +1265,7 @@ onBeforeUnmount(() => {
                   :style="getCapacityBarStyle(dailyCapacity.occupied_minutes, dailyCapacity.usage_ratio)"
                 ></div>
                 <button
+                  v-if="capacityDetailsOpen"
                   v-for="marker in getDailyCapacityMarkers(dailyCapacity, props.allTasks)"
                   :key="marker.key"
                   type="button"
@@ -1262,27 +1285,35 @@ onBeforeUnmount(() => {
                   </span>
                 </button>
               </div>
-              <div class="capacity-window-list">
-                <span
+              <div v-if="capacityDetailsOpen" class="capacity-window-list">
+                <article
                   v-for="segment in getCapacitySegments(dailyCapacity)"
                   :key="`${segment.kind}-${segment.start}-${segment.end}`"
-                  class="capacity-window"
-                  :class="segment.kind"
-                  :style="{ flexGrow: Math.max(1, segment.duration_minutes || 1) }"
+                  class="capacity-segment-card"
+                  :class="[{ open: isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`) }, segment.kind]"
                 >
-                  <span class="capacity-window-head">
-                    <strong>{{ segment.label }}</strong>
-                    <em>{{ segment.start }} - {{ segment.end }}</em>
-                    <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
-                  </span>
-                  <span class="capacity-window-track">
-                    <span
-                      class="capacity-window-fill"
-                      :class="{ overload: segment.has_overload }"
-                      :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
-                    ></span>
-                  </span>
-                </span>
+                  <button
+                    type="button"
+                    class="capacity-segment-toggle"
+                    @click="toggleCapacitySegment(`${segment.kind}-${segment.start}-${segment.end}`)"
+                  >
+                    <span class="capacity-window-head">
+                      <strong>{{ segment.label }}</strong>
+                      <em>{{ segment.start }} - {{ segment.end }}</em>
+                      <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
+                    </span>
+                    <span class="capacity-segment-caret">{{ isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`) ? '−' : '+' }}</span>
+                  </button>
+                  <div v-if="isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`)" class="capacity-segment-body">
+                    <span class="capacity-window-track">
+                      <span
+                        class="capacity-window-fill"
+                        :class="{ overload: segment.has_overload }"
+                        :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
+                      ></span>
+                    </span>
+                  </div>
+                </article>
               </div>
             </div>
           </article>
@@ -1582,9 +1613,9 @@ onBeforeUnmount(() => {
                   <span class="meta-badge" :class="`meta-status-${getPlanningTaskStatusMeta(task.status).tone}`">
                     {{ getPlanningTaskStatusMeta(task.status).icon }} {{ getPlanningTaskStatusMeta(task.status).label }}
                   </span>
-                  <span v-if="task.recurrence_rule" class="meta-badge">🔁 {{ task.recurrence_rule }}</span>
-                  <span v-if="formatWallClockRange(task.start_at, task.due_date)" class="meta-badge">🕒 {{ formatWallClockRange(task.start_at, task.due_date) }}</span>
-                  <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}</span>
+                  <span v-if="task.recurrence_rule" class="meta-badge repeat-meta-badge">{{ task.recurrence_rule }}</span>
+                  <span v-if="formatWallClockRange(task.start_at, task.due_date)" class="meta-badge time-meta-badge">{{ formatWallClockRange(task.start_at, task.due_date) }}</span>
+                  <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge duration-meta-badge">{{ formatEstimatedDuration(task.estimated_duration_minutes) }}</span>
                   <span v-if="(task.tags || []).length" class="meta-badge"># {{ task.tags.join(' / ') }}</span>
                 </div>
               </button>
@@ -1768,12 +1799,12 @@ onBeforeUnmount(() => {
                   <div class="composer-tools quick-capture-tools today-preview-tools" role="tablist" aria-label="任务元数据编辑">
                     <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'list' || previewGoalTaskForm.list_id }" @click="toggleGoalTaskPreviewPanel('list')"><span>☰</span> 清单</button>
                     <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'priority' || previewGoalTaskForm.priority }" @click="toggleGoalTaskPreviewPanel('priority')"><span>⚑</span> 优先级</button>
-                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'schedule' || previewGoalTaskForm.start_at || previewGoalTaskForm.due_date }" @click="toggleGoalTaskPreviewPanel('schedule')"><span>📅</span> 时间</button>
-                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'duration' || previewGoalTaskForm.estimated_duration_minutes }" @click="toggleGoalTaskPreviewPanel('duration')"><span>⏳</span> 时长</button>
-                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'goal' || previewGoalTaskForm.weekly_goal_id }" @click="toggleGoalTaskPreviewPanel('goal')"><span>◎</span> 周目标</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'schedule' || previewGoalTaskForm.start_at || previewGoalTaskForm.due_date }" @click="toggleGoalTaskPreviewPanel('schedule')"><span class="tool-chip-mark">时</span> 时间</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'duration' || previewGoalTaskForm.estimated_duration_minutes }" @click="toggleGoalTaskPreviewPanel('duration')"><span class="tool-chip-mark">长</span> 时长</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'goal' || previewGoalTaskForm.weekly_goal_id }" @click="toggleGoalTaskPreviewPanel('goal')"><span class="tool-chip-mark">目</span> 周目标</button>
                     <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'status' || previewGoalTaskForm.status }" @click="toggleGoalTaskPreviewPanel('status')"><span>◔</span> 状态</button>
                     <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'tags' || previewGoalTaskForm.tags_text }" @click="toggleGoalTaskPreviewPanel('tags')"><span>#</span> 标签</button>
-                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'notes' || previewGoalTaskForm.description }" @click="toggleGoalTaskPreviewPanel('notes')"><span>📝</span> 备注</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'notes' || previewGoalTaskForm.description }" @click="toggleGoalTaskPreviewPanel('notes')"><span class="tool-chip-mark">记</span> 备注</button>
                   </div>
                 </div>
               </div>

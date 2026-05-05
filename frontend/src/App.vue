@@ -2031,7 +2031,7 @@ watch(
                   :class="{ active: quickCaptureOpenPanel === 'schedule' || quickCaptureForm.start_at || quickCaptureForm.due_date }"
                   @click="toggleQuickCapturePanel('schedule')"
                 >
-                  <span>📅</span> 时间
+                  <span class="tool-chip-mark">时</span> 时间
                 </button>
                 <button
                   type="button"
@@ -2039,7 +2039,7 @@ watch(
                   :class="{ active: quickCaptureOpenPanel === 'duration' || quickCaptureForm.estimated_duration_minutes }"
                   @click="toggleQuickCapturePanel('duration')"
                 >
-                  <span>⏳</span> 时长
+                  <span class="tool-chip-mark">长</span> 时长
                 </button>
                 <button
                   type="button"
@@ -2047,7 +2047,7 @@ watch(
                   :class="{ active: quickCaptureOpenPanel === 'goal' || quickCaptureForm.weekly_goal_id }"
                   @click="toggleQuickCapturePanel('goal')"
                 >
-                  <span>◎</span> 周目标
+                  <span class="tool-chip-mark">目</span> 周目标
                 </button>
                 <button
                   type="button"
@@ -2055,7 +2055,7 @@ watch(
                   :class="{ active: quickCaptureOpenPanel === 'reminder' || quickCaptureForm.notify_enabled }"
                   @click="toggleQuickCapturePanel('reminder')"
                 >
-                  <span>⏰</span> 提醒
+                  <span class="tool-chip-mark">醒</span> 提醒
                 </button>
                 <button
                   type="button"
@@ -2063,7 +2063,7 @@ watch(
                   :class="{ active: quickCaptureOpenPanel === 'repeat' || quickCaptureForm.recurrence_rule }"
                   @click="toggleQuickCapturePanel('repeat')"
                 >
-                  <span>🔁</span> 重复
+                  <span class="tool-chip-mark">复</span> 重复
                 </button>
                 <button
                   type="button"
@@ -2071,7 +2071,7 @@ watch(
                   :class="{ active: quickCaptureOpenPanel === 'cleanup' || quickCaptureForm.auto_complete_on_overdue }"
                   @click="toggleQuickCapturePanel('cleanup')"
                 >
-                  <span>🧹</span> 清理
+                  <span class="tool-chip-mark">清</span> 清理
                 </button>
                 <button
                   type="button"
@@ -2087,7 +2087,7 @@ watch(
                   :class="{ active: quickCaptureOpenPanel === 'notes' || quickCaptureForm.description }"
                   @click="toggleQuickCapturePanel('notes')"
                 >
-                  <span>📝</span> 备注
+                  <span class="tool-chip-mark">记</span> 备注
                 </button>
               </div>
             </label>
