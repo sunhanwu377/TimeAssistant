@@ -174,6 +174,7 @@ const mobileDetailSections = reactive({
   tags: false,
 })
 const mobileSidebarExpanded = ref(false)
+const sidebarTagsExpanded = ref(false)
 const mobileSidebarDragY = ref(0)
 const mobileSidebarDrag = reactive({
   active: false,
@@ -204,6 +205,8 @@ const calendarData = ref(null)
 const weekStartDay = ref('monday')
 const dailyCapacity = ref(null)
 const openCapacityMarkerKey = ref('')
+const openCapacitySegmentKey = ref('')
+const capacityDetailsOpen = ref(false)
 const draggedCalendarTask = ref(null)
 const suppressTaskOpenUntil = ref(0)
 const timeAxisDrag = reactive({
@@ -652,6 +655,11 @@ function formatCapacityValue(value) {
   return formatEstimatedDuration(value) || '0 分钟'
 }
 
+function formatCapacityUsage(ratio) {
+  const value = Number(ratio || 0)
+  return `${Math.max(0, Math.min(100, Math.round(value * 100)))}%`
+}
+
 function formatCapacityDateLabel(value) {
   if (!value) {
     return ''
@@ -766,6 +774,14 @@ function toggleCapacityMarker(key) {
 
 function isCapacityMarkerOpen(key) {
   return openCapacityMarkerKey.value === key
+}
+
+function toggleCapacitySegment(key) {
+  openCapacitySegmentKey.value = openCapacitySegmentKey.value === key ? '' : key
+}
+
+function isCapacitySegmentOpen(key) {
+  return openCapacitySegmentKey.value === key
 }
 
 function getCapacityBarStyle(minutes, ratio, minimumPercent = 10) {
@@ -1105,6 +1121,10 @@ const allTags = computed(() => {
   }))
 })
 
+const visibleSidebarTags = computed(() => {
+  return sidebarTagsExpanded.value ? allTags.value : allTags.value.slice(0, 5)
+})
+
 function shouldUseTaskSearch() {
   return currentView.value === 'list'
     && (
@@ -1254,6 +1274,46 @@ const selectedScopeHint = computed(() => {
   }
   return ''
 })
+
+const boardFocusStats = computed(() => {
+  const activeCount = pendingTasks.value.length
+  const scheduledCount = pendingTasks.value.filter((task) => Boolean(getTaskCalendarSource(task))).length
+  const highCount = pendingTasks.value.filter((task) => normalizeQuadrant(task.priority) === 'high').length
+  const completedCount = completedTasks.value.length
+  return [
+    { label: props.showCompleted ? '已完成' : '待处理', value: props.showCompleted ? completedCount : activeCount, hint: props.showCompleted ? '当前范围完成量' : '当前范围未完成任务' },
+    { label: '已排程', value: scheduledCount, hint: '已有开始或截止时间' },
+    { label: '高优先', value: highCount, hint: '需要优先聚焦' },
+  ]
+})
+
+function getTaskRowMetaItems(task) {
+  const items = []
+  const timeRange = getTaskTimeRangeLabel(task)
+  if (timeRange) {
+    items.push({ key: 'time', label: timeRange, className: 'time-meta-badge' })
+  }
+  for (const tag of (task.tags || []).slice(0, 3)) {
+    items.push({ key: `tag-${tag}`, label: `#${tag}`, className: 'tag-meta-badge', style: getTagStyle(tag) })
+  }
+  if (!props.showCompleted) {
+    items.push({ key: 'priority', label: getPriorityMeta(task.priority).label, className: `priority-meta-badge priority-${normalizeQuadrant(task.priority)}` })
+  }
+  const duration = formatEstimatedDuration(task.estimated_duration_minutes)
+  if (duration) {
+    items.push({ key: 'duration', label: duration, className: 'duration-meta-badge' })
+  }
+  if (!props.showCompleted && task.recurrence_rule) {
+    items.push({ key: 'repeat', label: getRecurrenceLabel(task.recurrence_rule), className: 'repeat-meta-badge' })
+  }
+  if (showTaskListNameInRows.value && getTaskListName(task)) {
+    items.push({ key: 'list', label: getTaskListName(task), className: 'list-meta-badge' })
+  }
+  if (getTaskSourceLabel(task)) {
+    items.push({ key: 'source', label: `来源 ${getTaskSourceLabel(task)}`, className: 'source-meta-badge' })
+  }
+  return items
+}
 
 const showTaskListNameInRows = computed(() => {
   return currentView.value === 'list'
@@ -2443,11 +2503,17 @@ function stopResize() {
 }
 
 function toggleListMenu(listId) {
-  openListMenuId.value = openListMenuId.value === listId ? null : listId
+  const nextValue = openListMenuId.value === listId ? null : listId
+  openListMenuId.value = nextValue
+  openGroupMenuId.value = null
+  openTaskMenuId.value = null
 }
 
 function toggleGroupMenu(groupId) {
-  openGroupMenuId.value = openGroupMenuId.value === groupId ? null : groupId
+  const nextValue = openGroupMenuId.value === groupId ? null : groupId
+  openGroupMenuId.value = nextValue
+  openListMenuId.value = null
+  openTaskMenuId.value = null
 }
 
 function toggleGroupCollapse(groupId) {
@@ -2464,7 +2530,10 @@ function isGroupCollapsed(groupId) {
 }
 
 function toggleTaskMenu(taskId) {
-  openTaskMenuId.value = openTaskMenuId.value === taskId ? null : taskId
+  const nextValue = openTaskMenuId.value === taskId ? null : taskId
+  openTaskMenuId.value = nextValue
+  openListMenuId.value = null
+  openGroupMenuId.value = null
 }
 
 function toggleNotifyDropdown(name) {
@@ -3056,30 +3125,6 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="shortcut-item"
-          :class="{ active: currentView === 'quadrant' && !selectedListId && !selectedGroupId && !selectedTag }"
-          @click="handleSelectGlobalQuadrant"
-        >
-          <span class="shortcut-meta">
-            <AppIcon class="shortcut-icon" name="quadrant" :size="14" />
-            <span>优先级看板</span>
-          </span>
-          <strong>{{ globalActiveTaskCount }}</strong>
-        </button>
-        <button
-          type="button"
-          class="shortcut-item"
-          :class="{ active: currentView === 'calendar' && !selectedListId && !selectedGroupId && !selectedTag }"
-          @click="handleSelectGlobalCalendar"
-        >
-          <span class="shortcut-meta">
-            <AppIcon class="shortcut-icon" name="calendar" :size="14" />
-            <span>日历</span>
-          </span>
-          <strong>{{ globalScheduledTaskCount }}</strong>
-        </button>
-        <button
-          type="button"
-          class="shortcut-item"
           :class="{ active: showCompleted && currentView === 'list' }"
           @click="handleSelectCompleted"
         >
@@ -3208,10 +3253,20 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="sidebar-section">
-        <p class="section-label">标签</p>
+        <div class="sidebar-section-head compact-head">
+          <p class="section-label">标签</p>
+          <button
+            v-if="allTags.length > 5"
+            type="button"
+            class="sidebar-text-button"
+            @click="sidebarTagsExpanded = !sidebarTagsExpanded"
+          >
+            {{ sidebarTagsExpanded ? '收起' : `更多 ${allTags.length - 5}` }}
+          </button>
+        </div>
         <div class="sidebar-tags">
           <button
-            v-for="tag in allTags"
+            v-for="tag in visibleSidebarTags"
             :key="tag.name"
             type="button"
             class="tag-filter"
@@ -3238,6 +3293,17 @@ onBeforeUnmount(() => {
             {{ selectedScopeHint }}
           </p>
         </div>
+        <div class="board-focus-strip" aria-label="任务概览">
+          <span
+            v-for="item in boardFocusStats"
+            :key="`board-focus-${item.label}`"
+            class="board-focus-pill"
+            :title="item.hint"
+          >
+            <strong>{{ item.value }}</strong>
+            <small>{{ item.label }}</small>
+          </span>
+        </div>
         <div class="board-actions">
           <div v-if="!showCompleted" class="view-switch">
             <button type="button" :class="{ active: currentView === 'list' }" @click="currentView = 'list'">列表</button>
@@ -3257,11 +3323,18 @@ onBeforeUnmount(() => {
               <button type="button" class="capacity-nav-button" @click="shiftDailyCapacityDate(1)">›</button>
             </div>
           </div>
+          <button type="button" class="ghost-button compact" @click="capacityDetailsOpen = !capacityDetailsOpen">
+            {{ capacityDetailsOpen ? '隐藏详情' : '查看详情' }}
+          </button>
           <div class="capacity-metric-row">
             <span>总 {{ formatCapacityValue(dailyCapacity.total_capacity_minutes) }}</span>
             <span>占用 {{ formatCapacityValue(dailyCapacity.occupied_minutes) }}</span>
             <span>剩余 {{ formatCapacityValue(dailyCapacity.remaining_minutes) }}</span>
           </div>
+        </div>
+        <div class="capacity-progress-head">
+          <strong>容量使用 {{ formatCapacityUsage(dailyCapacity.usage_ratio) }}</strong>
+          <span>深色表示已占用，浅色表示可用时间</span>
         </div>
         <div class="planning-bar-track compact">
           <div
@@ -3270,6 +3343,7 @@ onBeforeUnmount(() => {
             :style="getCapacityBarStyle(dailyCapacity.occupied_minutes, dailyCapacity.usage_ratio)"
           ></div>
           <button
+            v-if="capacityDetailsOpen"
             v-for="marker in getDailyCapacityMarkers(dailyCapacity, pendingTasks)"
             :key="marker.key"
             type="button"
@@ -3289,27 +3363,35 @@ onBeforeUnmount(() => {
             </span>
           </button>
         </div>
-        <div class="capacity-window-list">
-          <span
+        <div v-if="capacityDetailsOpen" class="capacity-window-list">
+          <article
             v-for="segment in getCapacitySegments(dailyCapacity)"
             :key="`${segment.kind}-${segment.start}-${segment.end}`"
-            class="capacity-window"
-            :class="segment.kind"
-            :style="{ flexGrow: Math.max(1, segment.duration_minutes || 1) }"
+            class="capacity-segment-card"
+            :class="[{ open: isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`) }, segment.kind]"
           >
-            <span class="capacity-window-head">
-              <strong>{{ segment.label }}</strong>
-              <em>{{ segment.start }} - {{ segment.end }}</em>
-              <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
-            </span>
-            <span class="capacity-window-track">
-              <span
-                class="capacity-window-fill"
-                :class="{ overload: segment.has_overload }"
-                :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
-              ></span>
-            </span>
-          </span>
+            <button
+              type="button"
+              class="capacity-segment-toggle"
+              @click="toggleCapacitySegment(`${segment.kind}-${segment.start}-${segment.end}`)"
+            >
+              <span class="capacity-window-head">
+                <strong>{{ segment.label }}</strong>
+                <em>{{ segment.start }} - {{ segment.end }}</em>
+                <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
+              </span>
+              <span class="capacity-segment-caret">{{ isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`) ? '−' : '+' }}</span>
+            </button>
+            <div v-if="isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`)" class="capacity-segment-body">
+              <span class="capacity-window-track">
+                <span
+                  class="capacity-window-fill"
+                  :class="{ overload: segment.has_overload }"
+                  :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
+                ></span>
+              </span>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -3327,7 +3409,7 @@ onBeforeUnmount(() => {
             :class="{ active: openQuickPanel === 'schedule' || taskForm.start_at || taskForm.due_date }"
             @click="toggleQuickPanel('schedule')"
           >
-            <span>📅</span> 时间
+              <span class="tool-chip-mark">时</span> 时间
           </button>
           <button
             type="button"
@@ -3335,7 +3417,7 @@ onBeforeUnmount(() => {
             :class="{ active: openQuickPanel === 'reminder' || taskForm.notify_enabled }"
             @click="toggleQuickPanel('reminder')"
           >
-            <span>⏰</span> 提醒
+              <span class="tool-chip-mark">醒</span> 提醒
           </button>
           <button
             type="button"
@@ -3343,7 +3425,7 @@ onBeforeUnmount(() => {
             :class="{ active: openQuickPanel === 'duration' || taskForm.estimated_duration_minutes }"
             @click="toggleQuickPanel('duration')"
           >
-            <span>⏳</span> 时长
+              <span class="tool-chip-mark">长</span> 时长
           </button>
           <button
             type="button"
@@ -3351,7 +3433,7 @@ onBeforeUnmount(() => {
             :class="{ active: openQuickPanel === 'goal' || taskForm.weekly_goal_id }"
             @click="toggleQuickPanel('goal')"
           >
-            <span>◎</span> 周目标
+              <span class="tool-chip-mark">目</span> 周目标
           </button>
           <button
             type="button"
@@ -3359,7 +3441,7 @@ onBeforeUnmount(() => {
             :class="{ active: openQuickPanel === 'repeat' || taskForm.recurrence_rule }"
             @click="toggleQuickPanel('repeat')"
           >
-            <span>🔁</span> 重复
+              <span class="tool-chip-mark">复</span> 重复
           </button>
           <button
             type="button"
@@ -3367,7 +3449,7 @@ onBeforeUnmount(() => {
             :class="{ active: openQuickPanel === 'cleanup' || taskForm.auto_complete_on_overdue }"
             @click="toggleQuickPanel('cleanup')"
           >
-            <span>🧹</span> 清理
+              <span class="tool-chip-mark">清</span> 清理
           </button>
           <button
             type="button"
@@ -3666,31 +3748,26 @@ onBeforeUnmount(() => {
                       >
                         {{ showCompleted ? '✓' : '' }}
                       </button>
+                      <span
+                        v-if="!showCompleted"
+                        class="task-row-status"
+                        :class="`meta-status-${getTaskStatusMeta(task.status).tone}`"
+                      >
+                        {{ getTaskStatusMeta(task.status).label }}
+                      </span>
                       <div class="tick-main">
                         <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
                         <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
                       </div>
                       <div class="tick-meta">
-                        <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
-                          来源 {{ getTaskSourceLabel(task) }}
-                        </span>
-                        <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
-                          {{ getTaskListName(task) }}
-                        </span>
-                        <span v-if="!showCompleted" class="meta-badge">
-                          {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
-                        </span>
-                        <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
-                          {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
-                        </span>
-                        <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
-                          🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
-                        </span>
-                        <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
-                          🕒 {{ getTaskTimeRangeLabel(task) }}
-                        </span>
-                        <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">
-                          ⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}
+                        <span
+                          v-for="item in getTaskRowMetaItems(task)"
+                          :key="`row-meta-${task.id}-${item.key}`"
+                          class="meta-badge"
+                          :class="item.className"
+                          :style="item.style || null"
+                        >
+                          {{ item.label }}
                         </span>
                         <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                         <div
@@ -3779,31 +3856,26 @@ onBeforeUnmount(() => {
                   >
                     {{ showCompleted ? '✓' : '' }}
                   </button>
+                  <span
+                    v-if="!showCompleted"
+                    class="task-row-status"
+                    :class="`meta-status-${getTaskStatusMeta(task.status).tone}`"
+                  >
+                    {{ getTaskStatusMeta(task.status).label }}
+                  </span>
                   <div class="tick-main">
                     <strong><span class="task-id-inline">{{ getTaskIdLabel(task) }}</span>{{ task.title }}</strong>
                     <p>{{ showCompleted ? formatDate(task.completed_at) : (task.description || '未填写描述') }}</p>
                   </div>
                   <div class="tick-meta">
-                    <span v-if="getTaskSourceLabel(task)" class="meta-badge source-meta-badge">
-                      来源 {{ getTaskSourceLabel(task) }}
-                    </span>
-                    <span v-if="showTaskListNameInRows && getTaskListName(task)" class="meta-badge list-meta-badge">
-                      {{ getTaskListName(task) }}
-                    </span>
-                    <span v-if="!showCompleted" class="meta-badge">
-                      {{ getPriorityMeta(task.priority).icon }} {{ getPriorityMeta(task.priority).label }}
-                    </span>
-                    <span v-if="!showCompleted" class="meta-badge" :class="`meta-status-${getTaskStatusMeta(task.status).tone}`">
-                      {{ getTaskStatusMeta(task.status).icon }} {{ getTaskStatusMeta(task.status).label }}
-                    </span>
-                    <span v-if="!showCompleted && task.recurrence_rule" class="meta-badge">
-                      🔁 {{ getRecurrenceLabel(task.recurrence_rule) }}
-                    </span>
-                    <span v-if="getTaskTimeRangeLabel(task)" class="meta-badge">
-                      🕒 {{ getTaskTimeRangeLabel(task) }}
-                    </span>
-                    <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">
-                      ⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}
+                    <span
+                      v-for="item in getTaskRowMetaItems(task)"
+                      :key="`row-meta-${task.id}-${item.key}`"
+                      class="meta-badge"
+                      :class="item.className"
+                      :style="item.style || null"
+                    >
+                      {{ item.label }}
                     </span>
                     <button type="button" class="row-menu-trigger" @click.stop="toggleTaskMenu(task.id)">⋯</button>
                     <div
@@ -3835,7 +3907,11 @@ onBeforeUnmount(() => {
               </article>
             </template>
           </div>
-          <p v-else class="empty-text">{{ showCompleted ? '当前没有已完成任务。' : '当前没有待办任务。' }}</p>
+          <div v-else class="empty-state-card task-empty-card">
+            <strong>{{ showCompleted ? '还没有完成记录' : '这里已经清空' }}</strong>
+            <p>{{ showCompleted ? '完成任务后会沉淀在这里，便于复盘。' : '可以从快速捕获添加下一件事，或切换到其他清单继续整理。' }}</p>
+            <button v-if="!showCompleted && canCreateTaskInCurrentContext" type="button" class="primary-button compact" @click="openAdvancedModal">创建完整任务</button>
+          </div>
         </div>
       </template>
 
@@ -3882,7 +3958,7 @@ onBeforeUnmount(() => {
               <p>{{ task.description || '未填写描述' }}</p>
               <div v-if="getTaskSourceLabel(task)" class="quadrant-source-line">来源 {{ getTaskSourceLabel(task) }}</div>
               <div class="quadrant-item-meta">
-                <span v-if="task.due_date">📅 {{ formatDate(task.due_date) }}</span>
+                <span v-if="task.due_date">{{ formatDate(task.due_date) }}</span>
               </div>
             </article>
           </div>
@@ -4204,7 +4280,7 @@ onBeforeUnmount(() => {
                   :class="{ active: selectedTask.status === 'completed' }"
                   @click="selectedTask.status !== 'completed' && handleToggleTask(selectedTask)"
                 >
-                  ✓ 已完成
+                  已完成
                 </button>
                 <button
                   v-if="selectedTask.status !== 'completed'"
@@ -4280,7 +4356,7 @@ onBeforeUnmount(() => {
           <div v-if="isDetailSectionExpanded('schedule')" class="detail-section-body">
             <div class="detail-time-list">
               <label class="detail-time-row">
-                <span class="time-icon">📅</span>
+                <span class="time-icon">时</span>
                 <span class="time-label">开始</span>
                 <input v-model="detailForm.start_at" class="inline-time-input" type="datetime-local" step="60" />
               </label>
@@ -4290,7 +4366,7 @@ onBeforeUnmount(() => {
                 <input v-model="detailForm.due_date" class="inline-time-input" type="datetime-local" step="60" />
               </label>
               <div class="detail-time-row">
-                <span class="time-icon">🧹</span>
+                <span class="time-icon">清</span>
                 <span class="time-label">清理</span>
                 <label class="inline-check">
                   <input v-model="detailForm.auto_complete_on_overdue" type="checkbox" />
@@ -4298,7 +4374,7 @@ onBeforeUnmount(() => {
                 </label>
               </div>
               <div class="detail-time-row detail-time-row-top">
-                <span class="time-icon">⏰</span>
+                <span class="time-icon">醒</span>
                 <span class="time-label">提醒</span>
                 <div class="inline-reminder-editor">
                   <label class="inline-check reminder-toggle-row">
@@ -4340,7 +4416,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="detail-time-row static detail-repeat-row">
-                <span class="time-icon">🔁</span>
+                <span class="time-icon">复</span>
                 <span class="time-label">重复</span>
                 <div class="detail-repeat-stack">
                   <div class="detail-repeat-topline">

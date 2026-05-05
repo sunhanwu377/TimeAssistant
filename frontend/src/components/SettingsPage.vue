@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import AppRail from './AppRail.vue'
 import AppMobileTopbar from './AppMobileTopbar.vue'
+import BrandLogo from './BrandLogo.vue'
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
