@@ -113,16 +113,23 @@ def test_sync_ticktick_task_source_supports_parameterized_ics_fields(
     task_source = create_ticktick_task_source(client, auth_headers, default_list)
     adapter = get_task_source_adapter("ticktick")
 
-    ics_text = """BEGIN:VCALENDAR
+    # Use dynamic dates within lookback_days (30) window
+    from datetime import datetime, timezone, timedelta as _td
+    event_date = datetime.now(timezone.utc) - _td(days=1)
+    dtstart_str = event_date.replace(hour=9, minute=0, second=0, microsecond=0).strftime("%Y%m%dT%H%M%S")
+    due_str = event_date.replace(hour=10, minute=30, second=0, microsecond=0).strftime("%Y%m%dT%H%M%S")
+    last_modified_str = (event_date - _td(hours=36)).strftime("%Y%m%dT%H%M%SZ")
+
+    ics_text = f"""BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VTODO
 UID:ticktick-2
 SUMMARY:No Task
 DESCRIPTION:真实任务标题
-DTSTART;TZID=Asia/Shanghai:20260325T090000
-DUE;TZID=Asia/Shanghai:20260325T103000
+DTSTART;TZID=Asia/Shanghai:{dtstart_str}
+DUE;TZID=Asia/Shanghai:{due_str}
 PRIORITY:3
-LAST-MODIFIED:20260324T120000Z
+LAST-MODIFIED:{last_modified_str}
 END:VTODO
 END:VCALENDAR
 """
@@ -152,13 +159,19 @@ def test_sync_ticktick_task_source_maps_valarm_to_reminder(
     task_source = create_ticktick_task_source(client, auth_headers, default_list)
     adapter = get_task_source_adapter("ticktick")
 
-    ics_text = """BEGIN:VCALENDAR
+    # Use dynamic dates within lookback_days (30) window
+    from datetime import datetime, timezone, timedelta as _td
+    event_date = datetime.now(timezone.utc) - _td(days=1)
+    dtstart_str = event_date.replace(hour=9, minute=0, second=0, microsecond=0).strftime("%Y%m%dT%H%M%SZ")
+    due_str = event_date.replace(hour=10, minute=0, second=0, microsecond=0).strftime("%Y%m%dT%H%M%SZ")
+
+    ics_text = f"""BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VTODO
 UID:ticktick-3
 SUMMARY:带提醒的滴答任务
-DTSTART:20260325T090000Z
-DUE:20260325T100000Z
+DTSTART:{dtstart_str}
+DUE:{due_str}
 BEGIN:VALARM
 TRIGGER:-PT30M
 ACTION:DISPLAY
@@ -297,13 +310,19 @@ def test_sync_ticktick_does_not_reopen_locally_completed_task(
     task_source = create_ticktick_task_source(client, auth_headers, default_list)
     adapter = get_task_source_adapter("ticktick")
 
-    ics_text = """BEGIN:VCALENDAR
+    # Use dynamic dates within lookback_days (30) window
+    from datetime import datetime, timezone, timedelta as _td
+    event_date = datetime.now(timezone.utc) - _td(days=1)
+    due_str = event_date.replace(hour=9, minute=0, second=0, microsecond=0).strftime("%Y%m%dT%H%M%SZ")
+    last_modified_str = (event_date - _td(hours=33)).strftime("%Y%m%dT%H%M%SZ")
+
+    ics_text = f"""BEGIN:VCALENDAR
 VERSION:2.0
 BEGIN:VTODO
 UID:ticktick-keep-completed
 SUMMARY:已完成的本地滴答任务
-DUE:20260325T090000Z
-LAST-MODIFIED:20260324T120000Z
+DUE:{due_str}
+LAST-MODIFIED:{last_modified_str}
 END:VTODO
 END:VCALENDAR
 """

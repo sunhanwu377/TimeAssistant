@@ -70,6 +70,8 @@ const weeklySummaryMeta = ref(null)
 const dailyCapacity = ref(null)
 const openExplanationKey = ref('')
 const openCapacityMarkerKey = ref('')
+const openCapacitySegmentKey = ref('')
+const capacityDetailsOpen = ref(false)
 const planGenerationState = ref({
   can_generate: true,
   reason: '',
@@ -149,6 +151,11 @@ function formatEstimatedDuration(value) {
 
 function formatCapacityValue(value) {
   return formatEstimatedDuration(value) || '0 分钟'
+}
+
+function formatCapacityUsage(ratio) {
+  const value = Number(ratio || 0)
+  return `${Math.max(0, Math.min(100, Math.round(value * 100)))}%`
 }
 
 function formatPercent(value) {
@@ -381,6 +388,14 @@ function isCapacityMarkerOpen(key) {
   return openCapacityMarkerKey.value === key
 }
 
+function toggleCapacitySegment(key) {
+  openCapacitySegmentKey.value = openCapacitySegmentKey.value === key ? '' : key
+}
+
+function isCapacitySegmentOpen(key) {
+  return openCapacitySegmentKey.value === key
+}
+
 function getCapacityBarStyle(minutes, ratio, minimumPercent = 10) {
   const occupied = Number(minutes || 0)
   const percentage = Number.isFinite(Number(ratio)) ? Math.round(Number(ratio) * 100) : 0
@@ -473,6 +488,72 @@ const deferredTasks = computed(() => {
       }
     })
     .filter((task) => Boolean(task))
+})
+
+const selectedProposalExecutionStats = computed(() => {
+  const proposal = selectedProposal.value
+  if (!proposal) {
+    return []
+  }
+
+  const totalCandidates = Number(proposal.suggestions?.length || 0) + Number(deferredTasks.value.length || 0)
+  const acceptedCount = Number(proposal.suggestions?.length || 0)
+  const completionRate = totalCandidates > 0 ? acceptedCount / totalCandidates : 0
+
+  const overloadedDays = selectedProposalCapacity.value?.overloaded_days || []
+  const overloadMinutes = overloadedDays.reduce((sum, item) => sum + Number(item?.over_capacity_minutes || 0), 0)
+
+  let contextSwitches = Number(proposal?.raw_response?.context_switch_count || 0)
+  if (!contextSwitches) {
+    let previousListName = ''
+    for (const day of proposalDays.value) {
+      for (const item of proposalAgenda.value[day.key] || []) {
+        const listName = String(item?.list_name || '')
+        if (listName && previousListName && listName !== previousListName) {
+          contextSwitches += 1
+        }
+        if (listName) {
+          previousListName = listName
+        }
+      }
+    }
+  }
+
+  return [
+    {
+      label: '完成率预测',
+      value: formatPercent(completionRate),
+      hint: `本周期安排 ${acceptedCount} / 候选 ${totalCandidates}`,
+    },
+    {
+      label: '过载分钟',
+      value: String(overloadMinutes),
+      hint: overloadedDays.length ? `${overloadedDays.length} 天超出容量` : '无容量过载',
+    },
+    {
+      label: '切换次数',
+      value: String(contextSwitches),
+      hint: '按清单切换估算执行上下文成本',
+    },
+  ]
+})
+
+const selectedProposalChangePreview = computed(() => {
+  const proposal = selectedProposal.value
+  if (!proposal) {
+    return []
+  }
+  return (proposal.suggestions || []).map((suggestion) => {
+    const task = resolveTask(suggestion.task_id)
+    const title = task?.title || `任务 #${suggestion.task_id}`
+    return {
+      key: `change-${suggestion.id}`,
+      title,
+      time: formatWallClockRange(suggestion.proposed_start_at, suggestion.proposed_due_date),
+      listName: resolveListName(suggestion.proposed_list_id || task?.list_id),
+      reasoning: suggestion.reasoning || suggestion.raw_response?.reasoning || '',
+    }
+  })
 })
 
 const selectedWeeklyReport = computed(() => {
@@ -1163,12 +1244,19 @@ onBeforeUnmount(() => {
                   <button type="button" class="capacity-nav-button" @click="shiftDailyCapacityDate(1)">›</button>
                 </div>
               </div>
+              <button type="button" class="ghost-button compact" @click="capacityDetailsOpen = !capacityDetailsOpen">
+                {{ capacityDetailsOpen ? '隐藏详情' : '查看详情' }}
+              </button>
             </div>
             <div class="planning-capacity-stack">
               <div class="planning-capacity-metrics">
                 <span>总 {{ formatCapacityValue(dailyCapacity.total_capacity_minutes) }}</span>
                 <span>占用 {{ formatCapacityValue(dailyCapacity.occupied_minutes) }}</span>
                 <span>剩余 {{ formatCapacityValue(dailyCapacity.remaining_minutes) }}</span>
+              </div>
+              <div class="capacity-progress-head">
+                <strong>容量使用 {{ formatCapacityUsage(dailyCapacity.usage_ratio) }}</strong>
+                <span>深色表示已占用，浅色表示可用时间</span>
               </div>
               <div class="planning-bar-track compact">
                 <div
@@ -1177,6 +1265,7 @@ onBeforeUnmount(() => {
                   :style="getCapacityBarStyle(dailyCapacity.occupied_minutes, dailyCapacity.usage_ratio)"
                 ></div>
                 <button
+                  v-if="capacityDetailsOpen"
                   v-for="marker in getDailyCapacityMarkers(dailyCapacity, props.allTasks)"
                   :key="marker.key"
                   type="button"
@@ -1196,27 +1285,35 @@ onBeforeUnmount(() => {
                   </span>
                 </button>
               </div>
-              <div class="capacity-window-list">
-                <span
+              <div v-if="capacityDetailsOpen" class="capacity-window-list">
+                <article
                   v-for="segment in getCapacitySegments(dailyCapacity)"
                   :key="`${segment.kind}-${segment.start}-${segment.end}`"
-                  class="capacity-window"
-                  :class="segment.kind"
-                  :style="{ flexGrow: Math.max(1, segment.duration_minutes || 1) }"
+                  class="capacity-segment-card"
+                  :class="[{ open: isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`) }, segment.kind]"
                 >
-                  <span class="capacity-window-head">
-                    <strong>{{ segment.label }}</strong>
-                    <em>{{ segment.start }} - {{ segment.end }}</em>
-                    <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
-                  </span>
-                  <span class="capacity-window-track">
-                    <span
-                      class="capacity-window-fill"
-                      :class="{ overload: segment.has_overload }"
-                      :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
-                    ></span>
-                  </span>
-                </span>
+                  <button
+                    type="button"
+                    class="capacity-segment-toggle"
+                    @click="toggleCapacitySegment(`${segment.kind}-${segment.start}-${segment.end}`)"
+                  >
+                    <span class="capacity-window-head">
+                      <strong>{{ segment.label }}</strong>
+                      <em>{{ segment.start }} - {{ segment.end }}</em>
+                      <span>{{ formatCapacityValue(segment.occupied_minutes) }}</span>
+                    </span>
+                    <span class="capacity-segment-caret">{{ isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`) ? '−' : '+' }}</span>
+                  </button>
+                  <div v-if="isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`)" class="capacity-segment-body">
+                    <span class="capacity-window-track">
+                      <span
+                        class="capacity-window-fill"
+                        :class="{ overload: segment.has_overload }"
+                        :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
+                      ></span>
+                    </span>
+                  </div>
+                </article>
               </div>
             </div>
           </article>
@@ -1281,11 +1378,44 @@ onBeforeUnmount(() => {
                 </p>
               </div>
               <div v-if="selectedProposal" class="planning-response-actions">
+                <button type="button" class="primary-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('accept')">接受</button>
                 <button type="button" class="ghost-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('reject')">拒绝</button>
                 <button type="button" class="ghost-button compact" :disabled="actionLoading" @click="openRejectModal">反馈调整</button>
-                <button type="button" class="primary-button compact" :disabled="actionLoading || selectedProposal.status !== 'pending'" @click="respondProposal('accept')">接受</button>
               </div>
             </div>
+
+            <section v-if="selectedProposal" class="planning-execution-first">
+              <div class="planning-execution-summary">
+                <article
+                  v-for="card in selectedProposalExecutionStats"
+                  :key="`proposal-stat-${card.label}`"
+                  class="planning-quality-card"
+                >
+                  <span class="planning-quality-label">{{ card.label }}</span>
+                  <strong class="planning-quality-value">{{ card.value }}</strong>
+                  <small class="planning-quality-hint">{{ card.hint }}</small>
+                </article>
+              </div>
+              <div class="planning-change-preview">
+                <div class="planning-change-preview-head">
+                  <p class="settings-panel-label">变更预览</p>
+                  <span>{{ selectedProposalChangePreview.length }} 项待应用</span>
+                </div>
+                <div v-if="selectedProposalChangePreview.length" class="planning-change-preview-list">
+                  <article
+                    v-for="item in selectedProposalChangePreview"
+                    :key="item.key"
+                    class="planning-change-row"
+                  >
+                    <strong>{{ item.title }}</strong>
+                    <span>{{ item.time }}</span>
+                    <small>{{ item.listName }}</small>
+                    <small v-if="item.reasoning">{{ item.reasoning }}</small>
+                  </article>
+                </div>
+                <p v-else class="settings-inline-note">当前没有可应用变更。</p>
+              </div>
+            </section>
 
             <div v-if="selectedProposal" class="planning-three-day-grid">
               <section v-for="day in proposalDays" :key="day.key" class="planning-day-column">
@@ -1483,9 +1613,9 @@ onBeforeUnmount(() => {
                   <span class="meta-badge" :class="`meta-status-${getPlanningTaskStatusMeta(task.status).tone}`">
                     {{ getPlanningTaskStatusMeta(task.status).icon }} {{ getPlanningTaskStatusMeta(task.status).label }}
                   </span>
-                  <span v-if="task.recurrence_rule" class="meta-badge">🔁 {{ task.recurrence_rule }}</span>
-                  <span v-if="formatWallClockRange(task.start_at, task.due_date)" class="meta-badge">🕒 {{ formatWallClockRange(task.start_at, task.due_date) }}</span>
-                  <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge">⏳ {{ formatEstimatedDuration(task.estimated_duration_minutes) }}</span>
+                  <span v-if="task.recurrence_rule" class="meta-badge repeat-meta-badge">{{ task.recurrence_rule }}</span>
+                  <span v-if="formatWallClockRange(task.start_at, task.due_date)" class="meta-badge time-meta-badge">{{ formatWallClockRange(task.start_at, task.due_date) }}</span>
+                  <span v-if="formatEstimatedDuration(task.estimated_duration_minutes)" class="meta-badge duration-meta-badge">{{ formatEstimatedDuration(task.estimated_duration_minutes) }}</span>
                   <span v-if="(task.tags || []).length" class="meta-badge"># {{ task.tags.join(' / ') }}</span>
                 </div>
               </button>
@@ -1669,12 +1799,12 @@ onBeforeUnmount(() => {
                   <div class="composer-tools quick-capture-tools today-preview-tools" role="tablist" aria-label="任务元数据编辑">
                     <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'list' || previewGoalTaskForm.list_id }" @click="toggleGoalTaskPreviewPanel('list')"><span>☰</span> 清单</button>
                     <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'priority' || previewGoalTaskForm.priority }" @click="toggleGoalTaskPreviewPanel('priority')"><span>⚑</span> 优先级</button>
-                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'schedule' || previewGoalTaskForm.start_at || previewGoalTaskForm.due_date }" @click="toggleGoalTaskPreviewPanel('schedule')"><span>📅</span> 时间</button>
-                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'duration' || previewGoalTaskForm.estimated_duration_minutes }" @click="toggleGoalTaskPreviewPanel('duration')"><span>⏳</span> 时长</button>
-                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'goal' || previewGoalTaskForm.weekly_goal_id }" @click="toggleGoalTaskPreviewPanel('goal')"><span>◎</span> 周目标</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'schedule' || previewGoalTaskForm.start_at || previewGoalTaskForm.due_date }" @click="toggleGoalTaskPreviewPanel('schedule')"><span class="tool-chip-mark">时</span> 时间</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'duration' || previewGoalTaskForm.estimated_duration_minutes }" @click="toggleGoalTaskPreviewPanel('duration')"><span class="tool-chip-mark">长</span> 时长</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'goal' || previewGoalTaskForm.weekly_goal_id }" @click="toggleGoalTaskPreviewPanel('goal')"><span class="tool-chip-mark">目</span> 周目标</button>
                     <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'status' || previewGoalTaskForm.status }" @click="toggleGoalTaskPreviewPanel('status')"><span>◔</span> 状态</button>
                     <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'tags' || previewGoalTaskForm.tags_text }" @click="toggleGoalTaskPreviewPanel('tags')"><span>#</span> 标签</button>
-                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'notes' || previewGoalTaskForm.description }" @click="toggleGoalTaskPreviewPanel('notes')"><span>📝</span> 备注</button>
+                    <button type="button" class="tool-chip" :class="{ active: goalTaskPreviewOpenPanel === 'notes' || previewGoalTaskForm.description }" @click="toggleGoalTaskPreviewPanel('notes')"><span class="tool-chip-mark">记</span> 备注</button>
                   </div>
                 </div>
               </div>

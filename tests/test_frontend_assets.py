@@ -13,4 +13,5 @@ def test_serves_built_assets_from_frontend_dist_assets_dir(client):
         assert response.status_code == 200
         assert b"console.log('ok');" in response.data
     finally:
-        asset_file.unlink(missing_ok=True)
+        if asset_file.exists():
+            asset_file.unlink()

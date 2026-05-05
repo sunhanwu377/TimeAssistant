@@ -20,6 +20,13 @@ const loading = ref(false)
 const actionLoading = ref(false)
 const message = ref('')
 const error = ref('')
+const scheduleToast = reactive({
+  visible: false,
+  tone: 'success',
+  title: '',
+  detail: '',
+  timer: null,
+})
 const selectedDate = ref(formatDateKey(new Date()))
 const todayOverview = ref(null)
 const userPreference = ref(null)
@@ -55,6 +62,8 @@ const listDrag = reactive({
   taskId: null,
 })
 const openCapacityMarkerKey = ref('')
+const openCapacitySegmentKey = ref('')
+const capacityDetailsOpen = ref(false)
 const previewTask = ref(null)
 const previewOpenPanel = ref('schedule')
 const driftSuggestionOpen = ref(false)
@@ -151,6 +160,11 @@ function formatDuration(value) {
   const hours = Math.floor(minutes / 60)
   const remainingMinutes = minutes % 60
   return remainingMinutes ? `${hours} 小时 ${remainingMinutes} 分钟` : `${hours} 小时`
+}
+
+function formatCapacityUsage(ratio) {
+  const value = Number(ratio || 0)
+  return `${Math.max(0, Math.min(100, Math.round(value * 100)))}%`
 }
 
 function formatTaskTimeRange(task) {
@@ -312,12 +326,56 @@ function getDailyCapacityMarkers(capacity, tasks) {
     .filter(Boolean)
 }
 
+function showScheduleToast(tone, title, detail = '') {
+  if (scheduleToast.timer) {
+    window.clearTimeout(scheduleToast.timer)
+    scheduleToast.timer = null
+  }
+  scheduleToast.visible = true
+  scheduleToast.tone = tone
+  scheduleToast.title = title
+  scheduleToast.detail = detail
+  scheduleToast.timer = window.setTimeout(() => {
+    scheduleToast.visible = false
+    scheduleToast.timer = null
+  }, 3200)
+}
+
+function hasScheduleConflict(taskId, payload) {
+  const nextRange = getTaskRangeForDay({
+    start_at: payload?.start_at,
+    due_date: payload?.due_date,
+    estimated_duration_minutes: 30,
+  }, selectedDate.value)
+  if (!nextRange) {
+    return false
+  }
+  return pendingTasks.value.some((task) => {
+    if (String(task.id) === String(taskId)) {
+      return false
+    }
+    const range = getTaskRangeForDay(task, selectedDate.value)
+    if (!range) {
+      return false
+    }
+    return nextRange.startMinutes < range.endMinutes && nextRange.endMinutes > range.startMinutes
+  })
+}
+
 function toggleCapacityMarker(key) {
   openCapacityMarkerKey.value = openCapacityMarkerKey.value === key ? '' : key
 }
 
 function isCapacityMarkerOpen(key) {
   return openCapacityMarkerKey.value === key
+}
+
+function toggleCapacitySegment(key) {
+  openCapacitySegmentKey.value = openCapacitySegmentKey.value === key ? '' : key
+}
+
+function isCapacitySegmentOpen(key) {
+  return openCapacitySegmentKey.value === key
 }
 
 function clampTimelineTop(value) {
@@ -581,17 +639,24 @@ async function updateTaskSchedule(taskId, payload, successMessage = '任务时�
   actionLoading.value = true
   message.value = ''
   error.value = ''
+  const hasConflict = hasScheduleConflict(taskId, payload)
   try {
     await request(`/api/tasks/${taskId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     })
-    message.value = successMessage
+    message.value = hasConflict ? '任务时间已更新，但与现有时间块重叠' : successMessage
+    showScheduleToast(
+      hasConflict ? 'warning' : 'success',
+      hasConflict ? '已落位，但存在冲突' : successMessage,
+      hasConflict ? '时间轴中已有重叠任务，请检查是否需要腾挪缓冲。' : formatWallClockRange(payload.start_at, payload.due_date),
+    )
     await loadTodayOverview()
     pruneTaskFromRitualForm(taskId)
     emit('tasks-changed')
   } catch (requestError) {
     error.value = requestError.message
+    showScheduleToast('error', '排程失败', requestError.message)
   } finally {
     actionLoading.value = false
   }
@@ -625,6 +690,8 @@ async function planTaskForToday(task) {
 
 function openTaskPreviewFromMenu(task, panel = '') {
   closeRitualTaskMenu()
+  ritualOpen.value = false
+  driftSuggestionOpen.value = false
   openTaskQuickEdit(task, panel)
 }
 
@@ -865,10 +932,14 @@ function handleGlobalPointerDown(event) {
   const target = event?.target
   if (!(target instanceof Element)) {
     closeRitualTaskMenu()
+    openCapacityMarkerKey.value = ''
     return
   }
   if (!target.closest('.ritual-menu-shell')) {
     closeRitualTaskMenu()
+  }
+  if (!target.closest('.capacity-task-marker')) {
+    openCapacityMarkerKey.value = ''
   }
 }
 
@@ -1569,6 +1640,18 @@ const toolbarStats = computed(() => {
   ]
 })
 
+const todayHeroStats = computed(() => {
+  const capacityPayload = todayOverview.value?.capacity || {}
+  const plannedCount = pendingTasks.value.filter((task) => Boolean(getTaskRangeForDay(task, selectedDate.value))).length
+  const totalCount = pendingTasks.value.length + completedTasks.value.length
+  return [
+    { label: '待执行', value: pendingTasks.value.length, hint: '今天仍需处理' },
+    { label: '时间轴', value: plannedCount, hint: '已放入时间块' },
+    { label: '已完成', value: completedTasks.value.length, hint: `共 ${totalCount} 项` },
+    { label: '剩余容量', value: formatDuration(capacityPayload.remaining_minutes || 0), hint: capacityPayload.has_overload ? '今日已过载' : '可继续安排' },
+  ]
+})
+
 const ritualSelectionSummary = computed(() => {
   const candidateMap = new Map(ritualCandidateTasks.value.map((item) => [Number(item.id), item]))
   const top3Tasks = ritualForm.top3TaskIds
@@ -1770,6 +1853,10 @@ onBeforeUnmount(() => {
     window.clearInterval(nowTicker)
     nowTicker = null
   }
+  if (scheduleToast.timer) {
+    window.clearTimeout(scheduleToast.timer)
+    scheduleToast.timer = null
+  }
   window.removeEventListener('pointermove', handleTimelinePointerMove)
   window.removeEventListener('pointerup', finishTimelineDrag)
   window.removeEventListener('pointercancel', finishTimelineDrag)
@@ -1816,6 +1903,25 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
+      <section class="today-focus-hero">
+        <div class="today-focus-copy">
+          <p class="board-caption">今日执行台</p>
+          <h1>{{ isViewingToday ? '把今天变简单' : '查看这一天的安排' }}</h1>
+          <p>{{ isViewingToday ? '先确认 Top 3，再把任务拖进时间轴执行。' : '跨日期检查容量、遗留和完成情况。' }}</p>
+        </div>
+        <div class="today-focus-metrics" aria-label="今日指标">
+          <article
+            v-for="item in todayHeroStats"
+            :key="`today-hero-${item.label}`"
+            class="today-focus-metric"
+            :title="item.hint"
+          >
+            <strong>{{ item.value }}</strong>
+            <span>{{ item.label }}</span>
+          </article>
+        </div>
+      </section>
+
       <section v-if="capacity" class="capacity-card" :class="{ overload: capacity.has_overload }">
         <div class="capacity-card-head">
           <div class="capacity-title-row">
@@ -1831,6 +1937,13 @@ onBeforeUnmount(() => {
             <span>占用 {{ formatDuration(capacity.occupied_minutes) }}</span>
             <span>剩余 {{ formatDuration(capacity.remaining_minutes) }}</span>
           </div>
+          <button type="button" class="ghost-button compact" @click="capacityDetailsOpen = !capacityDetailsOpen">
+            {{ capacityDetailsOpen ? '隐藏详情' : '查看详情' }}
+          </button>
+        </div>
+        <div class="capacity-progress-head">
+          <strong>容量使用 {{ formatCapacityUsage(capacity.usage_ratio) }}</strong>
+          <span>深色表示已占用，浅色表示可用时间</span>
         </div>
         <div class="planning-bar-track compact">
           <div
@@ -1839,6 +1952,7 @@ onBeforeUnmount(() => {
             :style="getCapacityBarStyle(capacity.occupied_minutes, capacity.usage_ratio)"
           ></div>
           <button
+            v-if="capacityDetailsOpen"
             v-for="marker in getDailyCapacityMarkers(capacity, pendingTasks)"
             :key="marker.key"
             type="button"
@@ -1858,32 +1972,48 @@ onBeforeUnmount(() => {
             </span>
           </button>
         </div>
-        <div class="capacity-window-list">
-          <span
+        <div v-if="capacityDetailsOpen" class="capacity-window-list">
+          <article
             v-for="segment in getCapacitySegments(capacity)"
             :key="`${segment.kind}-${segment.start}-${segment.end}`"
-            class="capacity-window"
-            :class="segment.kind"
-            :style="{ flexGrow: Math.max(1, segment.duration_minutes || 1) }"
+            class="capacity-segment-card"
+            :class="[{ open: isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`) }, segment.kind]"
           >
-            <span class="capacity-window-head">
-              <strong>{{ segment.label }}</strong>
-              <em>{{ segment.start }} - {{ segment.end }}</em>
-              <span>{{ formatDuration(segment.occupied_minutes) }}</span>
-            </span>
-            <span class="capacity-window-track">
-              <span
-                class="capacity-window-fill"
-                :class="{ overload: segment.has_overload }"
-                :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
-              ></span>
-            </span>
-          </span>
+            <button
+              type="button"
+              class="capacity-segment-toggle"
+              @click="toggleCapacitySegment(`${segment.kind}-${segment.start}-${segment.end}`)"
+            >
+              <span class="capacity-window-head">
+                <strong>{{ segment.label }}</strong>
+                <em>{{ segment.start }} - {{ segment.end }}</em>
+                <span>{{ formatDuration(segment.occupied_minutes) }}</span>
+              </span>
+              <span class="capacity-segment-caret">{{ isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`) ? '−' : '+' }}</span>
+            </button>
+            <div v-if="isCapacitySegmentOpen(`${segment.kind}-${segment.start}-${segment.end}`)" class="capacity-segment-body">
+              <span class="capacity-window-track">
+                <span
+                  class="capacity-window-fill"
+                  :class="{ overload: segment.has_overload }"
+                  :style="getCapacityBarStyle(segment.occupied_minutes, segment.usage_ratio, 8)"
+                ></span>
+              </span>
+            </div>
+          </article>
         </div>
       </section>
 
       <p v-if="message" class="today-feedback success">{{ message }}</p>
       <p v-if="error" class="today-feedback error">{{ error }}</p>
+      <div
+        v-if="scheduleToast.visible"
+        class="today-schedule-toast"
+        :class="scheduleToast.tone"
+      >
+        <strong>{{ scheduleToast.title }}</strong>
+        <span v-if="scheduleToast.detail">{{ scheduleToast.detail }}</span>
+      </div>
 
       <section v-if="visibleRitualDrift" class="drift-alert-card" :class="ritualDriftSnapshot.drift_level || 'none'">
         <div class="drift-alert-copy">
@@ -2054,8 +2184,8 @@ onBeforeUnmount(() => {
                   <span v-if="ritualTop3Ids.has(String(task.id))" class="meta-badge today-badge top3">Top 3</span>
                   <span v-else-if="ritualCommittedIds.has(String(task.id))" class="meta-badge today-badge committed">承诺项</span>
                   <span v-if="suggestionMapByTaskId.has(String(task.id))" class="meta-badge today-badge ai">AI 建议</span>
-                  <span v-if="formatTaskTimeRange(task)" class="meta-badge">🕒 {{ formatTaskTimeRange(task) }}</span>
-                  <span v-if="formatDuration(task.estimated_duration_minutes)" class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
+                  <span v-if="formatTaskTimeRange(task)" class="meta-badge time-meta-badge">{{ formatTaskTimeRange(task) }}</span>
+                  <span v-if="formatDuration(task.estimated_duration_minutes)" class="meta-badge duration-meta-badge">{{ formatDuration(task.estimated_duration_minutes) }}</span>
                   <button type="button" class="ghost-button compact" :disabled="actionLoading" @click.stop="postponeTask(task)">顺延</button>
                 </div>
               </article>
@@ -2080,7 +2210,7 @@ onBeforeUnmount(() => {
                   <p>{{ task.list_name || '已完成任务' }}</p>
                 </div>
                 <div class="tick-meta">
-                  <span v-if="formatDateTimeShort(task.completed_at)" class="meta-badge">✓ {{ formatDateTimeShort(task.completed_at) }}</span>
+                  <span v-if="formatDateTimeShort(task.completed_at)" class="meta-badge meta-status-completed">{{ formatDateTimeShort(task.completed_at) }}</span>
                 </div>
               </article>
             </div>
@@ -2185,7 +2315,7 @@ onBeforeUnmount(() => {
                   :disabled="actionLoading"
                   @click="completeTask(previewTask); closeTaskPreview()"
                 >
-                  ✓ 完成
+                  完成
                 </button>
               </div>
             </div>
@@ -2222,7 +2352,7 @@ onBeforeUnmount(() => {
                     :class="{ active: previewOpenPanel === 'schedule' || previewForm.start_at || previewForm.due_date }"
                     @click="togglePreviewPanel('schedule')"
                   >
-                    <span>📅</span> 时间
+                    <span class="tool-chip-mark">时</span> 时间
                   </button>
                   <button
                     type="button"
@@ -2230,7 +2360,7 @@ onBeforeUnmount(() => {
                     :class="{ active: previewOpenPanel === 'duration' || previewForm.estimated_duration_minutes }"
                     @click="togglePreviewPanel('duration')"
                   >
-                    <span>⏳</span> 时长
+                    <span class="tool-chip-mark">长</span> 时长
                   </button>
                   <button
                     type="button"
@@ -2238,7 +2368,7 @@ onBeforeUnmount(() => {
                     :class="{ active: previewOpenPanel === 'goal' || previewForm.weekly_goal_id }"
                     @click="togglePreviewPanel('goal')"
                   >
-                    <span>◎</span> 周目标
+                    <span class="tool-chip-mark">目</span> 周目标
                   </button>
                   <button
                     type="button"
@@ -2262,7 +2392,7 @@ onBeforeUnmount(() => {
                     :class="{ active: previewOpenPanel === 'notes' || previewForm.description }"
                     @click="togglePreviewPanel('notes')"
                   >
-                    <span>📝</span> 备注
+                    <span class="tool-chip-mark">记</span> 备注
                   </button>
                 </div>
               </div>
@@ -2451,8 +2581,8 @@ onBeforeUnmount(() => {
                     <span v-if="task.is_overdue_carryover" class="meta-badge today-badge danger">延续事项</span>
                     <span v-if="ritualTop3Ids.has(String(task.id))" class="meta-badge today-badge top3">Top 3</span>
                     <span v-else-if="ritualCommittedIds.has(String(task.id))" class="meta-badge today-badge committed">承诺项</span>
-                    <span v-if="formatTaskTimeRange(task)" class="meta-badge">🕒 {{ formatTaskTimeRange(task) }}</span>
-                    <span class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
+                    <span v-if="formatTaskTimeRange(task)" class="meta-badge time-meta-badge">{{ formatTaskTimeRange(task) }}</span>
+                    <span class="meta-badge duration-meta-badge">{{ formatDuration(task.estimated_duration_minutes) }}</span>
                   </div>
                 </div>
                 <div class="daily-ritual-item-actions">
@@ -2527,8 +2657,8 @@ onBeforeUnmount(() => {
                         <strong>{{ getTaskIdLabel(task) }} {{ task.title }}</strong>
                         <p>{{ task.description || task.list_name || '未填写描述' }}</p>
                         <div class="tick-meta">
-                          <span v-if="formatTaskTimeRange(task)" class="meta-badge">🕒 {{ formatTaskTimeRange(task) }}</span>
-                          <span class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
+                          <span v-if="formatTaskTimeRange(task)" class="meta-badge time-meta-badge">{{ formatTaskTimeRange(task) }}</span>
+                          <span class="meta-badge duration-meta-badge">{{ formatDuration(task.estimated_duration_minutes) }}</span>
                         </div>
                       </div>
                       <div class="daily-ritual-item-actions">
@@ -2573,9 +2703,9 @@ onBeforeUnmount(() => {
                         <p>{{ task.weekly_goal?.title || task.description || task.list_name || '未填写描述' }}</p>
                         <div class="tick-meta">
                           <span v-if="task.is_overdue_carryover" class="meta-badge today-badge danger">延续事项</span>
-                          <span v-if="task.weekly_goal?.title" class="meta-badge">◎ {{ task.weekly_goal.title }}</span>
-                          <span v-if="formatTaskTimeRange(task)" class="meta-badge">🕒 {{ formatTaskTimeRange(task) }}</span>
-                          <span class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
+                          <span v-if="task.weekly_goal?.title" class="meta-badge goal-meta-badge">{{ task.weekly_goal.title }}</span>
+                          <span v-if="formatTaskTimeRange(task)" class="meta-badge time-meta-badge">{{ formatTaskTimeRange(task) }}</span>
+                          <span class="meta-badge duration-meta-badge">{{ formatDuration(task.estimated_duration_minutes) }}</span>
                         </div>
                       </div>
                       <div class="daily-ritual-item-actions">
@@ -2619,9 +2749,9 @@ onBeforeUnmount(() => {
                         <p>{{ task.weekly_goal?.title || task.description || task.list_name || '未填写描述' }}</p>
                         <div class="tick-meta">
                           <span v-if="task.is_overdue_carryover" class="meta-badge today-badge danger">延续事项</span>
-                          <span v-if="task.weekly_goal?.title" class="meta-badge">◎ {{ task.weekly_goal.title }}</span>
+                          <span v-if="task.weekly_goal?.title" class="meta-badge goal-meta-badge">{{ task.weekly_goal.title }}</span>
                           <span class="meta-badge">未安排到今天</span>
-                          <span class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
+                          <span class="meta-badge duration-meta-badge">{{ formatDuration(task.estimated_duration_minutes) }}</span>
                         </div>
                       </div>
                       <div class="daily-ritual-item-actions">
@@ -2704,8 +2834,8 @@ onBeforeUnmount(() => {
                     <strong>{{ getTaskIdLabel(task) }} {{ task.title }}</strong>
                     <p>{{ task.weekly_goal?.title || task.description || task.list_name || '未填写描述' }}</p>
                     <div class="tick-meta">
-                      <span v-if="formatTaskTimeRange(task)" class="meta-badge">🕒 {{ formatTaskTimeRange(task) }}</span>
-                      <span class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
+                      <span v-if="formatTaskTimeRange(task)" class="meta-badge time-meta-badge">{{ formatTaskTimeRange(task) }}</span>
+                      <span class="meta-badge duration-meta-badge">{{ formatDuration(task.estimated_duration_minutes) }}</span>
                     </div>
                   </div>
                   <div class="daily-ritual-item-actions">
@@ -2755,8 +2885,8 @@ onBeforeUnmount(() => {
                     <strong>{{ getTaskIdLabel(task) }} {{ task.title }}</strong>
                     <p>{{ task.weekly_goal?.title || task.description || task.list_name || '未填写描述' }}</p>
                     <div class="tick-meta">
-                      <span v-if="formatTaskTimeRange(task)" class="meta-badge">🕒 {{ formatTaskTimeRange(task) }}</span>
-                      <span class="meta-badge">⏳ {{ formatDuration(task.estimated_duration_minutes) }}</span>
+                      <span v-if="formatTaskTimeRange(task)" class="meta-badge time-meta-badge">{{ formatTaskTimeRange(task) }}</span>
+                      <span class="meta-badge duration-meta-badge">{{ formatDuration(task.estimated_duration_minutes) }}</span>
                     </div>
                   </div>
                   <div class="daily-ritual-item-actions">
